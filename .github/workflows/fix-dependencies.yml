@@ -1,0 +1,43 @@
+
+name: Fix dependencies
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npx expo install expo-splash-screen
+      - run: npx expo install --fix
+      - name: Commit updated package files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json
+          if git diff --cached --quiet; then echo "No package changes"; else git commit -m "Update packages to match Expo SDK 58" && git push; fi
+      - name: Show what changed in package.json
+        run: git diff HEAD~1 HEAD -- package.json || true
+        continue-on-error: true
+      - name: Expo doctor
+        run: npx expo-doctor
+        continue-on-error: true
+      - name: Package versions match Expo SDK
+        run: npx expo install --check
+        continue-on-error: true
+      - name: Does the Android build compile?
+        run: npx expo export --platform android --output-dir /tmp/export-android
+        continue-on-error: true
+      - name: Does the iPhone build compile?
+        run: npx expo export --platform ios --output-dir /tmp/export-ios
+        continue-on-error: true
+      - name: Security audit (code that ships in the app)
+        run: npm audit --omit=dev
+        continue-on-error: true
+      - name: Security audit (everything)
+        run: npm audit
+        continue-on-error: true
