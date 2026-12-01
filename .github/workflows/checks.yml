@@ -1,12 +1,15 @@
 
 name: Checks
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
 jobs:
   checks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - run: npm ci
@@ -16,6 +19,9 @@ jobs:
       - name: Package versions match Expo SDK
         run: npx expo install --check
         continue-on-error: true
-      - name: Does the app compile?
-        run: npx expo export --platform android --output-dir /tmp/export
+      - name: Does the Android build compile?
+        run: npx expo export --platform android --output-dir /tmp/export-android
+        continue-on-error: true
+      - name: Does the iPhone build compile?
+        run: npx expo export --platform ios --output-dir /tmp/export-ios
         continue-on-error: true
