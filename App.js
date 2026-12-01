@@ -1,0 +1,5663 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  Text,
+  View,
+  TextInput,
+  TouchableOpacity,
+  ScrollView,
+  StatusBar,
+  Alert,
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Image,
+  Switch,
+  Animated,
+  Linking,
+  Modal,
+  Share,
+  RefreshControl,
+} from 'react-native';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import DateTimePicker from '@react-native-community/datetimepicker';
+import * as ImagePicker from 'expo-image-picker';
+import * as Notifications from 'expo-notifications';
+import * as Device from 'expo-device';
+import Constants from 'expo-constants';
+import { supabase } from './supabase';
+import {
+  BRAND,
+  styles,
+  SCREEN_WIDTH,
+  DRAWER_WIDTH,
+  SUPPORT_EMAIL,
+} from './theme';
+import {
+  UK_REGIONS,
+  COMPETITIONS,
+  STANDINGS_REGIONS,
+  LEAGUE_CATEGORY_FILTERS,
+  getCompetitionCategory,
+  ROSTER_ROLE_TABS,
+  ANNOUNCEMENT_TARGET_ROLES,
+  ITEM_CONDITIONS,
+  ALL_ASSIGNABLE_ROLES,
+  GLOBAL_ASSIGNABLE_ROLES,
+  formatEventDateTime,
+} from './constants';
+import LegalText from './LegalText';
+import { PRIVACY_SECTIONS, TERMS_SECTIONS } from './legal';
+
+const REACTION_EMOJIS = [
+  { key: 'like', emoji: '👍' },
+  { key: 'fast', emoji: '🏁' },
+  { key: 'fire', emoji: '🔥' },
+  { key: 'clap', emoji: '👏' },
+];
+
+const CURRENT_YEAR = new Date().getFullYear();
+const STANDINGS_SEASONS = [CURRENT_YEAR - 1, CURRENT_YEAR, CURRENT_YEAR + 1];
+
+const REPORT_REASONS = [
+  'Spam or scam',
+  'Abusive or offensive',
+  'Unsafe or inappropriate',
+  'Something else',
+];
+
+// Sort competitions & filter tabs alphabetically (keeping 'All' first)
+const SORTED_COMPETITIONS = [...COMPETITIONS].sort((a, b) => a.localeCompare(b));
+const SORTED_LEAGUE_FILTERS = [
+  'All',
+  ...LEAGUE_CATEGORY_FILTERS.filter((c) => c !== 'All').sort((a, b) => a.localeCompare(b)),
+];
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowBanner: true,
+    shouldShowList: true,
+    shouldPlaySound: true,
+    shouldSetBadge: false,
+  }),
+});
+
+function MainApp() {
+  const insets = useSafeAreaInsets();
+
+  const [session, setSession] = useState(null);
+  const [isGuest, setIsGuest] = useState(false);
+  const [authMode, setAuthMode] = useState('login');
+  const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [legalView, setLegalView] = useState(null);
+  const [resetCode, setResetCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [reportTarget, setReportTarget] = useState(null);
+  const [adminReports, setAdminReports] = useState([]);
+  const creatingProfileRef = useRef(false);
+
+  // Auth form fields
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [selectedClubIds, setSelectedClubIds] = useState([]);
+  const [selectedRoles, setSelectedRoles] = useState(['spectator']);
+
+  // Navigation & Drawer
+  const [activeSection, setActiveSection] = useState('hub');
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const slideAnim = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
+
+  // Match Centre & Live Scoring state
+  const [matchCentreTab, setMatchCentreTab] = useState('upcoming');
+  const [leagueCategoryFilter, setLeagueCategoryFilter] = useState('All');
+  const [selectedArchiveYear, setSelectedArchiveYear] = useState(new Date().getFullYear());
+  const [viewingMatchId, setViewingMatchId] = useState(null);
+  const [editingMatchReport, setEditingMatchReport] = useState(false);
+  const [editResultSummary, setEditResultSummary] = useState('');
+  const [editMatchReportText, setEditMatchReportText] = useState('');
+  const [editIsLive, setEditIsLive] = useState(false);
+  const [editScoreMode, setEditScoreMode] = useState('team');
+  const [editIndividualScores, setEditIndividualScores] = useState([]);
+  const [newIndRiderName, setNewIndRiderName] = useState('');
+  const [newIndRiderPts, setNewIndRiderPts] = useState('');
+  const [scorekeeperSearchInput, setScorekeeperSearchInput] = useState('');
+  const [newScoresheetUris, setNewScoresheetUris] = useState([]);
+  const [savingMatchReport, setSavingMatchReport] = useState(false);
+  const [deletingMatch, setDeletingMatch] = useState(false);
+
+  // Fixture Creator & Address Lookup state
+  const [creatingFixtureInHub, setCreatingFixtureInHub] = useState(false);
+  const [fixtureClubIds, setFixtureClubIds] = useState([]);
+  const [fixtureScoreMode, setFixtureScoreMode] = useState('team');
+  const [venueSearchResults, setVenueSearchResults] = useState([]);
+  const [searchingVenue, setSearchingVenue] = useState(false);
+  const [selectedVenueCoords, setSelectedVenueCoords] = useState(null);
+
+  // League Standings state (Season, Region, League, P & Pts)
+  const initialRegionGroup = STANDINGS_REGIONS[0];
+  const initialSortedLeagues = [...(initialRegionGroup?.leagues || [])].sort((a, b) =>
+    a.localeCompare(b)
+  );
+  const [standingsRows, setStandingsRows] = useState([]);
+  const [selectedStandingsSeason, setSelectedStandingsSeason] = useState(CURRENT_YEAR);
+  const [selectedStandingsRegion, setSelectedStandingsRegion] = useState(
+    initialRegionGroup?.region || 'North & Scotland'
+  );
+  const [selectedStandingsLeague, setSelectedStandingsLeague] = useState(
+    initialSortedLeagues[0] || 'North & Scotland League'
+  );
+  const [addingStandingRow, setAddingStandingRow] = useState(false);
+  const [stTeamName, setStTeamName] = useState('');
+  const [stPlayed, setStPlayed] = useState('0');
+  const [stPoints, setStPoints] = useState('0');
+  const [savingStandings, setSavingStandings] = useState(false);
+
+  // Club Directory & My Clubs state
+  const [selectedCountry, setSelectedCountry] = useState(null);
+  const [selectedClubRegion, setSelectedClubRegion] = useState(null);
+  const [viewingClub, setViewingClub] = useState(null);
+  const [rosterRoleFilter, setRosterRoleFilter] = useState('all');
+  const [managingClub, setManagingClub] = useState(null);
+  const [editSecretaryContact, setEditSecretaryContact] = useState('');
+  const [savingContact, setSavingContact] = useState(false);
+
+  // Club Announcements
+  const [clubAnnouncements, setClubAnnouncements] = useState([]);
+  const [dismissedAnnouncementIds, setDismissedAnnouncementIds] = useState([]);
+  const [annTitle, setAnnTitle] = useState('');
+  const [annBody, setAnnBody] = useState('');
+  const [annTargetRoles, setAnnTargetRoles] = useState(['rider', 'volunteer', 'manager']);
+  const [sendingAnnouncement, setSendingAnnouncement] = useState(false);
+
+  // CS Marketplace
+  const [rawListings, setListings] = useState([]);
+  const [blockedUserIds, setBlockedUserIds] = useState([]);
+  const listings = rawListings.filter((l) => !blockedUserIds.includes(l.seller_id));
+  const [marketplaceFilter, setMarketplaceFilter] = useState('available');
+  const [creatingListing, setCreatingListing] = useState(false);
+  const [itemTitle, setItemTitle] = useState('');
+  const [itemPrice, setItemPrice] = useState('');
+  const [itemCondition, setItemCondition] = useState('Used - Good');
+  const [itemDescription, setItemDescription] = useState('');
+  const [itemImageUris, setItemImageUris] = useState([]);
+  const [postingListing, setPostingListing] = useState(false);
+  const [selectedListing, setSelectedListing] = useState(null);
+  const [listingComments, setListingComments] = useState([]);
+  const [newListingComment, setNewListingComment] = useState('');
+  const [sendingListingComment, setSendingListingComment] = useState(false);
+
+  // Settings, Suggestions & Admin
+  const [settingsSubPage, setSettingsSubPage] = useState('menu');
+  const [editFullName, setEditFullName] = useState('');
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [suggestionText, setSuggestionText] = useState('');
+  const [sendingSuggestion, setSendingSuggestion] = useState(false);
+  const [adminSuggestions, setAdminSuggestions] = useState([]);
+  const [adminAuditLogs, setAdminAuditLogs] = useState([]);
+  const [adminSearch, setAdminSearch] = useState('');
+  const [selectedAdminUser, setSelectedAdminUser] = useState(null);
+  const [adminAssignClubId, setAdminAssignClubId] = useState(null);
+
+  // Core Data
+  const [clubs, setClubs] = useState([]);
+  const [channels, setChannels] = useState([]);
+  const [userProfile, setUserProfile] = useState(null);
+  const [userClubMemberships, setUserClubMemberships] = useState([]);
+  const [allProfiles, setAllProfiles] = useState([]);
+  const [allUserRoles, setAllUserRoles] = useState([]);
+
+  // Training & Match Scheduling
+  const [clubEvents, setClubEvents] = useState([]);
+  const [eventAvailability, setEventAvailability] = useState([]);
+  const [newEventType, setNewEventType] = useState('match');
+  const [newEventTitle, setNewEventTitle] = useState('');
+  const [selectedCompetition, setSelectedCompetition] = useState(SORTED_COMPETITIONS[0]);
+  const [customCompetition, setCustomCompetition] = useState('');
+  const [eventDateTime, setEventDateTime] = useState(() => {
+    const d = new Date();
+    d.setHours(14, 0, 0, 0);
+    return d;
+  });
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [showTimePicker, setShowTimePicker] = useState(false);
+  const [newEventVenue, setNewEventVenue] = useState('');
+  const [creatingEvent, setCreatingEvent] = useState(false);
+
+  // Discussions, Emoji Reactions & Threaded Replies
+  const [selectedChannel, setSelectedChannel] = useState(null);
+  const [threads, setThreads] = useState([]);
+  const [threadReactions, setThreadReactions] = useState([]);
+  const [threadCommentCounts, setThreadCommentCounts] = useState({});
+  const [newThreadTitle, setNewThreadTitle] = useState('');
+  const [newThreadFirstPost, setNewThreadFirstPost] = useState('');
+  const [newThreadImageUri, setNewThreadImageUri] = useState(null);
+  const [creatingThread, setCreatingThread] = useState(false);
+  const [selectedThread, setSelectedThread] = useState(null);
+  const [posts, setPosts] = useState([]);
+  const visibleThreads = threads.filter((t) => !blockedUserIds.includes(t.author_id));
+  const visiblePosts = posts.filter((p) => !blockedUserIds.includes(p.author_id));
+  const visibleListingComments = listingComments.filter((c) => !blockedUserIds.includes(c.author_id));
+  const [replyingToPost, setReplyingToPost] = useState(null);
+  const [replyText, setReplyText] = useState('');
+  const [replyImageUri, setReplyImageUri] = useState(null);
+  const [sendingReply, setSendingReply] = useState(false);
+
+  const notificationResponseListener = useRef();
+
+  function buildAppDeepLink(routePath) {
+    return `seventhreehub://${routePath}`;
+  }
+
+  async function handleShareLink(title, summary, routePath) {
+    const deepLink = buildAppDeepLink(routePath);
+    try {
+      await Share.share({
+        title,
+        message: `${title}\n${summary ? `${summary}\n` : ''}Open in SevenThree Hub: ${deepLink}`,
+        url: deepLink,
+      });
+    } catch (_err) {}
+  }
+
+  function openExternalMapDirections(venueText, lat = null, lng = null) {
+    const query =
+      lat && lng
+        ? `${lat},${lng}`
+        : encodeURIComponent(venueText || 'Cycle Speedway Track');
+    const url =
+      Platform.OS === 'ios'
+        ? `http://maps.apple.com/?q=${query}`
+        : `https://www.google.com/maps/search/?api=1&query=${query}`;
+    Linking.openURL(url).catch(() => {
+      Alert.alert('Map Unavailable', `Address: ${venueText}`);
+    });
+  }
+
+  async function searchVenueAddress(queryText) {
+    if (!queryText.trim()) return;
+    setSearchingVenue(true);
+    try {
+      const url = `https://nominatim.openstreetmap.org/search?format=json&limit=4&q=${encodeURIComponent(
+        queryText.trim()
+      )}`;
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'SevenThreeHubApp/1.0' },
+      });
+      const json = await res.json();
+      setVenueSearchResults(Array.isArray(json) ? json : []);
+    } catch (_err) {
+      Alert.alert('Address Lookup', 'Could not fetch address suggestions right now.');
+    }
+    setSearchingVenue(false);
+  }
+
+  async function recordAuditLog(action, entityType, entityId, details) {
+    try {
+      if (!session?.user?.id) return;
+      await supabase.from('audit_logs').insert({
+        actor_id: session.user.id,
+        actor_name: userProfile?.full_name || session.user.email || 'Member',
+        action,
+        entity_type: entityType,
+        entity_id: entityId ? String(entityId) : null,
+        details: details || null,
+      });
+    } catch (_err) {}
+  }
+
+  function openDrawer() {
+    slideAnim.setValue(-DRAWER_WIDTH);
+    setDrawerOpen(true);
+    Animated.spring(slideAnim, {
+      toValue: 0,
+      useNativeDriver: true,
+      bounciness: 3,
+      speed: 16,
+    }).start();
+  }
+
+  function closeDrawer(callback) {
+    Animated.timing(slideAnim, {
+      toValue: -DRAWER_WIDTH,
+      duration: 180,
+      useNativeDriver: true,
+    }).start(() => {
+      setDrawerOpen(false);
+      if (typeof callback === 'function') callback();
+    });
+  }
+
+  function navigateFromDrawer(sectionKey) {
+    closeDrawer(() => {
+      setActiveSection(sectionKey);
+      if (sectionKey === 'hub') {
+        setViewingMatchId(null);
+        setCreatingFixtureInHub(false);
+      }
+      if (sectionKey === 'standings') {
+        fetchLeagueStandings();
+      }
+      if (sectionKey === 'forums') {
+        setSelectedChannel(null);
+        setSelectedThread(null);
+        setReplyingToPost(null);
+      }
+      if (sectionKey === 'marketplace') {
+        setSelectedListing(null);
+        setCreatingListing(false);
+        fetchMarketplaceListings();
+      }
+      if (sectionKey === 'directory') {
+        setSelectedCountry(null);
+        setSelectedClubRegion(null);
+        setViewingClub(null);
+        setManagingClub(null);
+      }
+      if (sectionKey === 'my_clubs') {
+        setViewingClub(null);
+        setManagingClub(null);
+        fetchClubEventsAndAvailability();
+      }
+      if (sectionKey === 'settings') setSettingsSubPage('menu');
+      if (sectionKey === 'admin') {
+        setSelectedAdminUser(null);
+        fetchPublicData();
+        fetchAdminSuggestions();
+        fetchAdminAuditLogs();
+        fetchAdminReports();
+      }
+    });
+  }
+
+  useEffect(() => {
+    fetchPublicData();
+    fetchMarketplaceListings();
+    fetchClubEventsAndAvailability();
+    fetchLeagueStandings();
+
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setSession(session);
+      if (session) {
+        fetchUserProfile(session.user.id);
+        fetchClubEventsAndAvailability(session.user.id);
+        fetchBlockedUsers(session.user.id);
+        registerForPushNotificationsAsync(session.user.id);
+      }
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      setSession(session);
+      if (session) {
+        setIsGuest(false);
+        fetchUserProfile(session.user.id);
+        fetchClubEventsAndAvailability(session.user.id);
+        fetchBlockedUsers(session.user.id);
+        registerForPushNotificationsAsync(session.user.id);
+      } else {
+        setUserProfile(null);
+        setUserClubMemberships([]);
+        setEventAvailability([]);
+        setClubAnnouncements([]);
+        setDismissedAnnouncementIds([]);
+        setBlockedUserIds([]);
+      }
+    });
+
+    notificationResponseListener.current =
+      Notifications.addNotificationResponseReceivedListener((response) => {
+        const data = response.notification.request.content.data;
+        if (data?.clubId) jumpToClubHubById(data.clubId);
+      });
+
+    return () => {
+      listener.subscription.unsubscribe();
+      if (notificationResponseListener.current) notificationResponseListener.current.remove();
+    };
+  }, [clubs]);
+
+  async function registerForPushNotificationsAsync(userId) {
+    try {
+      if (!Device.isDevice) return null;
+      const { status: existingStatus } = await Notifications.getPermissionsAsync();
+      let finalStatus = existingStatus;
+      if (existingStatus !== 'granted') {
+        const { status } = await Notifications.requestPermissionsAsync();
+        finalStatus = status;
+      }
+      if (finalStatus !== 'granted') return null;
+
+      const projectId = Constants?.expoConfig?.extra?.eas?.projectId ?? Constants?.easConfig?.projectId;
+      if (!projectId) return null;
+
+      const tokenData = await Notifications.getExpoPushTokenAsync({ projectId });
+      if (tokenData.data && userId) {
+        await supabase.from('profiles').update({ expo_push_token: tokenData.data }).eq('id', userId);
+      }
+      return tokenData.data;
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  // Push notifications are sent by a secure server function, never from the phone.
+  async function requestServerPush(payload) {
+    try {
+      await supabase.functions.invoke('send-push', { body: payload });
+    } catch (_err) {}
+  }
+
+  function jumpToClubHubById(clubId) {
+    const targetClub = clubs.find((c) => c.id === clubId);
+    if (!targetClub) return;
+    setActiveSection('my_clubs');
+    setManagingClub(null);
+    setRosterRoleFilter('all');
+    setViewingClub(targetClub);
+    fetchClubEventsAndAvailability();
+  }
+
+  async function fetchPublicData() {
+    const { data: clubData } = await supabase.from('clubs').select('*').order('name');
+    if (clubData) {
+      setClubs(clubData);
+      if (clubData.length > 0 && !adminAssignClubId) setAdminAssignClubId(clubData[0].id);
+    }
+
+    const { data: channelData } = await supabase
+      .from('discussion_channels')
+      .select('*')
+      .order('scope')
+      .order('title');
+    if (channelData) setChannels(channelData);
+
+    // Signed-in members get names (admins also get emails) from a safe server function.
+    // Guests only see club secretaries and managers.
+    const { data: listData, error: listErr } = await supabase.rpc('app_list_profiles');
+    if (!listErr && Array.isArray(listData)) {
+      setAllProfiles(listData);
+    } else {
+      const { data: leaders } = await supabase.from('club_leaders_public').select('user_id, full_name');
+      const seen = new Set();
+      const leaderProfiles = [];
+      (leaders || []).forEach((l) => {
+        if (l.user_id && !seen.has(l.user_id)) {
+          seen.add(l.user_id);
+          leaderProfiles.push({ id: l.user_id, full_name: l.full_name, email: null, base_roles: [] });
+        }
+      });
+      setAllProfiles(leaderProfiles);
+    }
+
+    const { data: rolesData } = await supabase
+      .from('user_roles')
+      .select('id, user_id, club_id, roles, status');
+    if (rolesData) setAllUserRoles(rolesData);
+  }
+
+  async function fetchLeagueStandings() {
+    const { data } = await supabase
+      .from('league_standings')
+      .select('*')
+      .order('league_points', { ascending: false })
+      .order('played', { ascending: true });
+    if (data) setStandingsRows(data);
+  }
+
+  async function fetchAdminSuggestions() {
+    const { data } = await supabase
+      .from('app_suggestions')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (data) setAdminSuggestions(data);
+  }
+
+  async function fetchAdminReports() {
+    const { data } = await supabase
+      .from('content_reports')
+      .select('*')
+      .eq('status', 'open')
+      .order('created_at', { ascending: false });
+    if (data) setAdminReports(data);
+  }
+
+  async function fetchAdminAuditLogs() {
+    const { data } = await supabase
+      .from('audit_logs')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(30);
+    if (data) setAdminAuditLogs(data);
+  }
+
+  async function fetchMarketplaceListings() {
+    const { data } = await supabase
+      .from('marketplace_listings')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (data) setListings(data);
+  }
+
+  // Creates the member's profile from the details they gave at sign-up.
+  // Works whether or not the project requires email confirmation.
+  async function createProfileFromSignup(userId) {
+    if (creatingProfileRef.current) return null;
+    creatingProfileRef.current = true;
+    try {
+      const { data: userData } = await supabase.auth.getUser();
+      const user = userData?.user;
+      if (!user || user.id !== userId) return null;
+      const meta = user.user_metadata || {};
+      const allowed = ['spectator', 'rider', 'volunteer'];
+      const picked = (Array.isArray(meta.roles) ? meta.roles : []).filter((r) => allowed.includes(r));
+      const roles = picked.length > 0 ? picked : ['spectator'];
+      const clubIds = (Array.isArray(meta.club_ids) ? meta.club_ids : []).filter(
+        (c) => typeof c === 'string'
+      );
+      const { data: created, error } = await supabase
+        .from('profiles')
+        .insert({
+          id: userId,
+          full_name: String(meta.full_name || '').trim() || 'Member',
+          email: String(user.email || '').toLowerCase(),
+          home_club_id: clubIds[0] || null,
+          base_roles: roles,
+        })
+        .select('*')
+        .maybeSingle();
+      if (error || !created) return null;
+      if (clubIds.length > 0) {
+        await supabase.from('user_roles').insert(
+          clubIds.map((cId) => ({ user_id: userId, club_id: cId, roles, status: 'pending' }))
+        );
+      }
+      return created;
+    } catch (_err) {
+      return null;
+    } finally {
+      creatingProfileRef.current = false;
+    }
+  }
+
+  async function fetchUserProfile(userId) {
+    let { data: profile } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle();
+    if (!profile) profile = await createProfileFromSignup(userId);
+    if (profile) {
+      setUserProfile(profile);
+      setEditFullName(profile.full_name || '');
+    }
+    const { data: rolesData } = await supabase
+      .from('user_roles')
+      .select('id, club_id, roles, status')
+      .eq('user_id', userId);
+    if (rolesData) setUserClubMemberships(rolesData);
+  }
+
+  async function fetchClubEventsAndAvailability(explicitUserId = null) {
+    const { data: eventsData } = await supabase
+      .from('club_events')
+      .select('*')
+      .order('event_timestamp', { ascending: true, nullsFirst: false });
+    if (eventsData) setClubEvents(eventsData);
+
+    const { data: availData } = await supabase.from('event_availability').select('*');
+    if (availData) setEventAvailability(availData);
+
+    const { data: annData } = await supabase
+      .from('club_announcements')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (annData) setClubAnnouncements(annData);
+
+    const activeUserId = explicitUserId || session?.user?.id;
+    if (activeUserId) {
+      const { data: dismissalData } = await supabase
+        .from('club_announcement_dismissals')
+        .select('announcement_id')
+        .eq('user_id', activeUserId);
+      if (dismissalData) {
+        setDismissedAnnouncementIds(dismissalData.map((d) => d.announcement_id));
+      }
+    } else {
+      setDismissedAnnouncementIds([]);
+    }
+  }
+
+  function showPermissionWarning({ title, reason, actionLabel, onAction }) {
+    const buttons = [{ text: 'Close', style: 'cancel' }];
+    if (actionLabel && onAction) buttons.push({ text: actionLabel, onPress: onAction });
+    Alert.alert(title, reason, buttons);
+  }
+
+  // --- ROLE & PERMISSION CHECKS ---
+  const isGlobalAdmin =
+    (userProfile?.base_roles || []).includes('admin') ||
+    userClubMemberships.some((m) => (m.roles || []).includes('admin'));
+
+  const isRegionalAdmin =
+    isGlobalAdmin ||
+    (userProfile?.base_roles || []).includes('regional_admin') ||
+    userClubMemberships.some(
+      (m) => m.status === 'approved' && (m.roles || []).includes('regional_admin')
+    );
+
+  function isApprovedMemberOfClub(clubId) {
+    if (isGlobalAdmin) return true;
+    return userClubMemberships.some((m) => m.club_id === clubId && m.status === 'approved');
+  }
+
+  function canManageClub(clubId) {
+    if (isGlobalAdmin) return true;
+    return userClubMemberships.some(
+      (m) =>
+        m.club_id === clubId &&
+        m.status === 'approved' &&
+        ((m.roles || []).includes('club_secretary') || (m.roles || []).includes('manager'))
+    );
+  }
+
+  function canDeleteAnnouncement(ann) {
+    if (isGuest || !session?.user?.id || !ann) return false;
+    if (ann.author_id === session.user.id) return true;
+    if (isGlobalAdmin) return true;
+    return canManageClub(ann.club_id);
+  }
+
+  function canEditMatchOrLiveScore(matchObj) {
+    if (!session?.user?.id || !matchObj) return false;
+    if (isGlobalAdmin || isRegionalAdmin) return true;
+    if (matchObj.created_by === session.user.id) return true;
+    if ((matchObj.scorekeeper_ids || []).includes(session.user.id)) return true;
+    const linkedIds = [
+      ...(matchObj.club_id ? [matchObj.club_id] : []),
+      ...(matchObj.participating_club_ids || []),
+    ];
+    return linkedIds.some((cId) => canManageClub(cId));
+  }
+
+  function canDelegateScorekeeper(matchObj) {
+    if (!session?.user?.id || !matchObj) return false;
+    if (isGlobalAdmin || isRegionalAdmin) return true;
+    return matchObj.created_by === session.user.id;
+  }
+
+  function canDeleteMatch(matchObj) {
+    if (!session?.user?.id || !matchObj) return false;
+    if (isGlobalAdmin || isRegionalAdmin) return true;
+    return matchObj.created_by === session.user.id;
+  }
+
+  const canCreateAnyFixture =
+    !isGuest &&
+    (isGlobalAdmin ||
+      isRegionalAdmin ||
+      userClubMemberships.some(
+        (m) =>
+          m.status === 'approved' &&
+          ((m.roles || []).includes('club_secretary') || (m.roles || []).includes('manager'))
+      ));
+
+  function isClubSecretary(clubId) {
+    if (isGlobalAdmin) return true;
+    return userClubMemberships.some(
+      (m) =>
+        m.club_id === clubId &&
+        m.status === 'approved' &&
+        (m.roles || []).includes('club_secretary')
+    );
+  }
+
+  function canAccessChannel(channel) {
+    if (channel.scope !== 'club') return true;
+    return isApprovedMemberOfClub(channel.club_id);
+  }
+
+  function getClubSecretaries(clubId) {
+    return allUserRoles
+      .filter(
+        (ur) =>
+          ur.club_id === clubId &&
+          ur.status === 'approved' &&
+          (ur.roles || []).includes('club_secretary')
+      )
+      .map((row) => allProfiles.find((p) => p.id === row.user_id)?.full_name)
+      .filter(Boolean);
+  }
+
+  function getClubManagers(clubId) {
+    return allUserRoles
+      .filter(
+        (ur) =>
+          ur.club_id === clubId &&
+          ur.status === 'approved' &&
+          (ur.roles || []).includes('manager')
+      )
+      .map((row) => allProfiles.find((p) => p.id === row.user_id)?.full_name)
+      .filter(Boolean);
+  }
+
+  function eventInvolvesClub(ev, clubId) {
+    if (ev.club_id === clubId) return true;
+    return (ev.participating_club_ids || []).includes(clubId);
+  }
+
+  function getParticipatingClubNames(ev) {
+    const ids = [
+      ...(ev.club_id ? [ev.club_id] : []),
+      ...(ev.participating_club_ids || []),
+    ];
+    const uniqueIds = [...new Set(ids)];
+    return uniqueIds
+      .map((id) => clubs.find((c) => c.id === id)?.name)
+      .filter(Boolean);
+  }
+
+  function openManageClubPanel(clubObj) {
+    setManagingClub(clubObj);
+    setEditSecretaryContact(clubObj.secretary_contact || '');
+    setAnnTitle('');
+    setAnnBody('');
+    setAnnTargetRoles(['rider', 'volunteer', 'manager']);
+    setNewEventType('training');
+    setNewEventTitle('');
+    setNewEventVenue('');
+    setVenueSearchResults([]);
+    setSelectedVenueCoords(null);
+    setShowDatePicker(false);
+    setShowTimePicker(false);
+    fetchClubEventsAndAvailability();
+  }
+
+  async function handleSaveSecretaryContact() {
+    if (!managingClub) return;
+    setSavingContact(true);
+    const cleanContact = editSecretaryContact.trim() || null;
+    const { error } = await supabase
+      .from('clubs')
+      .update({ secretary_contact: cleanContact })
+      .eq('id', managingClub.id);
+
+    if (error) Alert.alert('Save failed', error.message);
+    else {
+      const updatedClub = { ...managingClub, secretary_contact: cleanContact };
+      setManagingClub(updatedClub);
+      if (viewingClub?.id === managingClub.id) setViewingClub(updatedClub);
+      await fetchPublicData();
+      Alert.alert('Saved', 'Public Club Secretary contact details updated.');
+    }
+    setSavingContact(false);
+  }
+
+  function toggleAnnouncementTargetRole(roleKey) {
+    if (annTargetRoles.includes(roleKey)) {
+      if (annTargetRoles.length > 1) setAnnTargetRoles(annTargetRoles.filter((r) => r !== roleKey));
+    } else {
+      setAnnTargetRoles([...annTargetRoles, roleKey]);
+    }
+  }
+
+  async function handleSendClubAnnouncement() {
+    if (!managingClub || !session?.user) return;
+    if (!annTitle.trim() || !annBody.trim()) {
+      Alert.alert('Missing details', 'Please enter both an announcement headline and message.');
+      return;
+    }
+    setSendingAnnouncement(true);
+    const { error } = await supabase.from('club_announcements').insert({
+      club_id: managingClub.id,
+      author_id: session.user.id,
+      title: annTitle.trim(),
+      body: annBody.trim(),
+      target_roles: annTargetRoles,
+    });
+
+    if (error) {
+      Alert.alert('Could not send announcement', error.message);
+      setSendingAnnouncement(false);
+      return;
+    }
+
+    await recordAuditLog('create_announcement', 'club_announcement', managingClub.id, annTitle.trim());
+
+    await requestServerPush({ kind: 'announcement', club_id: managingClub.id });
+
+    setAnnTitle('');
+    setAnnBody('');
+    await fetchClubEventsAndAvailability();
+    setSendingAnnouncement(false);
+    Alert.alert('Announcement Sent', `Sent to selected roles (and yourself) in ${managingClub.name}.`);
+  }
+
+  async function handleDismissAnnouncement(announcementId) {
+    if (!session?.user?.id) return;
+
+    // Optimistically hide immediately
+    setDismissedAnnouncementIds((prev) => [...new Set([...prev, announcementId])]);
+
+    const { error } = await supabase.from('club_announcement_dismissals').insert({
+      announcement_id: announcementId,
+      user_id: session.user.id,
+    });
+
+    if (error && error.code !== '23505') {
+      setDismissedAnnouncementIds((prev) => prev.filter((id) => id !== announcementId));
+      Alert.alert('Could not dismiss', error.message);
+    }
+  }
+
+  function confirmDeleteAnnouncement(ann) {
+    if (!canDeleteAnnouncement(ann)) {
+      Alert.alert(
+        'Permission Denied',
+        'Only the author, Club Leaders, or Admins can delete this announcement.'
+      );
+      return;
+    }
+
+    Alert.alert(
+      'Delete Announcement?',
+      `Remove "${ann.title}" for all club members?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete for Everyone',
+          style: 'destructive',
+          onPress: async () => {
+            const { error } = await supabase
+              .from('club_announcements')
+              .delete()
+              .eq('id', ann.id);
+
+            if (error) {
+              Alert.alert('Delete Failed', error.message);
+              return;
+            }
+
+            await recordAuditLog('delete_announcement', 'club_announcement', ann.id, ann.title);
+            setClubAnnouncements((prev) => prev.filter((a) => a.id !== ann.id));
+          },
+        },
+      ]
+    );
+  }
+
+  function onChangeNativeDate(event, selectedDate) {
+    if (Platform.OS === 'android') setShowDatePicker(false);
+    if (selectedDate) {
+      const updated = new Date(eventDateTime);
+      updated.setFullYear(selectedDate.getFullYear(), selectedDate.getMonth(), selectedDate.getDate());
+      setEventDateTime(updated);
+    }
+  }
+
+  function onChangeNativeTime(event, selectedTime) {
+    if (Platform.OS === 'android') setShowTimePicker(false);
+    if (selectedTime) {
+      const updated = new Date(eventDateTime);
+      updated.setHours(selectedTime.getHours(), selectedTime.getMinutes(), 0, 0);
+      setEventDateTime(updated);
+    }
+  }
+
+  async function handleCreateEventOrFixture(forcedClubIds = null, forcedType = null) {
+    if (!session) return;
+    if (!newEventTitle.trim()) {
+      Alert.alert('Missing title', 'Please enter a fixture or session title.');
+      return;
+    }
+
+    const effectiveType = forcedType || newEventType;
+    const compName =
+      effectiveType === 'match'
+        ? customCompetition.trim() || selectedCompetition
+        : null;
+
+    const linkedClubs = forcedClubIds !== null ? forcedClubIds : fixtureClubIds;
+    const primaryClubId = linkedClubs.length > 0 ? linkedClubs[0] : null;
+    const primaryClubObj = primaryClubId ? clubs.find((c) => c.id === primaryClubId) : null;
+
+    const formattedDateTime = formatEventDateTime(eventDateTime);
+    setCreatingEvent(true);
+
+    const { data: createdRow, error } = await supabase
+      .from('club_events')
+      .insert({
+        club_id: primaryClubId,
+        participating_club_ids: linkedClubs,
+        event_type: effectiveType,
+        competition: compName,
+        title: newEventTitle.trim(),
+        event_date: formattedDateTime,
+        event_timestamp: eventDateTime.toISOString(),
+        venue: newEventVenue.trim() || primaryClubObj?.track_address || '',
+        venue_lat: selectedVenueCoords?.lat || null,
+        venue_lng: selectedVenueCoords?.lng || null,
+        score_mode: effectiveType === 'match' ? fixtureScoreMode : 'team',
+        created_by: session.user.id,
+      })
+      .select()
+      .single();
+
+    if (error) {
+      Alert.alert('Could not create', error.message);
+    } else {
+      await recordAuditLog(
+        `create_${effectiveType}`,
+        'club_event',
+        createdRow?.id,
+        `${newEventTitle.trim()} (${formattedDateTime})`
+      );
+
+      const isPast = eventDateTime.getTime() < Date.now();
+      setNewEventTitle('');
+      setNewEventVenue('');
+      setVenueSearchResults([]);
+      setSelectedVenueCoords(null);
+      setCustomCompetition('');
+      setFixtureClubIds([]);
+      setShowDatePicker(false);
+      setShowTimePicker(false);
+      setCreatingFixtureInHub(false);
+      await fetchClubEventsAndAvailability();
+
+      if (effectiveType === 'match' && isPast) {
+        setMatchCentreTab('past');
+        setSelectedArchiveYear(eventDateTime.getFullYear());
+        Alert.alert(
+          'Past Match Added',
+          `Added to Past Matches (${eventDateTime.getFullYear()} Season). Tap the match card to add the final score, match report, or scoresheet photos.`
+        );
+      } else {
+        Alert.alert(
+          'Scheduled',
+          `${effectiveType === 'training' ? 'Training session' : 'Fixture'} saved for ${formattedDateTime}.`
+        );
+      }
+    }
+    setCreatingEvent(false);
+  }
+
+  function confirmDeleteMatch(matchObj) {
+    if (!canDeleteMatch(matchObj)) {
+      Alert.alert(
+        'Permission Denied',
+        'Only the creator of this fixture, a Regional Admin, or a Global Admin can delete it.'
+      );
+      return;
+    }
+
+    Alert.alert(
+      'Delete Fixture?',
+      `Are you sure you want to permanently remove "${matchObj.title}"?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            setDeletingMatch(true);
+            const { error } = await supabase.from('club_events').delete().eq('id', matchObj.id);
+            setDeletingMatch(false);
+            if (error) {
+              Alert.alert('Could not delete', error.message);
+              return;
+            }
+            await recordAuditLog('delete_fixture', 'club_event', matchObj.id, matchObj.title);
+            setViewingMatchId(null);
+            setEditingMatchReport(false);
+            await fetchClubEventsAndAvailability();
+            Alert.alert('Deleted', 'Fixture removed from the Match Centre.');
+          },
+        },
+      ]
+    );
+  }
+
+  function openMatchDetail(matchObj) {
+    setViewingMatchId(matchObj.id);
+    setEditResultSummary(matchObj.result_summary || '');
+    setEditMatchReportText(matchObj.match_report || '');
+    setEditIsLive(Boolean(matchObj.is_live));
+    setEditScoreMode(matchObj.score_mode || 'team');
+    setEditIndividualScores(Array.isArray(matchObj.individual_scores) ? matchObj.individual_scores : []);
+    setNewIndRiderName('');
+    setNewIndRiderPts('');
+    setScorekeeperSearchInput('');
+    setNewScoresheetUris([]);
+    setEditingMatchReport(false);
+  }
+
+  async function handleAddDelegatedScorekeeper() {
+    const activeMatch = clubEvents.find((e) => e.id === viewingMatchId);
+    if (!activeMatch) return;
+    const query = scorekeeperSearchInput.trim().toLowerCase();
+    if (!query) return;
+
+    const matchedProfile = allProfiles.find(
+      (p) => (p.full_name || '').trim().toLowerCase() === query
+    );
+
+    if (!matchedProfile) {
+      Alert.alert('User Not Found', `No registered user found matching "${scorekeeperSearchInput.trim()}".`);
+      return;
+    }
+
+    const currentKeepers = activeMatch.scorekeeper_ids || [];
+    if (currentKeepers.includes(matchedProfile.id)) {
+      Alert.alert('Already Added', `${matchedProfile.full_name} can already edit live scores for this match.`);
+      return;
+    }
+
+    const updatedKeepers = [...currentKeepers, matchedProfile.id];
+    const { error } = await supabase
+      .from('club_events')
+      .update({ scorekeeper_ids: updatedKeepers })
+      .eq('id', activeMatch.id);
+
+    if (error) {
+      Alert.alert('Could not assign', error.message);
+      return;
+    }
+
+    await recordAuditLog(
+      'assign_scorekeeper',
+      'club_event',
+      activeMatch.id,
+      `Assigned ${matchedProfile.full_name} to ${activeMatch.title}`
+    );
+    setScorekeeperSearchInput('');
+    await fetchClubEventsAndAvailability();
+    Alert.alert('Scorekeeper Added', `${matchedProfile.full_name} can now update live scores for this event.`);
+  }
+
+  async function handleRemoveDelegatedScorekeeper(userIdToRemove) {
+    const activeMatch = clubEvents.find((e) => e.id === viewingMatchId);
+    if (!activeMatch) return;
+    const updatedKeepers = (activeMatch.scorekeeper_ids || []).filter((id) => id !== userIdToRemove);
+    const { error } = await supabase
+      .from('club_events')
+      .update({ scorekeeper_ids: updatedKeepers })
+      .eq('id', activeMatch.id);
+    if (!error) {
+      await fetchClubEventsAndAvailability();
+    }
+  }
+
+  function addOrUpdateIndividualRiderScore() {
+    const rName = newIndRiderName.trim();
+    const rPts = parseInt(newIndRiderPts.trim(), 10);
+    if (!rName || Number.isNaN(rPts)) {
+      Alert.alert('Missing info', 'Enter a rider name and numeric points.');
+      return;
+    }
+    setEditIndividualScores((prev) => {
+      const existingIdx = prev.findIndex(
+        (item) => item.rider.trim().toLowerCase() === rName.toLowerCase()
+      );
+      let next;
+      if (existingIdx >= 0) {
+        next = [...prev];
+        next[existingIdx] = { rider: prev[existingIdx].rider, points: rPts };
+      } else {
+        next = [...prev, { rider: rName, points: rPts }];
+      }
+      return next.sort((a, b) => b.points - a.points);
+    });
+    setNewIndRiderName('');
+    setNewIndRiderPts('');
+  }
+
+  function adjustIndividualRiderPts(index, delta) {
+    setEditIndividualScores((prev) => {
+      const next = [...prev];
+      next[index] = { ...next[index], points: Math.max(0, (next[index].points || 0) + delta) };
+      return next.sort((a, b) => b.points - a.points);
+    });
+  }
+
+  function removeIndividualRiderRow(index) {
+    setEditIndividualScores((prev) => prev.filter((_, i) => i !== index));
+  }
+
+  async function pickScoresheetImages() {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') return;
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsMultipleSelection: true,
+      selectionLimit: 6,
+      quality: 0.75,
+    });
+    if (!result.canceled && result.assets?.length > 0) {
+      setNewScoresheetUris((prev) => [...prev, ...result.assets.map((a) => a.uri)].slice(0, 6));
+    }
+  }
+
+  async function handleSaveMatchReport() {
+    const activeMatch = clubEvents.find((e) => e.id === viewingMatchId);
+    if (!activeMatch || !session?.user) return;
+    setSavingMatchReport(true);
+
+    const existingUrls = activeMatch.scoresheet_urls || [];
+    const newlyUploaded = [];
+    for (let i = 0; i < newScoresheetUris.length; i++) {
+      const url = await uploadStorageImage(newScoresheetUris[i], i);
+      if (url) newlyUploaded.push(url);
+    }
+
+    const updatedScoresheets = [...existingUrls, ...newlyUploaded];
+    const cleanScore = editResultSummary.trim() || null;
+    const cleanReport = editMatchReportText.trim() || null;
+
+    const { error } = await supabase
+      .from('club_events')
+      .update({
+        is_live: editIsLive,
+        score_mode: editScoreMode,
+        result_summary: cleanScore,
+        individual_scores: editIndividualScores,
+        match_report: cleanReport,
+        scoresheet_urls: updatedScoresheets,
+      })
+      .eq('id', activeMatch.id);
+
+    if (error) {
+      Alert.alert('Save failed', error.message);
+    } else {
+      const indSummary =
+        editScoreMode === 'individual' && editIndividualScores.length > 0
+          ? ` | Top: ${editIndividualScores[0].rider} (${editIndividualScores[0].points}pts)`
+          : '';
+      await recordAuditLog(
+        editIsLive ? 'live_score_update' : 'update_match_report',
+        'club_event',
+        activeMatch.id,
+        `${activeMatch.title}${cleanScore ? ` — ${cleanScore}` : ''}${indSummary}`
+      );
+      setNewScoresheetUris([]);
+      setEditingMatchReport(false);
+      await fetchClubEventsAndAvailability();
+      Alert.alert('Saved', editIsLive ? 'Live score updated!' : 'Match score & report saved.');
+    }
+    setSavingMatchReport(false);
+  }
+
+  async function removeExistingScoresheet(urlToRemove) {
+    const activeMatch = clubEvents.find((e) => e.id === viewingMatchId);
+    if (!activeMatch) return;
+    const filtered = (activeMatch.scoresheet_urls || []).filter((u) => u !== urlToRemove);
+    const { error } = await supabase
+      .from('club_events')
+      .update({ scoresheet_urls: filtered })
+      .eq('id', activeMatch.id);
+    if (!error) {
+      await fetchClubEventsAndAvailability();
+    }
+  }
+
+  async function sendAvailabilityNotification(eventObj, specificClubId = null) {
+    const targetClubId = specificClubId || eventObj.club_id;
+    const { error } = await supabase
+      .from('club_events')
+      .update({ notification_sent_at: new Date().toISOString() })
+      .eq('id', eventObj.id);
+
+    if (error) {
+      Alert.alert('Notification failed', error.message);
+      return;
+    }
+
+    await fetchClubEventsAndAvailability();
+    const clubName = clubs.find((c) => c.id === targetClubId)?.name || 'Club';
+
+    await requestServerPush({ kind: 'event', event_id: eventObj.id, club_id: targetClubId });
+
+    Alert.alert(
+      'Team Alert Sent',
+      `Announced to ${clubName} members — riders can now select Going or Not Going.`
+    );
+  }
+
+  async function setRiderAvailability(eventId, status) {
+    if (!session?.user) return;
+    const { error } = await supabase.from('event_availability').upsert(
+      { event_id: eventId, user_id: session.user.id, status, updated_at: new Date().toISOString() },
+      { onConflict: 'event_id,user_id' }
+    );
+    if (error) Alert.alert('Could not save availability', error.message);
+    else await fetchClubEventsAndAvailability();
+  }
+
+  // --- LEAGUE STANDINGS ADMIN HANDLERS (P & Pts + Season) ---
+  async function handleSaveStandingRow() {
+    if (!stTeamName.trim()) {
+      Alert.alert('Missing team', 'Please enter a team / club name.');
+      return;
+    }
+    setSavingStandings(true);
+    const { error } = await supabase.from('league_standings').insert({
+      season_year: selectedStandingsSeason,
+      region_group: selectedStandingsRegion,
+      league_name: selectedStandingsLeague,
+      team_name: stTeamName.trim(),
+      played: parseInt(stPlayed, 10) || 0,
+      league_points: parseInt(stPoints, 10) || 0,
+    });
+    setSavingStandings(false);
+    if (error) {
+      Alert.alert('Save Failed', error.message);
+      return;
+    }
+    await recordAuditLog(
+      'update_standings',
+      'league_standings',
+      selectedStandingsLeague,
+      `[${selectedStandingsSeason}] Added ${stTeamName.trim()} (${stPoints} pts)`
+    );
+    setStTeamName('');
+    setStPlayed('0');
+    setStPoints('0');
+    setAddingStandingRow(false);
+    await fetchLeagueStandings();
+  }
+
+  async function adjustStandingRow(rowObj, ptsDelta, playedDelta = 0) {
+    const newPts = (rowObj.league_points || 0) + ptsDelta;
+    const newPlayed = Math.max(0, (rowObj.played || 0) + playedDelta);
+    const { error } = await supabase
+      .from('league_standings')
+      .update({ league_points: newPts, played: newPlayed, updated_at: new Date().toISOString() })
+      .eq('id', rowObj.id);
+    if (error) {
+      Alert.alert('Update Failed', error.message);
+      return;
+    }
+    await fetchLeagueStandings();
+  }
+
+  async function deleteStandingRow(rowId) {
+    const { error } = await supabase.from('league_standings').delete().eq('id', rowId);
+    if (error) {
+      Alert.alert('Remove Failed', error.message);
+      return;
+    }
+    await fetchLeagueStandings();
+  }
+
+  // --- SETTINGS, SUGGESTIONS & SUPPORT ---
+  async function handleSaveUserSettings() {
+    if (!session?.user || !editFullName.trim()) return;
+    setSavingSettings(true);
+    const { error } = await supabase
+      .from('profiles')
+      .update({ full_name: editFullName.trim() })
+      .eq('id', session.user.id);
+    if (!error) {
+      await fetchUserProfile(session.user.id);
+      await fetchPublicData();
+      Alert.alert('Saved', 'Your account details have been updated.');
+    }
+    setSavingSettings(false);
+  }
+
+  async function toggleNotificationPreference(field, newValue) {
+    if (!session?.user || !userProfile) return;
+    if (newValue) await registerForPushNotificationsAsync(session.user.id);
+    const { error } = await supabase.from('profiles').update({ [field]: newValue }).eq('id', session.user.id);
+    if (!error) {
+      setUserProfile({ ...userProfile, [field]: newValue });
+      await fetchPublicData();
+    }
+  }
+
+  async function handleSubmitSuggestion() {
+    if (!suggestionText.trim()) {
+      Alert.alert('Empty suggestion', 'Please type your idea or feedback first.');
+      return;
+    }
+    setSendingSuggestion(true);
+    const cleanMsg = suggestionText.trim();
+    const senderName = userProfile?.full_name || 'Guest User';
+    const senderEmail = userProfile?.email || null;
+
+    const { error } = await supabase.from('app_suggestions').insert({
+      user_id: session?.user?.id || null,
+      sender_name: senderName,
+      sender_email: senderEmail,
+      message: cleanMsg,
+    });
+
+    setSendingSuggestion(false);
+    if (error) {
+      Alert.alert('Could not send suggestion', error.message);
+      return;
+    }
+
+    setSuggestionText('');
+    Alert.alert(
+      'Suggestion Sent ✓',
+      'Thank you! Your suggestion has been logged inside SevenThree Hub for the admin team.',
+      [
+        { text: 'Done', style: 'cancel' },
+        {
+          text: 'Also Send via Email',
+          onPress: () => {
+            const subj = encodeURIComponent(`SevenThree Hub Suggestion — ${senderName}`);
+            const body = encodeURIComponent(cleanMsg);
+            Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=${subj}&body=${body}`).catch(() => {});
+          },
+        },
+      ]
+    );
+  }
+
+  function handleContactSupport() {
+    const senderInfo = userProfile?.full_name
+      ? `${userProfile.full_name} (${userProfile.email || ''})`
+      : 'Guest User';
+    const subject = encodeURIComponent(`SevenThree Hub Support — ${senderInfo}`);
+    Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=${subject}`).catch(() => {
+      Alert.alert('Support Email', `Reach us directly at ${SUPPORT_EMAIL}`);
+    });
+  }
+
+  function handleDonatePress() {
+    Alert.alert(
+      'Support SevenThree Hub',
+      'Thank you for wanting to help keep SevenThree Hub running! The official SevenThree Hub community upkeep link will be connected here shortly.'
+    );
+  }
+
+  async function adminToggleGlobalBaseRole(targetProfile, roleToToggle) {
+    const currentBase = targetProfile.base_roles || [];
+    let updatedBase = currentBase.includes(roleToToggle)
+      ? currentBase.filter((r) => r !== roleToToggle)
+      : [...currentBase, roleToToggle];
+    if (updatedBase.length === 0) updatedBase = ['spectator'];
+
+    const { error } = await supabase
+      .from('profiles')
+      .update({ base_roles: updatedBase })
+      .eq('id', targetProfile.id);
+
+    if (!error) {
+      setSelectedAdminUser({ ...targetProfile, base_roles: updatedBase });
+      await fetchPublicData();
+      if (session && targetProfile.id === session.user.id) await fetchUserProfile(session.user.id);
+    }
+  }
+
+  async function adminToggleUserClubRole(targetUserId, clubId, roleToToggle) {
+    const existingRow = allUserRoles.find(
+      (ur) => ur.user_id === targetUserId && ur.club_id === clubId
+    );
+
+    if (!existingRow) {
+      await supabase.from('user_roles').insert({
+        user_id: targetUserId,
+        club_id: clubId,
+        roles: [roleToToggle],
+        status: 'approved',
+      });
+    } else {
+      const currentRoles = existingRow.roles || [];
+      const updatedRoles = currentRoles.includes(roleToToggle)
+        ? currentRoles.filter((r) => r !== roleToToggle)
+        : [...currentRoles, roleToToggle];
+
+      if (updatedRoles.length === 0) {
+        await supabase.from('user_roles').delete().eq('id', existingRow.id);
+      } else {
+        await supabase
+          .from('user_roles')
+          .update({ roles: updatedRoles, status: 'approved' })
+          .eq('id', existingRow.id);
+      }
+    }
+
+    await fetchPublicData();
+    if (session && targetUserId === session.user.id) await fetchUserProfile(session.user.id);
+  }
+
+  async function pickPhoto(setUriCallback) {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') return;
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      quality: 0.7,
+    });
+    if (!result.canceled && result.assets?.length > 0) setUriCallback(result.assets[0].uri);
+  }
+
+  async function pickMultipleMarketplacePhotos() {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') return;
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsMultipleSelection: true,
+      selectionLimit: 6,
+      quality: 0.7,
+    });
+    if (!result.canceled && result.assets?.length > 0) {
+      setItemImageUris((prev) => [...prev, ...result.assets.map((a) => a.uri)].slice(0, 6));
+    }
+  }
+
+  async function uploadStorageImage(uri, indexSuffix = 0) {
+    if (!uri) return null;
+    try {
+      const response = await fetch(uri);
+      const arrayBuffer = await response.arrayBuffer();
+      const fileExt = uri.split('.').pop()?.toLowerCase() || 'jpg';
+      const fileName = `${session.user.id}/${Date.now()}_${indexSuffix}.${fileExt}`;
+      const { error } = await supabase.storage
+        .from('discussion-photos')
+        .upload(fileName, arrayBuffer, { contentType: `image/${fileExt === 'png' ? 'png' : 'jpeg'}` });
+      if (error) return null;
+      return supabase.storage.from('discussion-photos').getPublicUrl(fileName).data?.publicUrl || null;
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  async function handleCreateMarketplaceListing() {
+    if (!session?.user?.id) {
+      Alert.alert('Session Expired', 'Please sign out and sign back in before publishing a listing.');
+      return;
+    }
+
+    if (!itemTitle.trim() || !itemPrice.trim() || !itemDescription.trim()) {
+      Alert.alert('Missing details', 'Please enter an item title, price, and description.');
+      return;
+    }
+
+    setPostingListing(true);
+    try {
+      const uploadedUrls = [];
+      for (let i = 0; i < itemImageUris.length; i++) {
+        const url = await uploadStorageImage(itemImageUris[i], i);
+        if (url) {
+          uploadedUrls.push(url);
+        } else {
+          Alert.alert(
+            'Photo Upload Failed',
+            `Photo ${i + 1} could not be uploaded. Check storage bucket permissions.`
+          );
+          return;
+        }
+      }
+
+      const formattedPrice = /^[0-9]/.test(itemPrice.trim())
+        ? `£${itemPrice.trim()}`
+        : itemPrice.trim();
+
+      const { data: createdListing, error } = await supabase
+        .from('marketplace_listings')
+        .insert({
+          seller_id: session.user.id,
+          title: itemTitle.trim(),
+          price: formattedPrice,
+          condition: itemCondition,
+          description: itemDescription.trim(),
+          image_urls: uploadedUrls,
+          is_sold: false,
+        })
+        .select()
+        .single();
+
+      if (error) {
+        Alert.alert('Could Not Publish Listing', error.message);
+        return;
+      }
+
+      await recordAuditLog(
+        'create_listing',
+        'marketplace_listing',
+        createdListing?.id,
+        `${itemTitle.trim()} (${formattedPrice})`
+      );
+
+      setItemTitle('');
+      setItemPrice('');
+      setItemCondition('Used - Good');
+      setItemDescription('');
+      setItemImageUris([]);
+      setCreatingListing(false);
+      await fetchMarketplaceListings();
+      Alert.alert('Published', 'Your item is now live on the CS Marketplace.');
+    } catch (err) {
+      Alert.alert('Unexpected Error', err?.message || 'Something went wrong while publishing.');
+    } finally {
+      setPostingListing(false);
+    }
+  }
+
+  async function toggleListingSoldStatus(listingObj) {
+    const newSold = !listingObj.is_sold;
+    const { error } = await supabase
+      .from('marketplace_listings')
+      .update({ is_sold: newSold })
+      .eq('id', listingObj.id);
+    if (!error) {
+      if (selectedListing?.id === listingObj.id) setSelectedListing({ ...listingObj, is_sold: newSold });
+      await fetchMarketplaceListings();
+    }
+  }
+
+  async function openListingDetail(listingObj) {
+    setSelectedListing(listingObj);
+    const { data } = await supabase
+      .from('marketplace_comments')
+      .select('*')
+      .eq('listing_id', listingObj.id)
+      .order('created_at', { ascending: true });
+    setListingComments(data || []);
+  }
+
+  async function handleEmailSeller(listing) {
+    const { data, error } = await supabase.rpc('get_seller_email', { p_listing_id: listing.id });
+    if (error || !data) {
+      Alert.alert('Seller email unavailable', 'Try asking your question in the comments below instead.');
+      return;
+    }
+    Linking.openURL(
+      `mailto:${data}?subject=${encodeURIComponent(`SevenThree Hub Marketplace: ${listing.title}`)}`
+    ).catch(() => {});
+  }
+
+  async function handleSendListingComment() {
+    if (!newListingComment.trim() || !selectedListing || !session?.user) return;
+    setSendingListingComment(true);
+    const { error: commentErr } = await supabase.from('marketplace_comments').insert({
+      listing_id: selectedListing.id,
+      author_id: session.user.id,
+      body: newListingComment.trim(),
+    });
+    if (commentErr) Alert.alert('Could not post', commentErr.message);
+    setNewListingComment('');
+    await openListingDetail(selectedListing);
+    setSendingListingComment(false);
+  }
+
+  // --- DISCUSSIONS, EMOJI REACTIONS & THREADED REPLIES ---
+  async function openChannel(channel) {
+    if (!canAccessChannel(channel)) {
+      const clubName = clubs.find((c) => c.id === channel.club_id)?.name || 'this club';
+      showPermissionWarning({
+        title: 'Club Members Only',
+        reason: `The ${clubName} discussion area is restricted to approved club members.`,
+        actionLabel: isGuest ? 'Sign In / Register' : 'Go to Settings',
+        onAction: isGuest
+          ? handleSignOut
+          : () => {
+              setActiveSection('settings');
+              setSettingsSubPage('profile');
+            },
+      });
+      return;
+    }
+    setSelectedChannel(channel);
+    setSelectedThread(null);
+    setReplyingToPost(null);
+    setCreatingThread(false);
+
+    const { data: threadRows } = await supabase
+      .from('discussion_threads')
+      .select('*')
+      .eq('channel_id', channel.id)
+      .order('created_at', { ascending: false });
+
+    const list = threadRows || [];
+    setThreads(list);
+
+    if (list.length > 0) {
+      const threadIds = list.map((t) => t.id);
+      const { data: rxRows } = await supabase
+        .from('thread_reactions')
+        .select('*')
+        .in('thread_id', threadIds);
+      setThreadReactions(rxRows || []);
+
+      const { data: postRows } = await supabase
+        .from('discussion_posts')
+        .select('thread_id')
+        .in('thread_id', threadIds);
+
+      const countsMap = {};
+      for (const p of postRows || []) {
+        countsMap[p.thread_id] = (countsMap[p.thread_id] || 0) + 1;
+      }
+      setThreadCommentCounts(countsMap);
+    } else {
+      setThreadReactions([]);
+      setThreadCommentCounts({});
+    }
+  }
+
+  async function toggleThreadReaction(threadId, reactionType) {
+    if (isGuest) {
+      showPermissionWarning({
+        title: 'Sign In to React',
+        reason: 'Sign in with a free account to react to posts.',
+        actionLabel: 'Sign In / Register',
+        onAction: handleSignOut,
+      });
+      return;
+    }
+
+    const activeUserId = session?.user?.id || (await supabase.auth.getUser())?.data?.user?.id;
+    if (!activeUserId) {
+      Alert.alert('Session Expired', 'Please sign out and sign back in to react to posts.');
+      return;
+    }
+
+    const existing = threadReactions.find(
+      (r) => r.thread_id === threadId && r.user_id === activeUserId && r.reaction_type === reactionType
+    );
+
+    if (existing) {
+      const { error } = await supabase.from('thread_reactions').delete().eq('id', existing.id);
+      if (error) {
+        Alert.alert('Reaction Error', error.message);
+        return;
+      }
+    } else {
+      const { error } = await supabase.from('thread_reactions').insert({
+        thread_id: threadId,
+        user_id: activeUserId,
+        reaction_type: reactionType,
+      });
+      if (error) {
+        Alert.alert('Reaction Error', error.message);
+        return;
+      }
+    }
+
+    const { data: rxRows } = await supabase
+      .from('thread_reactions')
+      .select('*')
+      .eq('thread_id', threadId);
+
+    setThreadReactions((prev) => [
+      ...prev.filter((r) => r.thread_id !== threadId),
+      ...(rxRows || []),
+    ]);
+  }
+
+  async function handleCreateThread() {
+    if (!newThreadTitle.trim() || !newThreadFirstPost.trim() || !session) return;
+    setLoading(true);
+    const uploadedImageUrl = await uploadStorageImage(newThreadImageUri, 0);
+    const { data: threadData } = await supabase
+      .from('discussion_threads')
+      .insert({ channel_id: selectedChannel.id, author_id: session.user.id, title: newThreadTitle.trim() })
+      .select()
+      .single();
+
+    if (threadData) {
+      await supabase.from('discussion_posts').insert({
+        thread_id: threadData.id,
+        author_id: session.user.id,
+        body: newThreadFirstPost.trim(),
+        image_url: uploadedImageUrl,
+      });
+      await recordAuditLog(
+        'create_topic',
+        'discussion_thread',
+        threadData.id,
+        `${newThreadTitle.trim()} (${selectedChannel.title})`
+      );
+      setNewThreadTitle('');
+      setNewThreadFirstPost('');
+      setNewThreadImageUri(null);
+      setCreatingThread(false);
+      await openChannel(selectedChannel);
+      openThread(threadData);
+    }
+    setLoading(false);
+  }
+
+  async function openThread(thread) {
+    setSelectedThread(thread);
+    setReplyingToPost(null);
+    const { data } = await supabase
+      .from('discussion_posts')
+      .select('*')
+      .eq('thread_id', thread.id)
+      .order('created_at', { ascending: true });
+    setPosts(data || []);
+  }
+
+  async function handleSendReply() {
+    if ((!replyText.trim() && !replyImageUri) || !session) return;
+    setSendingReply(true);
+    const uploadedImageUrl = await uploadStorageImage(replyImageUri, 0);
+    await supabase.from('discussion_posts').insert({
+      thread_id: selectedThread.id,
+      author_id: session.user.id,
+      parent_post_id: replyingToPost ? replyingToPost.id : null,
+      body: replyText.trim() || '(Photo attached)',
+      image_url: uploadedImageUrl,
+    });
+    setReplyText('');
+    setReplyImageUri(null);
+    setReplyingToPost(null);
+    await openThread(selectedThread);
+    if (selectedChannel) {
+      const { data: postRows } = await supabase
+        .from('discussion_posts')
+        .select('thread_id')
+        .eq('thread_id', selectedThread.id);
+      setThreadCommentCounts((prev) => ({
+        ...prev,
+        [selectedThread.id]: (postRows || []).length,
+      }));
+    }
+    setSendingReply(false);
+  }
+
+  async function approveMemberRequest(membershipId) {
+    await supabase.from('user_roles').update({ status: 'approved' }).eq('id', membershipId);
+    await fetchPublicData();
+    if (session) await fetchUserProfile(session.user.id);
+  }
+
+  async function declineMemberRequest(membershipId) {
+    await supabase.from('user_roles').delete().eq('id', membershipId);
+    await fetchPublicData();
+    if (session) await fetchUserProfile(session.user.id);
+  }
+
+  async function toggleMemberRoleTag(membership, roleToToggle) {
+    if (roleToToggle === 'manager' && !isClubSecretary(membership.club_id)) {
+      Alert.alert('Club Secretary Required', 'Only a Club Secretary can assign or remove the Manager tag.');
+      return;
+    }
+    const currentRoles = membership.roles || [];
+    let updatedRoles = currentRoles.includes(roleToToggle)
+      ? currentRoles.filter((r) => r !== roleToToggle)
+      : [...currentRoles, roleToToggle];
+    if (updatedRoles.length === 0) updatedRoles = ['spectator'];
+
+    await supabase.from('user_roles').update({ roles: updatedRoles }).eq('id', membership.id);
+    await fetchPublicData();
+    if (session) await fetchUserProfile(session.user.id);
+  }
+
+  function getAuthorInfo(authorId) {
+    const prof = allProfiles.find((p) => p.id === authorId);
+    const clubRoles = allUserRoles
+      .filter((r) => r.user_id === authorId && r.status === 'approved')
+      .flatMap((r) => r.roles || []);
+    const combined = [...new Set([...(prof?.base_roles || []), ...clubRoles])].filter((r) => r !== 'admin');
+    return {
+      name: prof?.full_name || 'Member',
+      roles: combined.length > 0 ? combined : ['spectator'],
+    };
+  }
+
+  async function toggleUserClubMembership(clubId) {
+    if (!session?.user) return;
+    const existing = userClubMemberships.find((m) => m.club_id === clubId);
+    if (existing) {
+      if (existing.roles?.includes('club_secretary') || existing.roles?.includes('manager')) return;
+      await supabase.from('user_roles').delete().eq('id', existing.id);
+    } else {
+      const clubName = clubs.find((c) => c.id === clubId)?.name || 'this club';
+      await supabase.from('user_roles').insert({
+        user_id: session.user.id,
+        club_id: clubId,
+        roles: ['spectator'],
+        status: isGlobalAdmin ? 'approved' : 'pending',
+      });
+      if (!isGlobalAdmin) {
+        Alert.alert('Join Request Sent', `Request sent to ${clubName} Club Secretary & Managers.`);
+      }
+    }
+    fetchUserProfile(session.user.id);
+    fetchPublicData();
+  }
+
+  async function toggleSelfBaseRole(roleToToggle) {
+    if (!session?.user || !userProfile) return;
+    const current = userProfile.base_roles || ['spectator'];
+    const updated = current.includes(roleToToggle)
+      ? current.length > 1
+        ? current.filter((r) => r !== roleToToggle)
+        : current
+      : [...current, roleToToggle];
+    await supabase.from('profiles').update({ base_roles: updated }).eq('id', session.user.id);
+    await fetchUserProfile(session.user.id);
+    await fetchPublicData();
+  }
+
+  async function handleAuth() {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !password) return;
+    setLoading(true);
+    try {
+      if (authMode === 'login') {
+        const { error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
+        if (error) Alert.alert('Sign in failed', error.message);
+      } else {
+        if (!fullName.trim()) {
+          Alert.alert('Name needed', 'Please enter your full name.');
+          return;
+        }
+        if (password.length < 8) {
+          Alert.alert('Password too short', 'Please use at least 8 characters.');
+          return;
+        }
+        if (!acceptedTerms) {
+          Alert.alert('Terms of Use', 'Please tick the box to accept the Terms of Use and Privacy Notice.');
+          return;
+        }
+        const cleanRoles = selectedRoles.length > 0 ? selectedRoles : ['spectator'];
+        const { data, error } = await supabase.auth.signUp({
+          email: cleanEmail,
+          password,
+          options: {
+            data: { full_name: fullName.trim(), roles: cleanRoles, club_ids: selectedClubIds },
+          },
+        });
+        if (error) {
+          Alert.alert('Sign up failed', error.message);
+        } else if (data?.session && data?.user) {
+          await fetchUserProfile(data.user.id);
+          await fetchPublicData();
+        } else if (data?.user) {
+          Alert.alert(
+            'Check your email',
+            'We have sent you a message. Open it to confirm your email address, then sign in here.'
+          );
+          setAuthMode('login');
+        }
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleRequestPasswordReset() {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail) {
+      Alert.alert('Email needed', 'Enter the email address you registered with.');
+      return;
+    }
+    setLoading(true);
+    const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail);
+    setLoading(false);
+    if (error) {
+      Alert.alert('Could not send code', error.message);
+      return;
+    }
+    setAuthMode('reset_code');
+    Alert.alert('Check your email', 'If that address has an account, we have sent you a code.');
+  }
+
+  async function handleConfirmPasswordReset() {
+    const cleanEmail = email.trim().toLowerCase();
+    const code = resetCode.trim();
+    if (!code || newPassword.length < 8) {
+      Alert.alert('Almost there', 'Enter the code from your email and a new password of at least 8 characters.');
+      return;
+    }
+    setLoading(true);
+    const { error: verifyErr } = await supabase.auth.verifyOtp({
+      email: cleanEmail,
+      token: code,
+      type: 'recovery',
+    });
+    if (verifyErr) {
+      setLoading(false);
+      Alert.alert('Code not accepted', verifyErr.message);
+      return;
+    }
+    const { error: updateErr } = await supabase.auth.updateUser({ password: newPassword });
+    setLoading(false);
+    if (updateErr) {
+      Alert.alert('Could not set new password', updateErr.message);
+      return;
+    }
+    setResetCode('');
+    setNewPassword('');
+    setPassword('');
+    setAuthMode('login');
+    Alert.alert('Password updated', 'You are now signed in.');
+  }
+
+  // ---- Safety: blocking, reporting, deleting ----
+  async function fetchBlockedUsers(uid) {
+    if (!uid) return;
+    const { data } = await supabase.from('user_blocks').select('blocked_id').eq('blocker_id', uid);
+    if (data) setBlockedUserIds(data.map((b) => b.blocked_id));
+  }
+
+  async function blockUser(targetId) {
+    if (!session?.user?.id || !targetId || targetId === session.user.id) return;
+    const { error } = await supabase
+      .from('user_blocks')
+      .insert({ blocker_id: session.user.id, blocked_id: targetId });
+    if (error && error.code !== '23505') {
+      Alert.alert('Could not block', error.message);
+      return;
+    }
+    setBlockedUserIds((prev) => [...new Set([...prev, targetId])]);
+  }
+
+  async function unblockUser(targetId) {
+    if (!session?.user?.id) return;
+    const { error } = await supabase
+      .from('user_blocks')
+      .delete()
+      .eq('blocker_id', session.user.id)
+      .eq('blocked_id', targetId);
+    if (error) {
+      Alert.alert('Could not unblock', error.message);
+      return;
+    }
+    setBlockedUserIds((prev) => prev.filter((id) => id !== targetId));
+  }
+
+  async function submitReport(reason) {
+    const target = reportTarget;
+    setReportTarget(null);
+    if (!target || !session?.user?.id) return;
+    const { error } = await supabase.from('content_reports').insert({
+      reporter_id: session.user.id,
+      content_type: target.type,
+      content_id: target.id,
+      reported_user_id: target.authorId || null,
+      reason,
+      content_preview: String(target.preview || '').slice(0, 200),
+    });
+    if (error) {
+      Alert.alert('Could not send report', error.message);
+      return;
+    }
+    const canBlock = target.authorId && target.authorId !== session.user.id;
+    Alert.alert(
+      'Report sent',
+      'Thank you. An admin will review it.',
+      canBlock
+        ? [
+            { text: 'Done', style: 'cancel' },
+            { text: 'Also block this member', style: 'destructive', onPress: () => blockUser(target.authorId) },
+          ]
+        : [{ text: 'OK' }]
+    );
+  }
+
+  function confirmDelete(what, action) {
+    Alert.alert(`Delete this ${what}?`, 'This cannot be undone.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: action },
+    ]);
+  }
+
+  function handleDeleteThread(thread) {
+    confirmDelete('post', async () => {
+      const { error } = await supabase.from('discussion_threads').delete().eq('id', thread.id);
+      if (error) {
+        Alert.alert('Could not delete', error.message);
+        return;
+      }
+      await recordAuditLog('delete_topic', 'discussion_thread', thread.id, thread.title);
+      setSelectedThread(null);
+      if (selectedChannel) await openChannel(selectedChannel);
+    });
+  }
+
+  function handleDeletePost(post) {
+    confirmDelete('comment', async () => {
+      const { error } = await supabase.from('discussion_posts').delete().eq('id', post.id);
+      if (error) {
+        Alert.alert('Could not delete', error.message);
+        return;
+      }
+      if (selectedThread) await openThread(selectedThread);
+    });
+  }
+
+  function handleDeleteListingComment(comment) {
+    confirmDelete('comment', async () => {
+      const { error } = await supabase.from('marketplace_comments').delete().eq('id', comment.id);
+      if (error) {
+        Alert.alert('Could not delete', error.message);
+        return;
+      }
+      if (selectedListing) await openListingDetail(selectedListing);
+    });
+  }
+
+  async function resolveReport(report, removeContent) {
+    if (removeContent) {
+      const table = {
+        forum_thread: 'discussion_threads',
+        forum_post: 'discussion_posts',
+        marketplace_listing: 'marketplace_listings',
+        marketplace_comment: 'marketplace_comments',
+      }[report.content_type];
+      if (table) {
+        const { error } = await supabase.from(table).delete().eq('id', report.content_id);
+        if (error) {
+          Alert.alert('Could not remove content', error.message);
+          return;
+        }
+        await recordAuditLog('remove_reported_content', report.content_type, report.content_id, report.reason);
+      }
+    }
+    const { error: updateErr } = await supabase
+      .from('content_reports')
+      .update({
+        status: removeContent ? 'actioned' : 'dismissed',
+        resolved_by: session.user.id,
+        resolved_at: new Date().toISOString(),
+      })
+      .eq('id', report.id);
+    if (updateErr) {
+      Alert.alert('Could not update report', updateErr.message);
+      return;
+    }
+    await fetchAdminReports();
+  }
+
+  function handleDeleteAccount() {
+    Alert.alert(
+      'Delete your account?',
+      'This permanently removes your profile, posts, comments, listings, memberships and photos. It cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete forever',
+          style: 'destructive',
+          onPress: async () => {
+            setDeletingAccount(true);
+            const { data, error } = await supabase.functions.invoke('delete-account', {
+              body: { confirm: 'DELETE' },
+            });
+            setDeletingAccount(false);
+            if (error || data?.error) {
+              let message = data?.error || `Something went wrong. Please try again or email ${SUPPORT_EMAIL}.`;
+              try {
+                const body = await error?.context?.json?.();
+                if (body?.error) message = body.error;
+              } catch (_err) {}
+              Alert.alert('Could not delete account', message);
+              return;
+            }
+            await handleSignOut();
+            Alert.alert('Account deleted', 'Your account and data have been removed.');
+          },
+        },
+      ]
+    );
+  }
+
+  async function handleRefresh() {
+    setRefreshing(true);
+    try {
+      await Promise.all([
+        fetchPublicData(),
+        fetchMarketplaceListings(),
+        fetchClubEventsAndAvailability(),
+        fetchLeagueStandings(),
+      ]);
+      if (session?.user?.id) await fetchUserProfile(session.user.id);
+    } catch (_err) {}
+    setRefreshing(false);
+  }
+
+  async function handleSignOut() {
+    await supabase.auth.signOut();
+    setBlockedUserIds([]);
+    setIsGuest(false);
+    setSelectedChannel(null);
+    setSelectedThread(null);
+    setSelectedListing(null);
+    setViewingMatchId(null);
+    setSelectedCountry(null);
+    setSelectedClubRegion(null);
+    setViewingClub(null);
+    setManagingClub(null);
+    setSelectedAdminUser(null);
+    setSettingsSubPage('menu');
+    setActiveSection('hub');
+  }
+
+  const approvedUserClubNames = userClubMemberships
+    .filter((m) => m.status === 'approved')
+    .map((m) => clubs.find((c) => c.id === m.club_id)?.name)
+    .filter(Boolean);
+
+  const nowMs = Date.now();
+  const allMatchEvents = clubEvents.filter((ev) => ev.event_type === 'match');
+  const activeViewingMatch = viewingMatchId
+    ? allMatchEvents.find((m) => m.id === viewingMatchId) || null
+    : null;
+
+  const upcomingMatches = allMatchEvents
+    .filter((ev) => {
+      const categoryMatch =
+        leagueCategoryFilter === 'All' ||
+        getCompetitionCategory(ev.competition) === leagueCategoryFilter;
+      if (!categoryMatch) return false;
+      if (!ev.event_timestamp) return true;
+      return new Date(ev.event_timestamp).getTime() >= nowMs;
+    })
+    .sort((a, b) => {
+      const ta = a.event_timestamp ? new Date(a.event_timestamp).getTime() : Number.MAX_SAFE_INTEGER;
+      const tb = b.event_timestamp ? new Date(b.event_timestamp).getTime() : Number.MAX_SAFE_INTEGER;
+      return ta - tb;
+    });
+
+  // Group upcoming matches by calendar month in chronological order
+  const upcomingMonthGroups = upcomingMatches.reduce((acc, ev) => {
+    const monthLabel = ev.event_timestamp
+      ? new Date(ev.event_timestamp).toLocaleDateString('en-GB', {
+          month: 'long',
+          year: 'numeric',
+        })
+      : 'Date TBC';
+    const existingGroup = acc.find((g) => g.monthLabel === monthLabel);
+    if (existingGroup) {
+      existingGroup.matches.push(ev);
+    } else {
+      acc.push({ monthLabel, matches: [ev] });
+    }
+    return acc;
+  }, []);
+
+  const allPastMatches = allMatchEvents
+    .filter((ev) => ev.event_timestamp && new Date(ev.event_timestamp).getTime() < nowMs)
+    .sort((a, b) => new Date(b.event_timestamp).getTime() - new Date(a.event_timestamp).getTime());
+
+  const archiveYears = [
+    ...new Set([
+      new Date().getFullYear(),
+      ...allPastMatches.map((m) => new Date(m.event_timestamp).getFullYear()),
+    ]),
+  ].sort((a, b) => b - a);
+
+  const effectiveArchiveYear = archiveYears.includes(selectedArchiveYear)
+    ? selectedArchiveYear
+    : archiveYears[0];
+
+  const filteredPastMatches = allPastMatches.filter((m) => {
+    const yearMatch = new Date(m.event_timestamp).getFullYear() === effectiveArchiveYear;
+    const categoryMatch =
+      leagueCategoryFilter === 'All' ||
+      getCompetitionCategory(m.competition) === leagueCategoryFilter;
+    return yearMatch && categoryMatch;
+  });
+
+  const selectableHostClubs =
+    isGlobalAdmin || isRegionalAdmin
+      ? clubs
+      : clubs.filter((c) => canManageClub(c.id));
+
+  const combinedRoles = [
+    ...new Set([
+      ...(userProfile?.base_roles || []),
+      ...userClubMemberships.filter((m) => m.status === 'approved').flatMap((m) => m.roles || []),
+    ]),
+  ].filter((role) => role !== 'admin');
+
+  const visibleGlobalRoles = combinedRoles.length > 0 ? combinedRoles : ['spectator'];
+  const managedClubIds = clubs.filter((c) => canManageClub(c.id)).map((c) => c.id);
+  const pendingJoinRequests = allUserRoles.filter(
+    (ur) => ur.status === 'pending' && managedClubIds.includes(ur.club_id)
+  );
+
+  const visibleChannels = channels.filter((ch) => {
+    if (ch.title.toLowerCase().includes('marketplace')) return false;
+    if (ch.scope !== 'club') return true;
+    if (isGlobalAdmin) return true;
+    return userClubMemberships.some((m) => m.club_id === ch.club_id);
+  });
+
+  const filteredListings = listings.filter((item) => {
+    if (marketplaceFilter === 'available') return !item.is_sold;
+    if (marketplaceFilter === 'sold') return item.is_sold;
+    return true;
+  });
+
+  const myClubIds = userClubMemberships.filter((m) => m.status === 'approved').map((m) => m.club_id);
+  const myNotifiedEvents = clubEvents.filter(
+    (ev) =>
+      myClubIds.some((cId) => eventInvolvesClub(ev, cId)) &&
+      ev.notification_sent_at !== null &&
+      (!ev.event_timestamp || new Date(ev.event_timestamp).getTime() >= nowMs)
+  );
+
+  const myClubAnnouncements =
+    userProfile?.notify_announcements === false
+      ? []
+      : clubAnnouncements.filter((ann) => {
+          if (dismissedAnnouncementIds.includes(ann.id)) return false;
+          if (isGlobalAdmin) return true;
+          const membership = userClubMemberships.find(
+            (m) => m.club_id === ann.club_id && m.status === 'approved'
+          );
+          return membership && (membership.roles || []).some((r) => (ann.target_roles || []).includes(r));
+        });
+
+  // Alphabetically sorted leagues for the active Standings Region
+  const activeRegionLeaguesSorted = [
+    ...(STANDINGS_REGIONS.find((g) => g.region === selectedStandingsRegion)?.leagues || []),
+  ].sort((a, b) => a.localeCompare(b));
+
+  const filteredStandingsRows = standingsRows.filter(
+    (r) =>
+      (r.season_year || 2026) === selectedStandingsSeason &&
+      r.league_name === selectedStandingsLeague
+  );
+
+  const drawerMenuItems = [
+    { key: 'hub', label: 'Results & Match Centre', icon: '🏁' },
+    { key: 'standings', label: 'League Standings', icon: '🏆' },
+    { key: 'my_clubs', label: 'My Clubs', icon: '🛡️', count: userClubMemberships.length },
+    { key: 'directory', label: 'Club Directory', icon: '🌍' },
+    { key: 'marketplace', label: 'CS Marketplace', icon: '🛒', count: listings.filter((l) => !l.is_sold).length },
+    { key: 'forums', label: 'Discussions', icon: '💬' },
+    { key: 'settings', label: 'Settings & Help', icon: '⚙️' },
+  ];
+  if (isGlobalAdmin && !isGuest) {
+    drawerMenuItems.push({ key: 'admin', label: 'Global Admin', icon: '🔑' });
+  }
+
+  function renderScheduleForm({ defaultHostClubId, allowClubPick, allowTrainingToggle }) {
+    const dateLabel = eventDateTime.toLocaleDateString('en-GB', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+    const timeLabel = eventDateTime.toLocaleTimeString('en-GB', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
+    const effectiveType = allowTrainingToggle ? newEventType : 'match';
+    const primaryClubObj =
+      fixtureClubIds.length > 0
+        ? clubs.find((c) => c.id === fixtureClubIds[0])
+        : defaultHostClubId
+          ? clubs.find((c) => c.id === defaultHostClubId)
+          : null;
+
+    return (
+      <View style={[styles.card, allowClubPick && styles.cardHighlight]}>
+        <Text style={styles.cardTag}>
+          {effectiveType === 'match' ? 'CREATE FIXTURE / MATCH' : 'SCHEDULE TRAINING OR FIXTURE'}
+        </Text>
+
+        {allowTrainingToggle && (
+          <View style={[styles.rolePickRow, { marginTop: 8 }]}>
+            {[
+              { key: 'training', label: 'Training Session' },
+              { key: 'match', label: 'Match / Fixture' },
+            ].map((t) => (
+              <TouchableOpacity
+                key={t.key}
+                style={[styles.chip, newEventType === t.key && styles.chipSelected]}
+                onPress={() => setNewEventType(t.key)}
+              >
+                <Text style={styles.chipText}>{t.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
+
+        {effectiveType === 'match' && (
+          <>
+            <Text style={styles.label}>Scoring Format</Text>
+            <View style={styles.rolePickRow}>
+              {[
+                { key: 'team', label: 'Team Match' },
+                { key: 'individual', label: 'Individual Event' },
+              ].map((fm) => (
+                <TouchableOpacity
+                  key={fm.key}
+                  style={[styles.chip, fixtureScoreMode === fm.key && styles.chipSelected]}
+                  onPress={() => setFixtureScoreMode(fm.key)}
+                >
+                  <Text style={styles.chipText}>{fm.label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </>
+        )}
+
+        {allowClubPick && (
+          <>
+            <Text style={styles.label}>
+              Participating Club(s) — Optional (Leave blank for Individual events)
+            </Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+              {selectableHostClubs.map((c) => {
+                const isSelected = fixtureClubIds.includes(c.id);
+                return (
+                  <TouchableOpacity
+                    key={c.id}
+                    style={[styles.chip, isSelected && styles.chipSelected]}
+                    onPress={() =>
+                      setFixtureClubIds((prev) =>
+                        prev.includes(c.id) ? prev.filter((id) => id !== c.id) : [...prev, c.id]
+                      )
+                    }
+                  >
+                    <Text style={styles.chipText}>{isSelected ? `✓ ${c.name}` : `+ ${c.name}`}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+            {fixtureClubIds.length > 0 && (
+              <Text style={styles.cardSub}>
+                Linked to: {fixtureClubIds.map((id) => clubs.find((c) => c.id === id)?.name).filter(Boolean).join(', ')}
+              </Text>
+            )}
+          </>
+        )}
+
+        {effectiveType === 'match' && (
+          <>
+            <Text style={styles.label}>League / Competition (Alphabetical)</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+              {SORTED_COMPETITIONS.map((comp) => (
+                <TouchableOpacity
+                  key={comp}
+                  style={[
+                    styles.chip,
+                    !customCompetition && selectedCompetition === comp && styles.chipSelected,
+                  ]}
+                  onPress={() => {
+                    setSelectedCompetition(comp);
+                    setCustomCompetition('');
+                  }}
+                >
+                  <Text style={styles.chipText}>{comp}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+            <TextInput
+              style={[styles.input, { marginTop: 6 }]}
+              placeholder="Or type custom league / competition..."
+              placeholderTextColor={BRAND.muted}
+              value={customCompetition}
+              onChangeText={setCustomCompetition}
+            />
+          </>
+        )}
+
+        <Text style={styles.label}>
+          {effectiveType === 'training' ? 'Session Title' : 'Fixture / Event Title'}
+        </Text>
+        <TextInput
+          style={styles.input}
+          placeholder={
+            effectiveType === 'training'
+              ? 'e.g. Wednesday Gate Practice'
+              : 'e.g. Club A vs Club B or Regional Individual Final'
+          }
+          placeholderTextColor={BRAND.muted}
+          value={newEventTitle}
+          onChangeText={setNewEventTitle}
+        />
+
+        <Text style={styles.label}>Date & Tapes-Up Time</Text>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <TouchableOpacity
+            style={styles.pickerTriggerBtn}
+            onPress={() => {
+              setShowDatePicker(!showDatePicker);
+              setShowTimePicker(false);
+            }}
+          >
+            <Text style={styles.pickerTriggerLabel}>DATE</Text>
+            <Text style={styles.pickerTriggerValue}>📅 {dateLabel}</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.pickerTriggerBtn}
+            onPress={() => {
+              setShowTimePicker(!showTimePicker);
+              setShowDatePicker(false);
+            }}
+          >
+            <Text style={styles.pickerTriggerLabel}>TIME</Text>
+            <Text style={styles.pickerTriggerValue}>⏰ {timeLabel}</Text>
+          </TouchableOpacity>
+        </View>
+
+        {showDatePicker && (
+          <View style={styles.nativePickerBox}>
+            <DateTimePicker
+              value={eventDateTime}
+              mode="date"
+              display={Platform.OS === 'ios' ? 'inline' : 'calendar'}
+              themeVariant="dark"
+              accentColor={BRAND.orange}
+              onChange={onChangeNativeDate}
+            />
+            {Platform.OS === 'ios' && (
+              <TouchableOpacity
+                style={[styles.smallOrangeBtn, { marginTop: 6 }]}
+                onPress={() => setShowDatePicker(false)}
+              >
+                <Text style={styles.smallOrangeBtnText}>Done</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
+
+        {showTimePicker && (
+          <View style={styles.nativePickerBox}>
+            <DateTimePicker
+              value={eventDateTime}
+              mode="time"
+              is24Hour
+              display="spinner"
+              themeVariant="dark"
+              accentColor={BRAND.orange}
+              onChange={onChangeNativeTime}
+            />
+            {Platform.OS === 'ios' && (
+              <TouchableOpacity
+                style={[styles.smallOrangeBtn, { marginTop: 6 }]}
+                onPress={() => setShowTimePicker(false)}
+              >
+                <Text style={styles.smallOrangeBtnText}>Done</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
+
+        <Text style={styles.label}>Venue Address Search (Links to Native Maps)</Text>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <TextInput
+            style={[styles.input, { flex: 1 }]}
+            placeholder={primaryClubObj?.track_address || 'Enter postcode or track address...'}
+            placeholderTextColor={BRAND.muted}
+            value={newEventVenue}
+            onChangeText={(txt) => {
+              setNewEventVenue(txt);
+              setSelectedVenueCoords(null);
+            }}
+          />
+          <TouchableOpacity
+            style={[styles.smallOrangeBtn, { justifyContent: 'center' }]}
+            onPress={() => searchVenueAddress(newEventVenue)}
+            disabled={searchingVenue}
+          >
+            <Text style={styles.smallOrangeBtnText}>
+              {searchingVenue ? '...' : '🔍 Find'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {venueSearchResults.length > 0 && (
+          <View style={[styles.adminMemberBox, { marginTop: 8 }]}>
+            <Text style={styles.cardTag}>SELECT ADDRESS MATCH</Text>
+            {venueSearchResults.map((place, idx) => (
+              <TouchableOpacity
+                key={`${place.place_id || idx}`}
+                style={{ paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: BRAND.border }}
+                onPress={() => {
+                  setNewEventVenue(place.display_name);
+                  setSelectedVenueCoords({
+                    lat: parseFloat(place.lat),
+                    lng: parseFloat(place.lon),
+                  });
+                  setVenueSearchResults([]);
+                }}
+              >
+                <Text style={{ color: BRAND.white, fontSize: 12 }}>📍 {place.display_name}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
+
+        <TouchableOpacity
+          style={styles.primaryBtn}
+          onPress={() =>
+            handleCreateEventOrFixture(
+              allowClubPick ? fixtureClubIds : [defaultHostClubId],
+              effectiveType
+            )
+          }
+          disabled={creatingEvent}
+        >
+          {creatingEvent ? (
+            <ActivityIndicator color={BRAND.white} />
+          ) : (
+            <Text style={styles.primaryBtnText}>
+              + Save {effectiveType === 'match' ? 'Fixture' : 'Session'} ({dateLabel})
+            </Text>
+          )}
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  function renderClubHubView(backLabel) {
+    const secretaries = getClubSecretaries(viewingClub.id);
+    const managers = getClubManagers(viewingClub.id);
+    const approvedClubMembers = allUserRoles.filter(
+      (ur) => ur.club_id === viewingClub.id && ur.status === 'approved'
+    );
+    const filteredRosterMembers =
+      rosterRoleFilter === 'all'
+        ? approvedClubMembers
+        : approvedClubMembers.filter((m) => (m.roles || []).includes(rosterRoleFilter));
+
+    const upcomingClubSessions = clubEvents.filter(
+      (ev) =>
+        eventInvolvesClub(ev, viewingClub.id) &&
+        (!ev.event_timestamp || new Date(ev.event_timestamp).getTime() >= nowMs)
+    );
+
+    return (
+      <View>
+        <TouchableOpacity style={styles.backBtn} onPress={() => setViewingClub(null)}>
+          <Text style={styles.backBtnText}>{backLabel}</Text>
+        </TouchableOpacity>
+
+        <View style={styles.rowBetween}>
+          <Text style={styles.sectionTitle}>{viewingClub.name}</Text>
+          {canManageClub(viewingClub.id) && (
+            <TouchableOpacity
+              style={styles.smallOrangeBtn}
+              onPress={() => openManageClubPanel(viewingClub)}
+            >
+              <Text style={styles.smallOrangeBtnText}>⚙ Manage</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.cardTag}>{viewingClub.region.toUpperCase()} • TRACK VENUE</Text>
+          <TouchableOpacity onPress={() => openExternalMapDirections(viewingClub.track_address)}>
+            <Text style={styles.contactLinkText}>📍 {viewingClub.track_address} (Open in Maps →)</Text>
+          </TouchableOpacity>
+
+          <View style={styles.secretaryBox}>
+            <Text style={styles.cardTag}>CLUB SECRETARY</Text>
+            <Text style={styles.membershipClub}>
+              {secretaries.length > 0 ? secretaries.join(' & ') : 'Unassigned'}
+            </Text>
+            {viewingClub.secretary_contact ? (
+              <TouchableOpacity
+                onPress={() => {
+                  const val = viewingClub.secretary_contact.trim();
+                  if (val.includes('@')) Linking.openURL(`mailto:${val}`).catch(() => {});
+                }}
+              >
+                <Text style={styles.contactLinkText}>✉️ {viewingClub.secretary_contact}</Text>
+              </TouchableOpacity>
+            ) : (
+              <Text style={styles.cardSub}>No public contact detail listed</Text>
+            )}
+
+            <Text style={[styles.cardTag, { marginTop: 12 }]}>TEAM MANAGER(S)</Text>
+            <Text style={styles.membershipClub}>
+              {managers.length > 0 ? managers.join(', ') : 'Unassigned'}
+            </Text>
+          </View>
+        </View>
+
+        {!isApprovedMemberOfClub(viewingClub.id) ? (
+          <View style={styles.card}>
+            <Text style={styles.cardTag}>PRIVATE CLUB AREA</Text>
+            <Text style={styles.cardTitle}>Members-Only Sessions, Roster & Availability</Text>
+            <Text style={styles.cardSub}>
+              Upcoming sessions, availability calls, and the full team roster are restricted to approved {viewingClub.name} members.
+            </Text>
+            <TouchableOpacity
+              style={styles.primaryBtn}
+              onPress={
+                isGuest
+                  ? handleSignOut
+                  : () => {
+                      setActiveSection('settings');
+                      setSettingsSubPage('profile');
+                    }
+              }
+            >
+              <Text style={styles.primaryBtnText}>
+                {isGuest ? 'Sign In / Register to Join' : 'Request to Join in Profile →'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <View>
+            <Text style={styles.sectionTitle}>Upcoming Sessions & Fixtures</Text>
+            {upcomingClubSessions.length === 0 ? (
+              <View style={styles.card}>
+                <Text style={styles.cardSub}>No upcoming sessions or fixtures linked yet.</Text>
+              </View>
+            ) : (
+              upcomingClubSessions.map((ev) => {
+                const responses = eventAvailability.filter((a) => a.event_id === ev.id);
+                const goingList = responses.filter((r) => r.status === 'going');
+                const notGoingList = responses.filter((r) => r.status === 'not_going');
+                const myResp = responses.find((r) => r.user_id === session?.user?.id)?.status;
+                const goingNames = goingList
+                  .map((r) => allProfiles.find((p) => p.id === r.user_id)?.full_name || 'Rider')
+                  .join(', ');
+                const notGoingNames = notGoingList
+                  .map((r) => allProfiles.find((p) => p.id === r.user_id)?.full_name || 'Rider')
+                  .join(', ');
+
+                return (
+                  <View key={ev.id} style={styles.card}>
+                    <Text style={styles.cardTag}>
+                      {ev.event_type === 'training'
+                        ? 'TRAINING SESSION'
+                        : (ev.competition || 'MATCH / FIXTURE').toUpperCase()}{' '}
+- {ev.event_date}
+                    </Text>
+                    <Text style={styles.cardTitle}>{ev.title}</Text>
+                    {ev.venue ? <Text style={styles.cardSub}>{ev.venue}</Text> : null}
+
+                    <View style={[styles.rolePickRow, { marginTop: 12 }]}>
+                      <TouchableOpacity
+                        style={[styles.availChoiceBtn, myResp === 'going' && styles.availGoingActive]}
+                        onPress={() => setRiderAvailability(ev.id, 'going')}
+                      >
+                        <Text style={styles.chipText}>{myResp === 'going' ? '✓ GOING' : 'GOING'}</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[styles.availChoiceBtn, myResp === 'not_going' && styles.availNotGoingActive]}
+                        onPress={() => setRiderAvailability(ev.id, 'not_going')}
+                      >
+                        <Text style={styles.chipText}>
+                          {myResp === 'not_going' ? '✕ NOT GOING' : 'NOT GOING'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    <View style={[styles.adminMemberBox, { marginTop: 12, marginBottom: 0 }]}>
+                      <Text style={{ color: BRAND.green, fontSize: 12, fontWeight: '700' }}>
+                        Teammates Going ({goingList.length}): {goingNames || 'None yet'}
+                      </Text>
+                      <Text style={{ color: BRAND.red, fontSize: 12, fontWeight: '700', marginTop: 4 }}>
+                        Not Going ({notGoingList.length}): {notGoingNames || 'None yet'}
+                      </Text>
+                    </View>
+                  </View>
+                );
+              })
+            )}
+
+            <Text style={[styles.sectionTitle, { marginTop: 8 }]}>
+              Team Roster ({approvedClubMembers.length})
+            </Text>
+
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+              {ROSTER_ROLE_TABS.map((tab) => {
+                const count =
+                  tab.key === 'all'
+                    ? approvedClubMembers.length
+                    : approvedClubMembers.filter((m) => (m.roles || []).includes(tab.key)).length;
+                return (
+                  <TouchableOpacity
+                    key={tab.key}
+                    style={[styles.chip, rosterRoleFilter === tab.key && styles.chipSelected]}
+                    onPress={() => setRosterRoleFilter(tab.key)}
+                  >
+                    <Text style={styles.chipText}>
+                      {tab.label} ({count})
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            <View style={styles.card}>
+              {filteredRosterMembers.length === 0 ? (
+                <Text style={styles.cardSub}>No members with this role tag.</Text>
+              ) : (
+                filteredRosterMembers.map((memberRow) => {
+                  const prof = allProfiles.find((p) => p.id === memberRow.user_id);
+                  const memberRoles = (memberRow.roles || []).filter((r) => r !== 'admin');
+                  return (
+                    <View key={memberRow.id} style={styles.membershipRow}>
+                      <Text style={styles.membershipClub}>{prof?.full_name || 'Member'}</Text>
+                      <View style={styles.badgeContainer}>
+                        {memberRoles.map((r) => (
+                          <View key={r} style={styles.miniBadge}>
+                            <Text style={styles.miniBadgeText}>{r.replace('_', ' ').toUpperCase()}</Text>
+                          </View>
+                        ))}
+                      </View>
+                    </View>
+                  );
+                })
+              )}
+            </View>
+          </View>
+        )}
+      </View>
+    );
+  }
+
+  function renderManageClubView() {
+    const linkedClubEvents = clubEvents.filter((ev) => eventInvolvesClub(ev, managingClub.id));
+    const sentClubAnnouncements = clubAnnouncements.filter((a) => a.club_id === managingClub.id);
+
+    return (
+      <View>
+        <TouchableOpacity style={styles.backBtn} onPress={() => setManagingClub(null)}>
+          <Text style={styles.backBtnText}>← Back to {managingClub.name}</Text>
+        </TouchableOpacity>
+
+        <Text style={styles.sectionTitle}>{managingClub.name} — Club Admin</Text>
+
+        <View style={styles.card}>
+          <Text style={styles.cardTag}>📣 SEND ANNOUNCEMENT TO CLUB ROLES</Text>
+          <View style={styles.rolePickRow}>
+            {ANNOUNCEMENT_TARGET_ROLES.map((t) => {
+              const active = annTargetRoles.includes(t.key);
+              return (
+                <TouchableOpacity
+                  key={t.key}
+                  style={[styles.chip, active && styles.chipSelected, { marginBottom: 4 }]}
+                  onPress={() => toggleAnnouncementTargetRole(t.key)}
+                >
+                  <Text style={styles.chipText}>{active ? `✓ ${t.label}` : `+ ${t.label}`}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <Text style={styles.label}>Headline</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="e.g. Track Working Party This Saturday"
+            placeholderTextColor={BRAND.muted}
+            value={annTitle}
+            onChangeText={setAnnTitle}
+          />
+
+          <Text style={styles.label}>Message</Text>
+          <TextInput
+            style={[styles.input, { minHeight: 70, textAlignVertical: 'top' }]}
+            placeholder="Write your announcement..."
+            placeholderTextColor={BRAND.muted}
+            multiline
+            value={annBody}
+            onChangeText={setAnnBody}
+          />
+
+          <TouchableOpacity
+            style={styles.primaryBtn}
+            onPress={handleSendClubAnnouncement}
+            disabled={sendingAnnouncement}
+          >
+            {sendingAnnouncement ? (
+              <ActivityIndicator color={BRAND.white} />
+            ) : (
+              <Text style={styles.primaryBtnText}>📣 Send Role Announcement</Text>
+            )}
+          </TouchableOpacity>
+        </View>
+
+        {sentClubAnnouncements.length > 0 && (
+          <View style={styles.card}>
+            <Text style={styles.cardTag}>
+              ACTIVE CLUB ANNOUNCEMENTS ({sentClubAnnouncements.length})
+            </Text>
+            {sentClubAnnouncements.map((ann) => (
+              <View key={ann.id} style={styles.adminMemberBox}>
+                <View style={styles.rowBetween}>
+                  <Text style={[styles.membershipClub, { flex: 1, paddingRight: 8 }]}>
+                    {ann.title}
+                  </Text>
+                  {canDeleteAnnouncement(ann) && (
+                    <TouchableOpacity
+                      style={[styles.smallOrangeBtn, { backgroundColor: '#7F1D1D' }]}
+                      onPress={() => confirmDeleteAnnouncement(ann)}
+                    >
+                      <Text style={styles.smallOrangeBtnText}>🗑 Delete</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+                <Text style={[styles.cardSub, { marginTop: 4 }]}>{ann.body}</Text>
+              </View>
+            ))}
+          </View>
+        )}
+
+        {renderScheduleForm({
+          defaultHostClubId: managingClub.id,
+          allowClubPick: false,
+          allowTrainingToggle: true,
+        })}
+
+        {isClubSecretary(managingClub.id) && (
+          <View style={styles.card}>
+            <Text style={styles.cardTag}>PUBLIC CLUB SECRETARY CONTACT</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="e.g. secretary@club.co.uk"
+              placeholderTextColor={BRAND.muted}
+              autoCapitalize="none"
+              keyboardType="email-address"
+              value={editSecretaryContact}
+              onChangeText={setEditSecretaryContact}
+            />
+            <TouchableOpacity
+              style={[styles.smallOrangeBtn, { alignSelf: 'flex-start', marginTop: 10 }]}
+              onPress={handleSaveSecretaryContact}
+              disabled={savingContact}
+            >
+              <Text style={styles.smallOrangeBtnText}>
+                {savingContact ? 'Saving...' : 'Save Contact Details'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        <View style={styles.card}>
+          <Text style={styles.cardTag}>LINKED FIXTURES, SESSIONS & AVAILABILITY CALLS</Text>
+          {linkedClubEvents.length === 0 ? (
+            <Text style={styles.cardSub}>No sessions or fixtures linked yet.</Text>
+          ) : (
+            linkedClubEvents.map((ev) => {
+              const responses = eventAvailability.filter((a) => a.event_id === ev.id);
+              const goingList = responses.filter((r) => r.status === 'going');
+              const notGoingList = responses.filter((r) => r.status === 'not_going');
+              const goingNames = goingList
+                .map((r) => allProfiles.find((p) => p.id === r.user_id)?.full_name || 'Rider')
+                .join(', ');
+              const notGoingNames = notGoingList
+                .map((r) => allProfiles.find((p) => p.id === r.user_id)?.full_name || 'Rider')
+                .join(', ');
+
+              return (
+                <View key={ev.id} style={styles.adminMemberBox}>
+                  <View style={styles.rowBetween}>
+                    <Text style={styles.cardTag}>
+                      {ev.event_type === 'training' ? 'TRAINING' : (ev.competition || 'FIXTURE').toUpperCase()} • {ev.event_date}
+                    </Text>
+                    {ev.notification_sent_at && <Text style={styles.statusText}>Announced ✓</Text>}
+                  </View>
+                  <Text style={styles.membershipClub}>{ev.title}</Text>
+                  <Text style={{ color: BRAND.green, fontSize: 12, fontWeight: '700', marginTop: 6 }}>
+                    Going ({goingList.length}): {goingNames || 'None yet'}
+                  </Text>
+                  <Text style={{ color: BRAND.red, fontSize: 12, fontWeight: '700', marginTop: 2 }}>
+                    Not Going ({notGoingList.length}): {notGoingNames || 'None yet'}
+                  </Text>
+
+                  <TouchableOpacity
+                    style={[styles.manageClubBtn, { marginTop: 10 }]}
+                    onPress={() => sendAvailabilityNotification(ev, managingClub.id)}
+                  >
+                    <Text style={styles.manageClubBtnText}>
+                      {ev.notification_sent_at
+                        ? '📣 Re-Announce to Team (Open Availability)'
+                        : '📣 Announce to Team & Open Availability'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              );
+            })
+          )}
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.cardTag}>CLUB MEMBERS & JOIN APPROVALS</Text>
+          {allUserRoles
+            .filter((ur) => ur.club_id === managingClub.id)
+            .map((memberRow) => {
+              const memberProf = allProfiles.find((p) => p.id === memberRow.user_id);
+              const memberRoles = memberRow.roles || [];
+              const availableTags = isClubSecretary(managingClub.id)
+                ? ['rider', 'volunteer', 'spectator', 'manager']
+                : ['rider', 'volunteer', 'spectator'];
+
+              return (
+                <View key={memberRow.id} style={styles.adminMemberBox}>
+                  <View style={styles.rowBetween}>
+                    <Text style={styles.membershipClub}>{memberProf?.full_name || 'Member'}</Text>
+                    {memberRow.status === 'pending' ? (
+                      <View style={{ flexDirection: 'row', gap: 6 }}>
+                        <TouchableOpacity
+                          style={styles.smallOrangeBtn}
+                          onPress={() => approveMemberRequest(memberRow.id)}
+                        >
+                          <Text style={styles.smallOrangeBtnText}>Approve</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={[styles.smallOrangeBtn, { backgroundColor: '#333' }]}
+                          onPress={() => declineMemberRequest(memberRow.id)}
+                        >
+                          <Text style={styles.smallOrangeBtnText}>Decline</Text>
+                        </TouchableOpacity>
+                      </View>
+                    ) : (
+                      <Text style={styles.statusText}>Approved ✓</Text>
+                    )}
+                  </View>
+
+                  <View style={[styles.rolePickRow, { marginTop: 8 }]}>
+                    {availableTags.map((tag) => {
+                      const active = memberRoles.includes(tag);
+                      return (
+                        <TouchableOpacity
+                          key={tag}
+                          style={[styles.chip, active && styles.chipSelected]}
+                          onPress={() => toggleMemberRoleTag(memberRow, tag)}
+                        >
+                          <Text style={styles.chipText}>
+                            {active ? `✓ ${tag.toUpperCase()}` : `+ ${tag.toUpperCase()}`}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+              );
+            })}
+        </View>
+      </View>
+    );
+  }
+
+  // --- LOGIN / SIGNUP SCREEN ---
+  if (!session && !isGuest) {
+    return (
+      <View style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+        <StatusBar barStyle="light-content" backgroundColor={BRAND.bg} />
+        <ScrollView contentContainerStyle={styles.authContainer}>
+          <View style={styles.logoBlock}>
+            <Text style={styles.logoMain}>SevenThree</Text>
+            <Text style={styles.logoSub}>H U B</Text>
+          </View>
+          <Text style={styles.tagline}>The central home for Cycle Speedway</Text>
+
+          {legalView ? (
+            <View style={styles.card}>
+              <TouchableOpacity style={styles.backBtn} onPress={() => setLegalView(null)}>
+                <Text style={styles.backBtnText}>← Back</Text>
+              </TouchableOpacity>
+              <Text style={styles.sectionTitle}>{legalView === 'terms' ? 'Terms of Use' : 'Privacy Notice'}</Text>
+              <LegalText sections={legalView === 'terms' ? TERMS_SECTIONS : PRIVACY_SECTIONS} />
+            </View>
+          ) : authMode === 'reset_request' || authMode === 'reset_code' ? (
+            <View style={styles.card}>
+              <Text style={styles.cardTag}>RESET PASSWORD</Text>
+              {authMode === 'reset_request' ? (
+                <>
+                  <Text style={[styles.cardSub, { marginTop: 6 }]}>
+                    Enter your email and we will send you a code.
+                  </Text>
+                  <Text style={styles.label}>Email</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="rider@example.co.uk"
+                    placeholderTextColor={BRAND.muted}
+                    autoCapitalize="none"
+                    keyboardType="email-address"
+                    value={email}
+                    onChangeText={setEmail}
+                  />
+                  <TouchableOpacity style={styles.primaryBtn} onPress={handleRequestPasswordReset} disabled={loading}>
+                    {loading ? (
+                      <ActivityIndicator color={BRAND.white} />
+                    ) : (
+                      <Text style={styles.primaryBtnText}>Send Code</Text>
+                    )}
+                  </TouchableOpacity>
+                </>
+              ) : (
+                <>
+                  <Text style={[styles.cardSub, { marginTop: 6 }]}>
+                    Enter the code from your email and choose a new password.
+                  </Text>
+                  <Text style={styles.label}>Code</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Code from email"
+                    placeholderTextColor={BRAND.muted}
+                    autoCapitalize="none"
+                    keyboardType="number-pad"
+                    value={resetCode}
+                    onChangeText={setResetCode}
+                  />
+                  <Text style={styles.label}>New password (8+ characters)</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="••••••••"
+                    placeholderTextColor={BRAND.muted}
+                    secureTextEntry
+                    value={newPassword}
+                    onChangeText={setNewPassword}
+                  />
+                  <TouchableOpacity style={styles.primaryBtn} onPress={handleConfirmPasswordReset} disabled={loading}>
+                    {loading ? (
+                      <ActivityIndicator color={BRAND.white} />
+                    ) : (
+                      <Text style={styles.primaryBtnText}>Set New Password</Text>
+                    )}
+                  </TouchableOpacity>
+                </>
+              )}
+              <TouchableOpacity style={styles.guestBtn} onPress={() => setAuthMode('login')}>
+                <Text style={styles.guestBtnText}>← Back to Sign In</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+          <View style={styles.card}>
+            <View style={styles.toggleRow}>
+              <TouchableOpacity
+                style={[styles.toggleBtn, authMode === 'login' && styles.toggleBtnActive]}
+                onPress={() => setAuthMode('login')}
+              >
+                <Text style={styles.toggleText}>Sign In</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.toggleBtn, authMode === 'signup' && styles.toggleBtnActive]}
+                onPress={() => setAuthMode('signup')}
+              >
+                <Text style={styles.toggleText}>Create Account</Text>
+              </TouchableOpacity>
+            </View>
+
+            {authMode === 'signup' && (
+              <>
+                <Text style={styles.label}>Full Name</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="e.g. Fred Bloggs"
+                  placeholderTextColor={BRAND.muted}
+                  value={fullName}
+                  onChangeText={setFullName}
+                />
+
+                <Text style={styles.label}>Your Role(s)</Text>
+                <View style={styles.rolePickRow}>
+                  {['spectator', 'rider', 'volunteer'].map((r) => (
+                    <TouchableOpacity
+                      key={r}
+                      style={[styles.chip, selectedRoles.includes(r) && styles.chipSelected]}
+                      onPress={() =>
+                        setSelectedRoles((prev) =>
+                          prev.includes(r)
+                            ? prev.length > 1
+                              ? prev.filter((x) => x !== r)
+                              : prev
+                            : [...prev, r]
+                        )
+                      }
+                    >
+                      <Text style={styles.chipText}>{r.toUpperCase()}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                <Text style={styles.label}>Club(s) / Squads (Optional)</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+                  {clubs.map((club) => (
+                    <TouchableOpacity
+                      key={club.id}
+                      style={[styles.chip, selectedClubIds.includes(club.id) && styles.chipSelected]}
+                      onPress={() =>
+                        setSelectedClubIds((prev) =>
+                          prev.includes(club.id) ? prev.filter((x) => x !== club.id) : [...prev, club.id]
+                        )
+                      }
+                    >
+                      <Text style={styles.chipText}>{club.name}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              </>
+            )}
+
+            <Text style={styles.label}>Email</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="rider@example.co.uk"
+              placeholderTextColor={BRAND.muted}
+              autoCapitalize="none"
+              keyboardType="email-address"
+              value={email}
+              onChangeText={setEmail}
+            />
+
+            <Text style={styles.label}>Password</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="••••••••"
+              placeholderTextColor={BRAND.muted}
+              secureTextEntry
+              value={password}
+              onChangeText={setPassword}
+            />
+
+            {authMode === 'login' && (
+              <TouchableOpacity style={{ marginTop: 10 }} onPress={() => setAuthMode('reset_request')}>
+                <Text style={styles.backBtnText}>Forgot password?</Text>
+              </TouchableOpacity>
+            )}
+
+            {authMode === 'signup' && (
+              <View style={{ marginTop: 14 }}>
+                <TouchableOpacity
+                  style={{ flexDirection: 'row', alignItems: 'center' }}
+                  onPress={() => setAcceptedTerms((v) => !v)}
+                  activeOpacity={0.8}
+                >
+                  <View
+                    style={{
+                      width: 22,
+                      height: 22,
+                      borderRadius: 6,
+                      borderWidth: 1,
+                      borderColor: BRAND.orange,
+                      backgroundColor: acceptedTerms ? BRAND.orange : 'transparent',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      marginRight: 10,
+                    }}
+                  >
+                    {acceptedTerms && <Text style={{ color: BRAND.white, fontWeight: '900' }}>✓</Text>}
+                  </View>
+                  <Text style={[styles.cardSub, { flex: 1, marginTop: 0 }]}>
+                    I agree to the Terms of Use and Privacy Notice
+                  </Text>
+                </TouchableOpacity>
+                <View style={{ flexDirection: 'row', marginTop: 8 }}>
+                  <TouchableOpacity onPress={() => setLegalView('terms')}>
+                    <Text style={styles.backBtnText}>Read Terms</Text>
+                  </TouchableOpacity>
+                  <Text style={styles.cardSub}>  •  </Text>
+                  <TouchableOpacity onPress={() => setLegalView('privacy')}>
+                    <Text style={styles.backBtnText}>Read Privacy Notice</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
+
+            <TouchableOpacity style={styles.primaryBtn} onPress={handleAuth} disabled={loading}>
+              {loading ? (
+                <ActivityIndicator color={BRAND.white} />
+              ) : (
+                <Text style={styles.primaryBtnText}>{authMode === 'login' ? 'Sign In' : 'Register'}</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+          )}
+
+          <TouchableOpacity style={styles.guestBtn} onPress={() => setIsGuest(true)}>
+            <Text style={styles.guestBtnText}>Continue as Guest (Read-Only) →</Text>
+          </TouchableOpacity>
+        </ScrollView>
+      </View>
+    );
+  }
+
+  // --- MAIN APP SHELL ---
+  return (
+    <View style={[styles.container, { paddingBottom: insets.bottom }]}>
+      <StatusBar barStyle="light-content" backgroundColor={BRAND.bg} />
+
+      <View style={[styles.header, { paddingTop: Math.max(insets.top, 12) }]}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <TouchableOpacity style={styles.menuBtn} onPress={openDrawer} activeOpacity={0.7}>
+            <Text style={styles.menuBtnIcon}>☰</Text>
+          </TouchableOpacity>
+          <View style={styles.headerBrand}>
+            <Text style={styles.headerLogo}>SevenThree</Text>
+            <Text style={styles.headerHub}> HUB</Text>
+          </View>
+        </View>
+
+        {/* Top-Right User Name & Club Display */}
+        <View style={{ alignItems: 'flex-end', maxWidth: '45%' }}>
+          <Text
+            style={{ color: BRAND.white, fontSize: 13, fontWeight: '800' }}
+            numberOfLines={1}
+          >
+            {isGuest ? 'Guest' : userProfile?.full_name || 'Member'}
+          </Text>
+          {!isGuest && approvedUserClubNames.length > 0 && (
+            <Text
+              style={{ color: BRAND.orange, fontSize: 11, fontWeight: '700' }}
+              numberOfLines={1}
+            >
+              {approvedUserClubNames.join(' • ')}
+            </Text>
+          )}
+        </View>
+      </View>
+
+      <Modal
+        visible={!!reportTarget}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setReportTarget(null)}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.72)', justifyContent: 'center', padding: 24 }}>
+          <View style={styles.card}>
+            <Text style={styles.cardTag}>REPORT</Text>
+            <Text style={[styles.cardSub, { marginBottom: 10 }]}>
+              Why are you reporting this? An admin will review it.
+            </Text>
+            {REPORT_REASONS.map((reason) => (
+              <TouchableOpacity key={reason} style={styles.photoAttachBtn} onPress={() => submitReport(reason)}>
+                <Text style={styles.photoAttachText}>{reason}</Text>
+              </TouchableOpacity>
+            ))}
+            <TouchableOpacity style={styles.guestBtn} onPress={() => setReportTarget(null)}>
+              <Text style={styles.guestBtnText}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView
+          style={styles.content}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={BRAND.orange} />
+          }
+        >
+          {/* SECTION 1: MATCH CENTRE & RESULTS */}
+          {activeSection === 'hub' && !activeViewingMatch && (
+            <View>
+              {!isGuest && pendingJoinRequests.length > 0 && (
+                <View style={{ marginBottom: 14 }}>
+                  <Text style={styles.sectionTitle}>Join Requests ({pendingJoinRequests.length})</Text>
+                  {pendingJoinRequests.map((req) => {
+                    const reqUser = allProfiles.find((p) => p.id === req.user_id);
+                    const reqClub = clubs.find((c) => c.id === req.club_id);
+                    return (
+                      <View key={req.id} style={[styles.card, styles.cardHighlight]}>
+                        <Text style={styles.cardTag}>
+                          🔔 APPROVAL NEEDED • {(reqClub?.name || 'CLUB').toUpperCase()}
+                        </Text>
+                        <Text style={styles.cardTitle}>
+                          {reqUser?.full_name || 'New Member'} wants to join {reqClub?.name}
+                        </Text>
+                        <View style={[styles.rolePickRow, { marginTop: 12 }]}>
+                          <TouchableOpacity
+                            style={[styles.availChoiceBtn, styles.availGoingActive]}
+                            onPress={() => approveMemberRequest(req.id)}
+                          >
+                            <Text style={styles.chipText}>✓ Approve</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={[styles.availChoiceBtn, styles.availNotGoingActive]}
+                            onPress={() => declineMemberRequest(req.id)}
+                          >
+                            <Text style={styles.chipText}>✕ Decline</Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+
+              {!isGuest && myClubAnnouncements.length > 0 && (
+                <View style={{ marginBottom: 14 }}>
+                  <Text style={styles.sectionTitle}>Club Announcements</Text>
+                  {myClubAnnouncements.slice(0, 4).map((ann) => {
+                    const clubName = clubs.find((c) => c.id === ann.club_id)?.name || 'Club';
+                    const allowDelete = canDeleteAnnouncement(ann);
+
+                    return (
+                      <View key={ann.id} style={[styles.card, styles.cardHighlight]}>
+                        <TouchableOpacity
+                          activeOpacity={0.85}
+                          onPress={() => jumpToClubHubById(ann.club_id)}
+                        >
+                          <View style={styles.rowBetween}>
+                            <Text style={styles.cardTag}>📣 {clubName.toUpperCase()}</Text>
+                            <Text style={styles.backBtnText}>Open Club →</Text>
+                          </View>
+                          <Text style={styles.cardTitle}>{ann.title}</Text>
+                          <Text style={[styles.postBody, { marginTop: 4, fontSize: 14 }]}>
+                            {ann.body}
+                          </Text>
+                        </TouchableOpacity>
+
+                        <View
+                          style={[
+                            styles.rowBetween,
+                            {
+                              marginTop: 12,
+                              paddingTop: 10,
+                              borderTopWidth: 1,
+                              borderTopColor: BRAND.border,
+                            },
+                          ]}
+                        >
+                          <TouchableOpacity
+                            style={[styles.smallOrangeBtn, { backgroundColor: '#333' }]}
+                            onPress={() => handleDismissAnnouncement(ann.id)}
+                          >
+                            <Text style={styles.smallOrangeBtnText}>✕ Dismiss</Text>
+                          </TouchableOpacity>
+
+                          {allowDelete && (
+                            <TouchableOpacity
+                              style={[styles.smallOrangeBtn, { backgroundColor: '#7F1D1D' }]}
+                              onPress={() => confirmDeleteAnnouncement(ann)}
+                            >
+                              <Text style={styles.smallOrangeBtnText}>🗑 Delete</Text>
+                            </TouchableOpacity>
+                          )}
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+
+              {!isGuest && myNotifiedEvents.length > 0 && (
+                <View style={{ marginBottom: 14 }}>
+                  <Text style={styles.sectionTitle}>Availability Alerts</Text>
+                  {myNotifiedEvents.map((ev) => {
+                    const clubNames = getParticipatingClubNames(ev).join(' / ') || 'Club';
+                    const myResp = eventAvailability.find(
+                      (a) => a.event_id === ev.id && a.user_id === session?.user?.id
+                    )?.status;
+                    return (
+                      <View key={ev.id} style={[styles.card, styles.cardHighlight]}>
+                        <Text style={styles.cardTag}>
+                          🔔 {clubNames.toUpperCase()} • {ev.event_type === 'training' ? 'TRAINING' : 'FIXTURE'}
+                        </Text>
+                        <Text style={styles.cardTitle}>{ev.title}</Text>
+                        <Text style={styles.cardSub}>{ev.event_date}</Text>
+                        <View style={[styles.rolePickRow, { marginTop: 12 }]}>
+                          <TouchableOpacity
+                            style={[styles.availChoiceBtn, myResp === 'going' && styles.availGoingActive]}
+                            onPress={() => setRiderAvailability(ev.id, 'going')}
+                          >
+                            <Text style={styles.chipText}>{myResp === 'going' ? '✓ GOING' : 'GOING'}</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={[styles.availChoiceBtn, myResp === 'not_going' && styles.availNotGoingActive]}
+                            onPress={() => setRiderAvailability(ev.id, 'not_going')}
+                          >
+                            <Text style={styles.chipText}>
+                              {myResp === 'not_going' ? '✕ NOT GOING' : 'NOT GOING'}
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+
+              <View style={styles.rowBetween}>
+                <Text style={styles.sectionTitle}>Match Centre & Results</Text>
+                {canCreateAnyFixture && (
+                  <TouchableOpacity
+                    style={styles.smallOrangeBtn}
+                    onPress={() => {
+                      setNewEventType('match');
+                      setNewEventTitle('');
+                      setNewEventVenue('');
+                      setVenueSearchResults([]);
+                      setSelectedVenueCoords(null);
+                      setFixtureClubIds([]);
+                      setCreatingFixtureInHub(!creatingFixtureInHub);
+                    }}
+                  >
+                    <Text style={styles.smallOrangeBtnText}>
+                      {creatingFixtureInHub ? 'Cancel' : '+ Add Fixture'}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              {creatingFixtureInHub &&
+                renderScheduleForm({
+                  allowClubPick: true,
+                  allowTrainingToggle: false,
+                })}
+
+              {/* Upcoming vs Past Matches Toggle */}
+              <View style={styles.toggleRow}>
+                <TouchableOpacity
+                  style={[styles.toggleBtn, matchCentreTab === 'upcoming' && styles.toggleBtnActive]}
+                  onPress={() => setMatchCentreTab('upcoming')}
+                >
+                  <Text style={styles.toggleText}>Upcoming ({upcomingMatches.length})</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.toggleBtn, matchCentreTab === 'past' && styles.toggleBtnActive]}
+                  onPress={() => setMatchCentreTab('past')}
+                >
+                  <Text style={styles.toggleText}>Past Matches ({allPastMatches.length})</Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Alphabetical League Category Filter Buttons */}
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
+                {SORTED_LEAGUE_FILTERS.map((cat) => (
+                  <TouchableOpacity
+                    key={cat}
+                    style={[styles.chip, leagueCategoryFilter === cat && styles.chipSelected]}
+                    onPress={() => setLeagueCategoryFilter(cat)}
+                  >
+                    <Text style={styles.chipText}>{cat}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+
+              {matchCentreTab === 'upcoming' ? (
+                upcomingMonthGroups.length === 0 ? (
+                  <View style={styles.card}>
+                    <Text style={styles.cardTag}>FIXTURES</Text>
+                    <Text style={styles.cardTitle}>No Upcoming Matches Listed</Text>
+                    <Text style={styles.cardSub}>
+                      Regional Admins, Club Secretaries, and Managers can create fixtures using "+ Add Fixture" above.
+                    </Text>
+                  </View>
+                ) : (
+                  upcomingMonthGroups.map((group) => (
+                    <View key={group.monthLabel} style={{ marginBottom: 14 }}>
+                      <Text style={[styles.sectionTitle, { fontSize: 16, marginBottom: 10 }]}>
+                        {group.monthLabel}
+                      </Text>
+
+                      {group.matches.map((m) => {
+                        const participatingNames = getParticipatingClubNames(m);
+                        return (
+                          <TouchableOpacity
+                            key={m.id}
+                            style={[styles.card, m.is_live && styles.cardHighlight]}
+                            onPress={() => openMatchDetail(m)}
+                          >
+                            <View style={styles.rowBetween}>
+                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                                {m.is_live && (
+                                  <View style={[styles.soldBadge, { backgroundColor: '#15803D' }]}>
+                                    <Text style={styles.soldBadgeText}>● LIVE</Text>
+                                  </View>
+                                )}
+                                <Text style={[styles.cardTag, { flexShrink: 1 }]} numberOfLines={1}>
+                                  {(m.competition || 'FIXTURE').toUpperCase()}
+                                </Text>
+                              </View>
+                              <TouchableOpacity
+                                onPress={() =>
+                                  handleShareLink(
+                                    m.title,
+                                    `${m.competition || 'Fixture'} • ${m.event_date}`,
+                                    `match/${m.id}`
+                                  )
+                                }
+                              >
+                                <Text style={styles.backBtnText}>🔗 Share</Text>
+                              </TouchableOpacity>
+                            </View>
+                            <Text style={[styles.cardTitle, { marginTop: 4 }]}>{m.title}</Text>
+                            {m.result_summary ? (
+                              <Text style={styles.matchScore}>{m.result_summary}</Text>
+                            ) : null}
+                            <Text style={styles.cardSub}>{m.event_date}</Text>
+                            {participatingNames.length > 0 && (
+                              <Text style={styles.cardSub}>Clubs: {participatingNames.join(', ')}</Text>
+                            )}
+                            {m.venue ? <Text style={styles.cardSub}>📍 {m.venue}</Text> : null}
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  ))
+                )
+              ) : (
+                <View>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+                    {archiveYears.map((yr) => (
+                      <TouchableOpacity
+                        key={yr}
+                        style={[styles.chip, effectiveArchiveYear === yr && styles.chipSelected]}
+                        onPress={() => setSelectedArchiveYear(yr)}
+                      >
+                        <Text style={styles.chipText}>{yr} Season</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+
+                  {filteredPastMatches.length === 0 ? (
+                    <View style={styles.card}>
+                      <Text style={styles.cardTitle}>No Past Matches in {effectiveArchiveYear}</Text>
+                      <Text style={styles.cardSub}>
+                        Completed matches appear here automatically, where match reports and scoresheets can be added.
+                      </Text>
+                    </View>
+                  ) : (
+                    filteredPastMatches.map((m) => {
+                      const hasReport = Boolean(m.match_report || (m.scoresheet_urls || []).length > 0);
+                      return (
+                        <TouchableOpacity
+                          key={m.id}
+                          style={styles.card}
+                          onPress={() => openMatchDetail(m)}
+                        >
+                          <View style={styles.rowBetween}>
+                            <Text style={styles.cardTag}>
+                              {(m.competition || 'MATCH').toUpperCase()} • {m.event_date}
+                            </Text>
+                            <TouchableOpacity
+                              onPress={() =>
+                                handleShareLink(
+                                  `${m.title}${m.result_summary ? ` — ${m.result_summary}` : ''}`,
+                                  `${m.competition || 'Match'} • ${m.event_date}`,
+                                  `match/${m.id}`
+                                )
+                              }
+                            >
+                              <Text style={styles.backBtnText}>🔗 Share</Text>
+                            </TouchableOpacity>
+                          </View>
+
+                          <Text style={styles.cardTitle}>{m.title}</Text>
+                          {m.result_summary ? (
+                            <Text style={styles.matchScore}>{m.result_summary}</Text>
+                          ) : null}
+
+                          <View style={[styles.rowBetween, { marginTop: 8 }]}>
+                            <View style={styles.badgeContainer}>
+                              {m.match_report && (
+                                <View style={styles.miniBadge}>
+                                  <Text style={styles.miniBadgeText}>MATCH REPORT</Text>
+                                </View>
+                              )}
+                              {(m.scoresheet_urls || []).length > 0 && (
+                                <View style={styles.miniBadge}>
+                                  <Text style={styles.miniBadgeText}>
+                                    {m.scoresheet_urls.length} SCORESHEET(S)
+                                  </Text>
+                                </View>
+                              )}
+                            </View>
+                            <Text style={styles.backBtnText}>
+                              {hasReport ? 'Open Report →' : 'View / Edit →'}
+                            </Text>
+                          </View>
+                        </TouchableOpacity>
+                      );
+                    })
+                  )}
+                </View>
+              )}
+            </View>
+          )}
+
+          {/* MATCH DETAIL, LIVE SCORING (TEAM & INDIVIDUAL), MAP & SCORESHEET VIEW */}
+          {activeSection === 'hub' && activeViewingMatch && (
+            <View>
+              <View style={styles.rowBetween}>
+                <TouchableOpacity
+                  style={styles.backBtn}
+                  onPress={() => {
+                    setViewingMatchId(null);
+                    setEditingMatchReport(false);
+                  }}
+                >
+                  <Text style={styles.backBtnText}>← Back to Match Centre</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.smallOrangeBtn}
+                  onPress={() =>
+                    handleShareLink(
+                      `${activeViewingMatch.title}${activeViewingMatch.result_summary ? ` — ${activeViewingMatch.result_summary}` : ''}`,
+                      `${activeViewingMatch.competition || 'Fixture'} • ${activeViewingMatch.event_date}`,
+                      `match/${activeViewingMatch.id}`
+                    )
+                  }
+                >
+                  <Text style={styles.smallOrangeBtnText}>🔗 Share</Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.card}>
+                {/* Badge row kept separate from action buttons so LIVE SCORE never pushes Delete off-screen */}
+                <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                  {activeViewingMatch.is_live && (
+                    <View style={[styles.soldBadge, { backgroundColor: '#15803D' }]}>
+                      <Text style={styles.soldBadgeText}>● LIVE SCORE</Text>
+                    </View>
+                  )}
+                  <Text style={styles.cardTag}>
+                    {(activeViewingMatch.competition || 'CYCLE SPEEDWAY FIXTURE').toUpperCase()}
+                  </Text>
+                </View>
+
+                {!isGuest &&
+                  (canEditMatchOrLiveScore(activeViewingMatch) ||
+                    canDeleteMatch(activeViewingMatch)) && (
+                    <View style={[styles.rolePickRow, { marginTop: 10 }]}>
+                      {canEditMatchOrLiveScore(activeViewingMatch) && (
+                        <TouchableOpacity
+                          style={styles.smallOrangeBtn}
+                          onPress={() => setEditingMatchReport(!editingMatchReport)}
+                        >
+                          <Text style={styles.smallOrangeBtnText}>
+                            {editingMatchReport ? 'Cancel' : '✎ Update Score / Report'}
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                      {canDeleteMatch(activeViewingMatch) && (
+                        <TouchableOpacity
+                          style={[styles.smallOrangeBtn, { backgroundColor: '#7F1D1D' }]}
+                          onPress={() => confirmDeleteMatch(activeViewingMatch)}
+                          disabled={deletingMatch}
+                        >
+                          <Text style={styles.smallOrangeBtnText}>
+                            {deletingMatch ? '...' : '🗑 Delete'}
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  )}
+
+                <Text style={[styles.sectionTitle, { marginTop: 10, marginBottom: 4 }]}>
+                  {activeViewingMatch.title}
+                </Text>
+                <Text style={styles.cardSub}>{activeViewingMatch.event_date}</Text>
+
+                {activeViewingMatch.venue ? (
+                  <TouchableOpacity
+                    style={[styles.secretaryBox, { borderColor: BRAND.orange, borderWidth: 1 }]}
+                    onPress={() =>
+                      openExternalMapDirections(
+                        activeViewingMatch.venue,
+                        activeViewingMatch.venue_lat,
+                        activeViewingMatch.venue_lng
+                      )
+                    }
+                  >
+                    <Text style={styles.cardTag}>🗺️ TRACK LOCATION & DIRECTIONS</Text>
+                    <Text style={[styles.membershipClub, { marginTop: 4 }]}>
+                      📍 {activeViewingMatch.venue}
+                    </Text>
+                    <Text style={[styles.contactLinkText, { marginTop: 4 }]}>
+                      Tap to open in Maps for directions →
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+
+                {getParticipatingClubNames(activeViewingMatch).length > 0 && (
+                  <Text style={[styles.cardSub, { marginTop: 8 }]}>
+                    Clubs: {getParticipatingClubNames(activeViewingMatch).join(', ')}
+                  </Text>
+                )}
+
+                {activeViewingMatch.result_summary ? (
+                  <View style={styles.secretaryBox}>
+                    <Text style={styles.cardTag}>
+                      {activeViewingMatch.is_live ? 'LIVE SCORE' : 'FINAL SCORE / RESULT'}
+                    </Text>
+                    <Text style={styles.matchScore}>{activeViewingMatch.result_summary}</Text>
+                  </View>
+                ) : null}
+
+                {Array.isArray(activeViewingMatch.individual_scores) &&
+                  activeViewingMatch.individual_scores.length > 0 && (
+                    <View style={styles.secretaryBox}>
+                      <Text style={styles.cardTag}>INDIVIDUAL RIDER SCORES</Text>
+                      {activeViewingMatch.individual_scores.map((entry, idx) => (
+                        <View
+                          key={`${entry.rider}-${idx}`}
+                          style={[
+                            styles.rowBetween,
+                            {
+                              paddingVertical: 6,
+                              borderBottomWidth: 1,
+                              borderBottomColor: BRAND.border,
+                            },
+                          ]}
+                        >
+                          <Text style={styles.membershipClub}>
+                            {idx + 1}. {entry.rider}
+                          </Text>
+                          <Text style={{ color: BRAND.orange, fontWeight: '800', fontSize: 15 }}>
+                            {entry.points} pts
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  )}
+
+                {activeViewingMatch.match_report ? (
+                  <View style={styles.secretaryBox}>
+                    <Text style={styles.cardTag}>MATCH REPORT</Text>
+                    <Text style={styles.postBody}>{activeViewingMatch.match_report}</Text>
+                  </View>
+                ) : null}
+
+                {(activeViewingMatch.scoresheet_urls || []).length > 0 && (
+                  <View style={styles.secretaryBox}>
+                    <Text style={styles.cardTag}>
+                      SCORESHEETS & MATCH PHOTOS ({activeViewingMatch.scoresheet_urls.length})
+                    </Text>
+                    {activeViewingMatch.scoresheet_urls.map((url, idx) => (
+                      <View key={`${url}-${idx}`} style={{ marginTop: 10 }}>
+                        <Image source={{ uri: url }} style={styles.postImage} />
+                        {editingMatchReport && (
+                          <TouchableOpacity
+                            style={[styles.smallOrangeBtn, { backgroundColor: '#333', alignSelf: 'flex-start', marginTop: 6 }]}
+                            onPress={() => removeExistingScoresheet(url)}
+                          >
+                            <Text style={styles.smallOrangeBtnText}>Remove Image</Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </View>
+
+              {editingMatchReport && (
+                <View style={[styles.card, styles.cardHighlight]}>
+                  <Text style={styles.cardTag}>LIVE SCORES & POST-MATCH REPORT</Text>
+
+                  <View style={[styles.settingSwitchRow, { borderTopWidth: 0, paddingTop: 4, marginTop: 4 }]}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.membershipClub}>Match Currently Live</Text>
+                      <Text style={styles.cardSub}>Shows a LIVE badge on the Match Centre</Text>
+                    </View>
+                    <Switch
+                      value={editIsLive}
+                      onValueChange={setEditIsLive}
+                      trackColor={{ false: '#333', true: '#15803D' }}
+                      thumbColor={BRAND.white}
+                    />
+                  </View>
+
+                  <Text style={styles.label}>Scoring Mode</Text>
+                  <View style={styles.rolePickRow}>
+                    {[
+                      { key: 'team', label: 'Team Score' },
+                      { key: 'individual', label: 'Individual Riders' },
+                    ].map((sm) => (
+                      <TouchableOpacity
+                        key={sm.key}
+                        style={[styles.chip, editScoreMode === sm.key && styles.chipSelected]}
+                        onPress={() => setEditScoreMode(sm.key)}
+                      >
+                        <Text style={styles.chipText}>{sm.label}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+
+                  <Text style={styles.label}>
+                    {editScoreMode === 'team' ? 'Live / Final Team Score' : 'Headline Summary (Optional)'}
+                  </Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder={
+                      editScoreMode === 'team'
+                        ? 'e.g. Club A 54 — 46 Club B (Heat 10)'
+                        : 'e.g. After Heat 16 — Top 4 to Final'
+                    }
+                    placeholderTextColor={BRAND.muted}
+                    value={editResultSummary}
+                    onChangeText={setEditResultSummary}
+                  />
+
+                  {editScoreMode === 'individual' && (
+                    <View style={[styles.adminMemberBox, { marginTop: 12 }]}>
+                      <Text style={styles.cardTag}>INDIVIDUAL RIDER SCORES</Text>
+                      <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                        <TextInput
+                          style={[styles.input, { flex: 2 }]}
+                          placeholder="e.g. Fred Bloggs"
+                          placeholderTextColor={BRAND.muted}
+                          value={newIndRiderName}
+                          onChangeText={setNewIndRiderName}
+                        />
+                        <TextInput
+                          style={[styles.input, { flex: 1 }]}
+                          placeholder="Pts"
+                          placeholderTextColor={BRAND.muted}
+                          keyboardType="numeric"
+                          value={newIndRiderPts}
+                          onChangeText={setNewIndRiderPts}
+                        />
+                        <TouchableOpacity
+                          style={[styles.smallOrangeBtn, { justifyContent: 'center' }]}
+                          onPress={addOrUpdateIndividualRiderScore}
+                        >
+                          <Text style={styles.smallOrangeBtnText}>Add</Text>
+                        </TouchableOpacity>
+                      </View>
+
+                      {editIndividualScores.map((item, idx) => (
+                        <View
+                          key={`${item.rider}-${idx}`}
+                          style={[styles.rowBetween, { marginTop: 8, paddingTop: 6, borderTopWidth: 1, borderTopColor: BRAND.border }]}
+                        >
+                          <Text style={styles.membershipClub}>{item.rider}</Text>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            <TouchableOpacity
+                              style={[styles.smallOrangeBtn, { backgroundColor: '#333' }]}
+                              onPress={() => adjustIndividualRiderPts(idx, -1)}
+                            >
+                              <Text style={styles.smallOrangeBtnText}>-1</Text>
+                            </TouchableOpacity>
+                            <Text style={{ color: BRAND.orange, fontWeight: '800', minWidth: 36, textAlign: 'center' }}>
+                              {item.points}
+                            </Text>
+                            <TouchableOpacity
+                              style={styles.smallOrangeBtn}
+                              onPress={() => adjustIndividualRiderPts(idx, 1)}
+                            >
+                              <Text style={styles.smallOrangeBtnText}>+1</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity onPress={() => removeIndividualRiderRow(idx)}>
+                              <Text style={{ color: BRAND.red, fontWeight: '800', marginLeft: 4 }}>✕</Text>
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+                      ))}
+                    </View>
+                  )}
+
+                  {canDelegateScorekeeper(activeViewingMatch) && (
+                    <View style={[styles.adminMemberBox, { marginTop: 12 }]}>
+                      <Text style={styles.cardTag}>DELEGATE LIVE SCOREKEEPER (EXACT NAME)</Text>
+                      <Text style={[styles.cardSub, { marginBottom: 8 }]}>
+                        Type the exact full name of a registered user (e.g. Fred Bloggs) to let them update live scores on your behalf.
+                      </Text>
+                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                        <TextInput
+                          style={[styles.input, { flex: 1 }]}
+                          placeholder="e.g. Fred Bloggs"
+                          placeholderTextColor={BRAND.muted}
+                          value={scorekeeperSearchInput}
+                          onChangeText={setScorekeeperSearchInput}
+                        />
+                        <TouchableOpacity
+                          style={[styles.smallOrangeBtn, { justifyContent: 'center' }]}
+                          onPress={handleAddDelegatedScorekeeper}
+                        >
+                          <Text style={styles.smallOrangeBtnText}>Authorise</Text>
+                        </TouchableOpacity>
+                      </View>
+
+                      {(activeViewingMatch.scorekeeper_ids || []).length > 0 && (
+                        <View style={{ marginTop: 8 }}>
+                          {(activeViewingMatch.scorekeeper_ids || []).map((kId) => {
+                            const kName = allProfiles.find((p) => p.id === kId)?.full_name || 'Assigned User';
+                            return (
+                              <View key={kId} style={[styles.rowBetween, { marginTop: 4 }]}>
+                                <Text style={{ color: BRAND.green, fontSize: 12, fontWeight: '700' }}>
+                                  ✓ {kName}
+                                </Text>
+                                <TouchableOpacity onPress={() => handleRemoveDelegatedScorekeeper(kId)}>
+                                  <Text style={{ color: BRAND.red, fontSize: 12, fontWeight: '700' }}>Remove</Text>
+                                </TouchableOpacity>
+                              </View>
+                            );
+                          })}
+                        </View>
+                      )}
+                    </View>
+                  )}
+
+                  <Text style={styles.label}>Match Report</Text>
+                  <TextInput
+                    style={[styles.input, { minHeight: 100, textAlignVertical: 'top' }]}
+                    placeholder="Write the match summary, top scorers, heat highlights..."
+                    placeholderTextColor={BRAND.muted}
+                    multiline
+                    value={editMatchReportText}
+                    onChangeText={setEditMatchReportText}
+                  />
+
+                  <TouchableOpacity style={styles.photoAttachBtn} onPress={pickScoresheetImages}>
+                    <Text style={styles.photoAttachText}>
+                      📷 Upload Scoresheet / Match Photos ({newScoresheetUris.length} new selected)
+                    </Text>
+                  </TouchableOpacity>
+
+                  {newScoresheetUris.length > 0 && (
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
+                      {newScoresheetUris.map((uri, idx) => (
+                        <View key={`${uri}-${idx}`} style={{ marginRight: 10, position: 'relative' }}>
+                          <Image source={{ uri }} style={styles.thumbPreview} />
+                          <TouchableOpacity
+                            style={styles.removeThumbBtn}
+                            onPress={() =>
+                              setNewScoresheetUris(newScoresheetUris.filter((_, i) => i !== idx))
+                            }
+                          >
+                            <Text style={{ color: BRAND.white, fontSize: 10, fontWeight: '800' }}>✕</Text>
+                          </TouchableOpacity>
+                        </View>
+                      ))}
+                    </ScrollView>
+                  )}
+
+                  <TouchableOpacity
+                    style={styles.primaryBtn}
+                    onPress={handleSaveMatchReport}
+                    disabled={savingMatchReport}
+                  >
+                    {savingMatchReport ? (
+                      <ActivityIndicator color={BRAND.white} />
+                    ) : (
+                      <Text style={styles.primaryBtnText}>Save Score & Report</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+          )}
+
+          {/* SECTION 2: LEAGUE STANDINGS (SEASON TABS + REGION + ALPHABETICAL LEAGUES + P & PTS) */}
+          {activeSection === 'standings' && (
+            <View>
+              <View style={styles.rowBetween}>
+                <Text style={styles.sectionTitle}>League Standings</Text>
+                {!isGuest && isRegionalAdmin && (
+                  <TouchableOpacity
+                    style={styles.smallOrangeBtn}
+                    onPress={() => setAddingStandingRow(!addingStandingRow)}
+                  >
+                    <Text style={styles.smallOrangeBtnText}>
+                      {addingStandingRow ? 'Cancel' : '+ Add Team'}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              {/* Season Selector */}
+              <View style={styles.toggleRow}>
+                {STANDINGS_SEASONS.map((yr) => (
+                  <TouchableOpacity
+                    key={yr}
+                    style={[styles.toggleBtn, selectedStandingsSeason === yr && styles.toggleBtnActive]}
+                    onPress={() => setSelectedStandingsSeason(yr)}
+                  >
+                    <Text style={styles.toggleText}>{yr} Season</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              {/* Region Selector */}
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
+                {STANDINGS_REGIONS.map((grp) => (
+                  <TouchableOpacity
+                    key={grp.region}
+                    style={[styles.chip, selectedStandingsRegion === grp.region && styles.chipSelected]}
+                    onPress={() => {
+                      const sortedLeagues = [...(grp.leagues || [])].sort((a, b) =>
+                        a.localeCompare(b)
+                      );
+                      setSelectedStandingsRegion(grp.region);
+                      setSelectedStandingsLeague(sortedLeagues[0] || '');
+                    }}
+                  >
+                    <Text style={styles.chipText}>{grp.region}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+
+              {/* Alphabetically Sorted League Sub-Tabs for Selected Region */}
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
+                {activeRegionLeaguesSorted.map((lg) => (
+                  <TouchableOpacity
+                    key={lg}
+                    style={[styles.chip, selectedStandingsLeague === lg && styles.chipSelected]}
+                    onPress={() => setSelectedStandingsLeague(lg)}
+                  >
+                    <Text style={styles.chipText}>{lg}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+
+              {addingStandingRow && isRegionalAdmin && (
+                <View style={[styles.card, styles.cardHighlight]}>
+                  <Text style={styles.cardTag}>
+                    ADD TEAM • {selectedStandingsSeason} • {selectedStandingsLeague.toUpperCase()}
+                  </Text>
+                  <Text style={styles.label}>Team / Club Name</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="e.g. Club A"
+                    placeholderTextColor={BRAND.muted}
+                    value={stTeamName}
+                    onChangeText={setStTeamName}
+                  />
+                  <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.label, { textAlign: 'center' }]}>Played (P)</Text>
+                      <TextInput
+                        style={[styles.input, { textAlign: 'center' }]}
+                        keyboardType="numeric"
+                        value={stPlayed}
+                        onChangeText={setStPlayed}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.label, { textAlign: 'center' }]}>Points (Pts)</Text>
+                      <TextInput
+                        style={[styles.input, { textAlign: 'center' }]}
+                        keyboardType="numeric"
+                        value={stPoints}
+                        onChangeText={setStPoints}
+                      />
+                    </View>
+                  </View>
+                  <TouchableOpacity
+                    style={styles.primaryBtn}
+                    onPress={handleSaveStandingRow}
+                    disabled={savingStandings}
+                  >
+                    <Text style={styles.primaryBtnText}>Save Team Row</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              <View style={styles.card}>
+                <Text style={styles.cardTag}>
+                  {selectedStandingsSeason} SEASON • {selectedStandingsRegion.toUpperCase()} • {selectedStandingsLeague.toUpperCase()}
+                </Text>
+
+                {/* Table Header (Team, P, Pts) */}
+                <View
+                  style={[
+                    styles.rowBetween,
+                    { paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: BRAND.border, marginTop: 6 },
+                  ]}
+                >
+                  <Text style={[styles.cardTag, { flex: 4 }]}>TEAM</Text>
+                  <Text style={[styles.cardTag, { flex: 1, textAlign: 'center' }]}>P</Text>
+                  <Text style={[styles.cardTag, { flex: 1, textAlign: 'center' }]}>PTS</Text>
+                </View>
+
+                {filteredStandingsRows.length === 0 ? (
+                  <Text style={[styles.cardSub, { marginTop: 12 }]}>
+                    No {selectedStandingsSeason} standings entered for {selectedStandingsLeague} yet. Regional Admins and Global Admins can add and update rows above.
+                  </Text>
+                ) : (
+                  filteredStandingsRows.map((row, idx) => (
+                    <View
+                      key={row.id}
+                      style={{
+                        paddingVertical: 10,
+                        borderBottomWidth: 1,
+                        borderBottomColor: BRAND.border,
+                      }}
+                    >
+                      <View style={styles.rowBetween}>
+                        <Text style={[styles.membershipClub, { flex: 4 }]}>
+                          {idx + 1}. {row.team_name}
+                        </Text>
+                        <Text style={[styles.cardSub, { flex: 1, textAlign: 'center', fontWeight: '700' }]}>
+                          {row.played}
+                        </Text>
+                        <Text
+                          style={{
+                            flex: 1,
+                            textAlign: 'center',
+                            color: BRAND.orange,
+                            fontWeight: '800',
+                          }}
+                        >
+                          {row.league_points}
+                        </Text>
+                      </View>
+
+                      {!isGuest && isRegionalAdmin && (
+                        <View style={[styles.rolePickRow, { marginTop: 8 }]}>
+                          <TouchableOpacity
+                            style={[styles.smallOrangeBtn, { backgroundColor: '#333' }]}
+                            onPress={() => adjustStandingRow(row, 0, 1)}
+                          >
+                            <Text style={styles.smallOrangeBtnText}>+1 P</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={styles.smallOrangeBtn}
+                            onPress={() => adjustStandingRow(row, 2, 1)}
+                          >
+                            <Text style={styles.smallOrangeBtnText}>+1 P & +2 Pts</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={[styles.smallOrangeBtn, { backgroundColor: '#333' }]}
+                            onPress={() => adjustStandingRow(row, 1, 0)}
+                          >
+                            <Text style={styles.smallOrangeBtnText}>+1 Pt</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity onPress={() => deleteStandingRow(row.id)}>
+                            <Text style={{ color: BRAND.red, fontSize: 12, fontWeight: '700', marginLeft: 6 }}>
+                              Remove
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      )}
+                    </View>
+                  ))
+                )}
+              </View>
+            </View>
+          )}
+
+          {/* SECTION 3: MY CLUBS */}
+          {activeSection === 'my_clubs' && !viewingClub && !managingClub && (
+            <View>
+              <Text style={styles.sectionTitle}>My Clubs & Squads</Text>
+              {isGuest ? (
+                <View style={styles.card}>
+                  <Text style={styles.cardTitle}>Browsing as Guest</Text>
+                  <Text style={styles.cardSub}>
+                    Sign in or create an account to link your club(s) or international squad.
+                  </Text>
+                  <TouchableOpacity style={styles.primaryBtn} onPress={handleSignOut}>
+                    <Text style={styles.primaryBtnText}>Sign In / Register</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : userClubMemberships.length === 0 ? (
+                <View style={styles.card}>
+                  <Text style={styles.cardTitle}>No Clubs Assigned Yet</Text>
+                  <Text style={styles.cardSub}>
+                    You can request to join a club anytime in Settings → Profile & Club Memberships.
+                  </Text>
+                  <TouchableOpacity
+                    style={styles.primaryBtn}
+                    onPress={() => {
+                      setActiveSection('settings');
+                      setSettingsSubPage('profile');
+                    }}
+                  >
+                    <Text style={styles.primaryBtnText}>Add a Club in Profile →</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                userClubMemberships.map((membership) => {
+                  const clubObj = clubs.find((c) => c.id === membership.club_id);
+                  if (!clubObj) return null;
+                  const clubVisibleRoles = (membership.roles || []).filter((r) => r !== 'admin');
+                  const hasAdmin = canManageClub(clubObj.id);
+                  const pendingCount = allUserRoles.filter(
+                    (ur) => ur.club_id === clubObj.id && ur.status === 'pending'
+                  ).length;
+
+                  return (
+                    <TouchableOpacity
+                      key={membership.id}
+                      style={styles.card}
+                      onPress={() => {
+                        setRosterRoleFilter('all');
+                        setViewingClub(clubObj);
+                        fetchClubEventsAndAvailability();
+                      }}
+                    >
+                      <View style={styles.rowBetween}>
+                        <Text style={styles.cardTag}>{clubObj.region.toUpperCase()}</Text>
+                        {membership.status === 'pending' ? (
+                          <Text style={styles.pendingStatusText}>⏳ PENDING APPROVAL</Text>
+                        ) : (
+                          <Text style={styles.backBtnText}>Open Club Hub →</Text>
+                        )}
+                      </View>
+                      <Text style={styles.cardTitle}>{clubObj.name}</Text>
+                      <Text style={styles.cardSub}>{clubObj.track_address}</Text>
+
+                      <View style={[styles.badgeContainer, { marginTop: 10 }]}>
+                        {clubVisibleRoles.map((r) => (
+                          <View key={r} style={styles.miniBadge}>
+                            <Text style={styles.miniBadgeText}>{r.replace('_', ' ').toUpperCase()}</Text>
+                          </View>
+                        ))}
+                      </View>
+
+                      {hasAdmin && (
+                        <TouchableOpacity
+                          style={styles.manageClubBtn}
+                          onPress={() => openManageClubPanel(clubObj)}
+                        >
+                          <Text style={styles.manageClubBtnText}>
+                            ⚙ Manage Club {pendingCount > 0 ? `(${pendingCount} Pending)` : '(Schedule & Members)'}
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                    </TouchableOpacity>
+                  );
+                })
+              )}
+            </View>
+          )}
+
+          {activeSection === 'my_clubs' && viewingClub && !managingClub &&
+            renderClubHubView('← Back to My Clubs')}
+          {activeSection === 'my_clubs' && managingClub && renderManageClubView()}
+
+          {/* SECTION 4: CLUB DIRECTORY */}
+          {activeSection === 'directory' && !selectedCountry && (
+            <View>
+              <Text style={styles.sectionTitle}>Club Directory</Text>
+              {[
+                { name: 'United Kingdom', sub: '4 CSF Regions (30 Clubs) & Home Nations Squads' },
+                { name: 'Australia', sub: 'Cycle Speedway Australia — Coming soon' },
+                { name: 'Poland', sub: 'CS Polska — Coming soon' },
+              ].map((country) => (
+                <TouchableOpacity
+                  key={country.name}
+                  style={styles.card}
+                  onPress={() => setSelectedCountry(country.name)}
+                >
+                  <View style={styles.rowBetween}>
+                    <Text style={styles.cardTitle}>{country.name}</Text>
+                    <Text style={styles.backBtnText}>Open →</Text>
+                  </View>
+                  <Text style={styles.cardSub}>{country.sub}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
+
+          {activeSection === 'directory' && selectedCountry && !selectedClubRegion && (
+            <View>
+              <TouchableOpacity style={styles.backBtn} onPress={() => setSelectedCountry(null)}>
+                <Text style={styles.backBtnText}>← Back to Countries</Text>
+              </TouchableOpacity>
+              <Text style={styles.sectionTitle}>{selectedCountry}</Text>
+              {selectedCountry === 'United Kingdom' ? (
+                UK_REGIONS.map((region) => {
+                  const count = clubs.filter(
+                    (c) => c.region === region && c.name !== 'Australia' && c.name !== 'Poland'
+                  ).length;
+                  return (
+                    <TouchableOpacity
+                      key={region}
+                      style={styles.card}
+                      onPress={() => setSelectedClubRegion(region)}
+                    >
+                      <View style={styles.rowBetween}>
+                        <Text style={styles.cardTitle}>
+                          {region === 'International'
+                            ? 'International Squads (England, Scotland, Wales, Ireland, GB)'
+                            : region}
+                        </Text>
+                        <Text style={styles.backBtnText}>{count} →</Text>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })
+              ) : (
+                <View style={styles.card}>
+                  <Text style={styles.cardTitle}>{selectedCountry} Clubs</Text>
+                  <Text style={styles.cardSub}>Regional divisions coming soon.</Text>
+                </View>
+              )}
+            </View>
+          )}
+
+          {activeSection === 'directory' && selectedCountry && selectedClubRegion && !viewingClub && !managingClub && (
+            <View>
+              <TouchableOpacity style={styles.backBtn} onPress={() => setSelectedClubRegion(null)}>
+                <Text style={styles.backBtnText}>← Back to {selectedCountry} Regions</Text>
+              </TouchableOpacity>
+              <Text style={styles.sectionTitle}>{selectedClubRegion}</Text>
+              {clubs
+                .filter(
+                  (c) =>
+                    c.region === selectedClubRegion &&
+                    c.name !== 'Australia' &&
+                    c.name !== 'Poland'
+                )
+                .map((club) => (
+                  <TouchableOpacity
+                    key={club.id}
+                    style={styles.card}
+                    onPress={() => {
+                      setRosterRoleFilter('all');
+                      setViewingClub(club);
+                      fetchClubEventsAndAvailability();
+                    }}
+                  >
+                    <View style={styles.rowBetween}>
+                      <Text style={styles.cardTitle}>{club.name}</Text>
+                      <Text style={styles.backBtnText}>Open Club Hub →</Text>
+                    </View>
+                    <Text style={styles.cardSub}>{club.track_address}</Text>
+                  </TouchableOpacity>
+                ))}
+            </View>
+          )}
+
+          {activeSection === 'directory' && viewingClub && !managingClub &&
+            renderClubHubView(`← Back to ${selectedClubRegion || 'Directory'}`)}
+          {activeSection === 'directory' && managingClub && renderManageClubView()}
+
+          {/* SECTION 5: CS MARKETPLACE */}
+          {activeSection === 'marketplace' && !selectedListing && (
+            <View>
+              <View style={styles.rowBetween}>
+                <Text style={styles.sectionTitle}>CS Marketplace</Text>
+                <TouchableOpacity
+                  style={styles.smallOrangeBtn}
+                  onPress={() => {
+                    if (isGuest) {
+                      showPermissionWarning({
+                        title: 'Sign In to Sell',
+                        reason: 'Create a free account to list bikes, sprockets, and spares.',
+                        actionLabel: 'Sign In / Register',
+                        onAction: handleSignOut,
+                      });
+                    } else {
+                      setCreatingListing(!creatingListing);
+                    }
+                  }}
+                >
+                  <Text style={styles.smallOrangeBtnText}>
+                    {creatingListing ? 'Cancel' : '+ Sell Item'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {creatingListing && (
+                <View style={[styles.card, styles.cardHighlight]}>
+                  <Text style={styles.cardTag}>LIST AN ITEM FOR SALE</Text>
+                  <Text style={styles.label}>Item Title</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="e.g. Custom CS Frame / 17T Sprocket"
+                    placeholderTextColor={BRAND.muted}
+                    value={itemTitle}
+                    onChangeText={setItemTitle}
+                  />
+                  <Text style={styles.label}>Price</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="e.g. £150 or Offers"
+                    placeholderTextColor={BRAND.muted}
+                    value={itemPrice}
+                    onChangeText={setItemPrice}
+                  />
+                  <Text style={styles.label}>Condition</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+                    {ITEM_CONDITIONS.map((cond) => (
+                      <TouchableOpacity
+                        key={cond}
+                        style={[styles.chip, itemCondition === cond && styles.chipSelected]}
+                        onPress={() => setItemCondition(cond)}
+                      >
+                        <Text style={styles.chipText}>{cond}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                  <Text style={styles.label}>Description</Text>
+                  <TextInput
+                    style={[styles.input, { minHeight: 80, textAlignVertical: 'top' }]}
+                    placeholder="Include frame size, gear ratio, track collection info..."
+                    placeholderTextColor={BRAND.muted}
+                    multiline
+                    value={itemDescription}
+                    onChangeText={setItemDescription}
+                  />
+                  <TouchableOpacity style={styles.photoAttachBtn} onPress={pickMultipleMarketplacePhotos}>
+                    <Text style={styles.photoAttachText}>
+                      📷 Add Photos ({itemImageUris.length}/6 selected)
+                    </Text>
+                  </TouchableOpacity>
+                  {itemImageUris.length > 0 && (
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
+                      {itemImageUris.map((uri, idx) => (
+                        <View key={`${uri}-${idx}`} style={{ marginRight: 10, position: 'relative' }}>
+                          <Image source={{ uri }} style={styles.thumbPreview} />
+                          <TouchableOpacity
+                            style={styles.removeThumbBtn}
+                            onPress={() => setItemImageUris(itemImageUris.filter((_, i) => i !== idx))}
+                          >
+                            <Text style={{ color: BRAND.white, fontSize: 10, fontWeight: '800' }}>✕</Text>
+                          </TouchableOpacity>
+                        </View>
+                      ))}
+                    </ScrollView>
+                  )}
+                  <TouchableOpacity
+                    style={styles.primaryBtn}
+                    onPress={handleCreateMarketplaceListing}
+                    disabled={postingListing}
+                  >
+                    {postingListing ? (
+                      <ActivityIndicator color={BRAND.white} />
+                    ) : (
+                      <Text style={styles.primaryBtnText}>Publish Listing</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              <View style={[styles.rolePickRow, { marginBottom: 14 }]}>
+                {[
+                  { key: 'available', label: `For Sale (${listings.filter((l) => !l.is_sold).length})` },
+                  { key: 'all', label: `All (${listings.length})` },
+                  { key: 'sold', label: `Sold (${listings.filter((l) => l.is_sold).length})` },
+                ].map((tab) => (
+                  <TouchableOpacity
+                    key={tab.key}
+                    style={[styles.chip, marketplaceFilter === tab.key && styles.chipSelected]}
+                    onPress={() => setMarketplaceFilter(tab.key)}
+                  >
+                    <Text style={styles.chipText}>{tab.label}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              {filteredListings.map((item) => {
+                const seller = getAuthorInfo(item.seller_id);
+                const isOwner = session?.user?.id === item.seller_id || isGlobalAdmin;
+                const photos = item.image_urls || [];
+                return (
+                  <TouchableOpacity
+                    key={item.id}
+                    activeOpacity={0.9}
+                    style={[styles.card, item.is_sold && { opacity: 0.78 }]}
+                    onPress={() => openListingDetail(item)}
+                  >
+                    {photos.length > 0 && (
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+                        {photos.map((url, idx) => (
+                          <Image
+                            key={`${url}-${idx}`}
+                            source={{ uri: url }}
+                            style={[
+                              styles.marketplaceCardImage,
+                              photos.length > 1 && { width: SCREEN_WIDTH - 90, marginRight: 10 },
+                            ]}
+                          />
+                        ))}
+                      </ScrollView>
+                    )}
+                    <View style={styles.rowBetween}>
+                      <View style={styles.priceBadge}>
+                        <Text style={styles.priceBadgeText}>{item.price}</Text>
+                      </View>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                        {item.is_sold ? (
+                          <View style={styles.soldBadge}>
+                            <Text style={styles.soldBadgeText}>SOLD</Text>
+                          </View>
+                        ) : (
+                          <Text style={styles.cardTag}>{item.condition.toUpperCase()}</Text>
+                        )}
+                        <TouchableOpacity
+                          onPress={() =>
+                            handleShareLink(
+                              `${item.title} (${item.price})`,
+                              `${item.condition} • CS Marketplace`,
+                              `marketplace/${item.id}`
+                            )
+                          }
+                        >
+                          <Text style={styles.backBtnText}>🔗 Share</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                    <Text style={[styles.cardTitle, { marginTop: 8 }]}>{item.title}</Text>
+                    <Text style={styles.cardSub} numberOfLines={2}>
+                      {item.description}
+                    </Text>
+                    <View style={[styles.rowBetween, { marginTop: 12 }]}>
+                      <Text style={styles.cardSub}>Seller: {seller.name}</Text>
+                      <Text style={styles.backBtnText}>View Details →</Text>
+                    </View>
+                    {isOwner && (
+                      <TouchableOpacity
+                        style={[
+                          styles.manageClubBtn,
+                          item.is_sold && { borderColor: BRAND.green, backgroundColor: BRAND.greenSoft },
+                        ]}
+                        onPress={() => toggleListingSoldStatus(item)}
+                      >
+                        <Text style={[styles.manageClubBtnText, item.is_sold && { color: BRAND.green }]}>
+                          {item.is_sold ? '↺ Relist as Available' : '✓ Mark as Sold'}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
+
+          {activeSection === 'marketplace' && selectedListing && (
+            <View>
+              <View style={styles.rowBetween}>
+                <TouchableOpacity style={styles.backBtn} onPress={() => setSelectedListing(null)}>
+                  <Text style={styles.backBtnText}>← Back to CS Marketplace</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.smallOrangeBtn}
+                  onPress={() =>
+                    handleShareLink(
+                      `${selectedListing.title} (${selectedListing.price})`,
+                      `${selectedListing.condition} • CS Marketplace`,
+                      `marketplace/${selectedListing.id}`
+                    )
+                  }
+                >
+                  <Text style={styles.smallOrangeBtnText}>🔗 Share</Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.card}>
+                <View style={styles.rowBetween}>
+                  <View style={styles.priceBadge}>
+                    <Text style={styles.priceBadgeText}>{selectedListing.price}</Text>
+                  </View>
+                  {selectedListing.is_sold ? (
+                    <View style={styles.soldBadge}>
+                      <Text style={styles.soldBadgeText}>SOLD</Text>
+                    </View>
+                  ) : (
+                    <Text style={styles.cardTag}>{selectedListing.condition.toUpperCase()}</Text>
+                  )}
+                </View>
+                <Text style={[styles.sectionTitle, { marginTop: 10, marginBottom: 6 }]}>
+                  {selectedListing.title}
+                </Text>
+                {(selectedListing.image_urls || []).length > 0 && (
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 10 }}>
+                    {selectedListing.image_urls.map((url, idx) => (
+                      <Image
+                        key={`${url}-${idx}`}
+                        source={{ uri: url }}
+                        style={[
+                          styles.marketplaceDetailImage,
+                          selectedListing.image_urls.length > 1 && {
+                            width: SCREEN_WIDTH - 80,
+                            marginRight: 10,
+                          },
+                        ]}
+                      />
+                    ))}
+                  </ScrollView>
+                )}
+                <Text style={[styles.postBody, { marginTop: 8 }]}>{selectedListing.description}</Text>
+
+                {(() => {
+                  const seller = getAuthorInfo(selectedListing.seller_id);
+                  const isOwner = session?.user?.id === selectedListing.seller_id || isGlobalAdmin;
+                  return (
+                    <View style={styles.secretaryBox}>
+                      <Text style={styles.cardTag}>SELLER</Text>
+                      <Text style={styles.membershipClub}>{seller.name}</Text>
+                      {!isGuest && !isOwner && !selectedListing.is_sold && (
+                        <TouchableOpacity
+                          style={styles.primaryBtn}
+                          onPress={() => handleEmailSeller(selectedListing)}
+                        >
+                          <Text style={styles.primaryBtnText}>✉️ Email Seller</Text>
+                        </TouchableOpacity>
+                      )}
+                      {!isGuest && selectedListing.seller_id !== session?.user?.id && (
+                        <TouchableOpacity
+                          style={{ marginTop: 12 }}
+                          onPress={() =>
+                            setReportTarget({
+                              type: 'marketplace_listing',
+                              id: selectedListing.id,
+                              authorId: selectedListing.seller_id,
+                              preview: selectedListing.title,
+                            })
+                          }
+                        >
+                          <Text style={styles.cardSub}>⚑ Report this listing</Text>
+                        </TouchableOpacity>
+                      )}
+                      {isOwner && (
+                        <TouchableOpacity
+                          style={[styles.primaryBtn, selectedListing.is_sold && { backgroundColor: '#15803D' }]}
+                          onPress={() => toggleListingSoldStatus(selectedListing)}
+                        >
+                          <Text style={styles.primaryBtnText}>
+                            {selectedListing.is_sold ? '↺ Relist as Available' : '✓ Mark as Sold'}
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  );
+                })()}
+              </View>
+
+              <Text style={styles.sectionTitle}>Questions & Offers ({visibleListingComments.length})</Text>
+              {visibleListingComments.map((c) => (
+                <View key={c.id} style={styles.card}>
+                  <Text style={styles.postAuthor}>{getAuthorInfo(c.author_id).name}</Text>
+                  <Text style={[styles.postBody, { marginTop: 4 }]}>{c.body}</Text>
+                  {!isGuest && (
+                    <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
+                      {c.author_id !== session?.user?.id && (
+                        <TouchableOpacity
+                          onPress={() =>
+                            setReportTarget({
+                              type: 'marketplace_comment',
+                              id: c.id,
+                              authorId: c.author_id,
+                              preview: c.body,
+                            })
+                          }
+                        >
+                          <Text style={styles.cardSub}>⚑ Report</Text>
+                        </TouchableOpacity>
+                      )}
+                      {(c.author_id === session?.user?.id || isGlobalAdmin) && (
+                        <TouchableOpacity onPress={() => handleDeleteListingComment(c)}>
+                          <Text style={styles.cardSub}>🗑 Delete</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  )}
+                </View>
+              ))}
+
+              <View style={styles.card}>
+                {isGuest ? (
+                  <TouchableOpacity onPress={handleSignOut}>
+                    <Text style={styles.lockedText}>🔒 Sign in to ask the seller a question</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Ask a question or leave an offer..."
+                      placeholderTextColor={BRAND.muted}
+                      value={newListingComment}
+                      onChangeText={setNewListingComment}
+                    />
+                    <TouchableOpacity
+                      style={styles.primaryBtn}
+                      onPress={handleSendListingComment}
+                      disabled={sendingListingComment}
+                    >
+                      <Text style={styles.primaryBtnText}>Post Question</Text>
+                    </TouchableOpacity>
+                  </>
+                )}
+              </View>
+            </View>
+          )}
+
+          {/* SECTION 6: DISCUSSIONS WITH EMOJI REACTIONS & THREADED REPLIES */}
+          {activeSection === 'forums' && !selectedChannel && (
+            <View>
+              <Text style={styles.sectionTitle}>Discussions</Text>
+              {visibleChannels.map((ch) => {
+                const locked = !canAccessChannel(ch);
+                return (
+                  <TouchableOpacity
+                    key={ch.id}
+                    style={[styles.card, locked && { opacity: 0.7 }]}
+                    onPress={() => openChannel(ch)}
+                  >
+                    <View style={styles.rowBetween}>
+                      <Text style={styles.cardTag}>
+                        {ch.scope.toUpperCase()} {ch.region_name ? `• ${ch.region_name}` : ''}
+                      </Text>
+                      {locked && <Text style={styles.lockedTag}>PENDING / LOCKED</Text>}
+                    </View>
+                    <Text style={styles.cardTitle}>{ch.title}</Text>
+                    <Text style={styles.cardSub}>
+                      {locked ? 'Awaiting Club approval' : 'Tap to view feed & posts →'}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
+
+          {activeSection === 'forums' && selectedChannel && !selectedThread && (
+            <View>
+              <TouchableOpacity style={styles.backBtn} onPress={() => setSelectedChannel(null)}>
+                <Text style={styles.backBtnText}>← Back to Channels</Text>
+              </TouchableOpacity>
+              <View style={styles.rowBetween}>
+                <Text style={styles.sectionTitle}>{selectedChannel.title}</Text>
+                <TouchableOpacity
+                  style={styles.smallOrangeBtn}
+                  onPress={() =>
+                    isGuest
+                      ? showPermissionWarning({
+                          title: 'Sign In to Post',
+                          reason: 'Sign in with a free account to create a post.',
+                          actionLabel: 'Sign In / Register',
+                          onAction: handleSignOut,
+                        })
+                      : setCreatingThread(!creatingThread)
+                  }
+                >
+                  <Text style={styles.smallOrangeBtnText}>
+                    {creatingThread ? 'Cancel' : '+ Create Post'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {creatingThread && (
+                <View style={[styles.card, styles.cardHighlight]}>
+                  <Text style={styles.cardTag}>NEW FEED POST</Text>
+                  <TextInput
+                    style={[styles.input, { marginTop: 8 }]}
+                    placeholder="Post headline..."
+                    placeholderTextColor={BRAND.muted}
+                    value={newThreadTitle}
+                    onChangeText={setNewThreadTitle}
+                  />
+                  <TextInput
+                    style={[styles.input, { minHeight: 80, textAlignVertical: 'top', marginTop: 10 }]}
+                    placeholder="What's happening in Cycle Speedway?"
+                    placeholderTextColor={BRAND.muted}
+                    multiline
+                    value={newThreadFirstPost}
+                    onChangeText={setNewThreadFirstPost}
+                  />
+                  <TouchableOpacity
+                    style={styles.photoAttachBtn}
+                    onPress={() => pickPhoto(setNewThreadImageUri)}
+                  >
+                    <Text style={styles.photoAttachText}>
+                      {newThreadImageUri ? '✓ Photo Attached' : '📷 Attach Photo'}
+                    </Text>
+                  </TouchableOpacity>
+                  {newThreadImageUri && (
+                    <Image source={{ uri: newThreadImageUri }} style={styles.previewImage} />
+                  )}
+                  <TouchableOpacity style={styles.primaryBtn} onPress={handleCreateThread}>
+                    <Text style={styles.primaryBtnText}>Publish Post</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              {visibleThreads.map((thread) => {
+                const author = getAuthorInfo(thread.author_id);
+                const rxForThread = threadReactions.filter((r) => r.thread_id === thread.id);
+                const commentCount = threadCommentCounts[thread.id] || 0;
+                const activeUserId = session?.user?.id;
+
+                return (
+                  <View key={thread.id} style={styles.card}>
+                    <View style={styles.rowBetween}>
+                      <View>
+                        <Text style={styles.postAuthor}>{author.name}</Text>
+                        <Text style={styles.cardSub}>
+                          {selectedChannel.title} • {new Date(thread.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        onPress={() =>
+                          handleShareLink(
+                            thread.title,
+                            `Post by ${author.name} in ${selectedChannel.title}`,
+                            `thread/${thread.id}`
+                          )
+                        }
+                      >
+                        <Text style={styles.backBtnText}>🔗 Share</Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    <TouchableOpacity activeOpacity={0.85} onPress={() => openThread(thread)}>
+                      <Text style={[styles.cardTitle, { marginTop: 10 }]}>{thread.title}</Text>
+                    </TouchableOpacity>
+
+                    <View style={[styles.rowBetween, { marginTop: 10, paddingTop: 8, borderTopWidth: 1, borderTopColor: BRAND.border }]}>
+                      <Text style={styles.cardSub}>
+                        {rxForThread.length} {rxForThread.length === 1 ? 'reaction' : 'reactions'}
+                      </Text>
+                      <TouchableOpacity onPress={() => openThread(thread)}>
+                        <Text style={styles.cardSub}>
+                          {commentCount} {commentCount === 1 ? 'comment' : 'comments'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    {!isGuest && thread.author_id !== activeUserId && (
+                      <TouchableOpacity
+                        style={{ marginTop: 8 }}
+                        onPress={() =>
+                          setReportTarget({
+                            type: 'forum_thread',
+                            id: thread.id,
+                            authorId: thread.author_id,
+                            preview: thread.title,
+                          })
+                        }
+                      >
+                        <Text style={styles.cardSub}>⚑ Report</Text>
+                      </TouchableOpacity>
+                    )}
+
+                    <View style={[styles.rolePickRow, { marginTop: 10, justifyContent: 'space-between' }]}>
+                      {REACTION_EMOJIS.map((rt) => {
+                        const count = rxForThread.filter((r) => r.reaction_type === rt.key).length;
+                        const activeByMe = activeUserId
+                          ? rxForThread.some(
+                              (r) => r.reaction_type === rt.key && r.user_id === activeUserId
+                            )
+                          : false;
+                        return (
+                          <TouchableOpacity
+                            key={rt.key}
+                            style={[styles.chip, activeByMe && styles.chipSelected, { paddingHorizontal: 10 }]}
+                            onPress={() => toggleThreadReaction(thread.id, rt.key)}
+                          >
+                            <Text style={styles.chipText}>
+                              {rt.emoji} {count > 0 ? count : ''}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                      <TouchableOpacity
+                        style={[styles.chip, { paddingHorizontal: 12 }]}
+                        onPress={() => openThread(thread)}
+                      >
+                        <Text style={styles.chipText}>💬</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          )}
+
+          {activeSection === 'forums' && selectedChannel && selectedThread && (
+            <View>
+              <View style={styles.rowBetween}>
+                <TouchableOpacity style={styles.backBtn} onPress={() => setSelectedThread(null)}>
+                  <Text style={styles.backBtnText}>← Back to {selectedChannel.title}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.smallOrangeBtn}
+                  onPress={() =>
+                    handleShareLink(
+                      selectedThread.title,
+                      posts[0]?.body || selectedChannel.title,
+                      `thread/${selectedThread.id}`
+                    )
+                  }
+                >
+                  <Text style={styles.smallOrangeBtnText}>🔗 Share</Text>
+                </TouchableOpacity>
+              </View>
+
+              <Text style={styles.sectionTitle}>{selectedThread.title}</Text>
+              {!isGuest && (selectedThread.author_id === session?.user?.id || isGlobalAdmin) && (
+                <TouchableOpacity style={{ marginBottom: 10 }} onPress={() => handleDeleteThread(selectedThread)}>
+                  <Text style={styles.cardSub}>🗑 Delete this post</Text>
+                </TouchableOpacity>
+              )}
+
+              <View style={[styles.card, { paddingVertical: 10 }]}>
+                <View style={styles.rolePickRow}>
+                  {REACTION_EMOJIS.map((rt) => {
+                    const rxForThis = threadReactions.filter((r) => r.thread_id === selectedThread.id);
+                    const count = rxForThis.filter((r) => r.reaction_type === rt.key).length;
+                    const activeByMe = session?.user?.id
+                      ? rxForThis.some(
+                          (r) => r.reaction_type === rt.key && r.user_id === session.user.id
+                        )
+                      : false;
+                    return (
+                      <TouchableOpacity
+                        key={rt.key}
+                        style={[styles.chip, activeByMe && styles.chipSelected, { paddingHorizontal: 14 }]}
+                        onPress={() => toggleThreadReaction(selectedThread.id, rt.key)}
+                      >
+                        <Text style={styles.chipText}>
+                          {rt.emoji} {count > 0 ? count : ''}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {visiblePosts
+                .filter((p) => !p.parent_post_id)
+                .map((post, idx) => {
+                  const author = getAuthorInfo(post.author_id);
+                  const childReplies = visiblePosts.filter((r) => r.parent_post_id === post.id);
+
+                  return (
+                    <View key={post.id} style={styles.card}>
+                      <View style={styles.rowBetween}>
+                        <View style={[styles.badgeContainer, { alignItems: 'center' }]}>
+                          <Text style={styles.postAuthor}>{author.name}</Text>
+                          <Text style={styles.cardSub}>{idx === 0 ? '• Post' : '• Comment'}</Text>
+                        </View>
+                        {!isGuest && idx > 0 && (
+                          <TouchableOpacity
+                            onPress={() =>
+                              setReplyingToPost({ id: post.id, authorName: author.name })
+                            }
+                          >
+                            <Text style={styles.backBtnText}>↩ Reply</Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                      <Text style={[styles.postBody, { marginTop: 6 }]}>{post.body}</Text>
+                      {post.image_url && <Image source={{ uri: post.image_url }} style={styles.postImage} />}
+                      {!isGuest && (
+                        <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
+                          {post.author_id !== session?.user?.id && (
+                            <TouchableOpacity
+                              onPress={() =>
+                                setReportTarget({
+                                  type: 'forum_post',
+                                  id: post.id,
+                                  authorId: post.author_id,
+                                  preview: post.body,
+                                })
+                              }
+                            >
+                              <Text style={styles.cardSub}>⚑ Report</Text>
+                            </TouchableOpacity>
+                          )}
+                          {(post.author_id === session?.user?.id || isGlobalAdmin) && idx > 0 && (
+                            <TouchableOpacity onPress={() => handleDeletePost(post)}>
+                              <Text style={styles.cardSub}>🗑 Delete</Text>
+                            </TouchableOpacity>
+                          )}
+                        </View>
+                      )}
+
+                      {childReplies.length > 0 && (
+                        <View
+                          style={{
+                            marginTop: 10,
+                            paddingLeft: 12,
+                            borderLeftWidth: 2,
+                            borderLeftColor: BRAND.orange,
+                          }}
+                        >
+                          {childReplies.map((rep) => {
+                            const repAuthor = getAuthorInfo(rep.author_id);
+                            return (
+                              <View key={rep.id} style={{ marginTop: 8 }}>
+                                <Text style={[styles.postAuthor, { fontSize: 13 }]}>
+                                  {repAuthor.name} <Text style={styles.cardSub}>replied</Text>
+                                </Text>
+                                <Text style={[styles.postBody, { fontSize: 13, marginTop: 2 }]}>
+                                  {rep.body}
+                                </Text>
+                                {rep.image_url && (
+                                  <Image source={{ uri: rep.image_url }} style={styles.postImage} />
+                                )}
+                                {!isGuest && (
+                                  <View style={{ flexDirection: 'row', gap: 16, marginTop: 6 }}>
+                                    {rep.author_id !== session?.user?.id && (
+                                      <TouchableOpacity
+                                        onPress={() =>
+                                          setReportTarget({
+                                            type: 'forum_post',
+                                            id: rep.id,
+                                            authorId: rep.author_id,
+                                            preview: rep.body,
+                                          })
+                                        }
+                                      >
+                                        <Text style={styles.cardSub}>⚑ Report</Text>
+                                      </TouchableOpacity>
+                                    )}
+                                    {(rep.author_id === session?.user?.id || isGlobalAdmin) && (
+                                      <TouchableOpacity onPress={() => handleDeletePost(rep)}>
+                                        <Text style={styles.cardSub}>🗑 Delete</Text>
+                                      </TouchableOpacity>
+                                    )}
+                                  </View>
+                                )}
+                              </View>
+                            );
+                          })}
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
+
+              <View style={styles.card}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.cardTag}>
+                    {replyingToPost
+                      ? `REPLYING TO ${replyingToPost.authorName.toUpperCase()}`
+                      : 'ADD A COMMENT'}
+                  </Text>
+                  {replyingToPost && (
+                    <TouchableOpacity onPress={() => setReplyingToPost(null)}>
+                      <Text style={styles.backBtnText}>✕ Cancel Reply</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+
+                {isGuest ? (
+                  <TouchableOpacity onPress={handleSignOut}>
+                    <Text style={styles.lockedText}>🔒 Sign in to comment</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <>
+                    <TextInput
+                      style={[styles.input, { minHeight: 60, textAlignVertical: 'top', marginTop: 8 }]}
+                      placeholder={
+                        replyingToPost
+                          ? `Reply to ${replyingToPost.authorName}...`
+                          : 'Write a comment...'
+                      }
+                      placeholderTextColor={BRAND.muted}
+                      multiline
+                      value={replyText}
+                      onChangeText={setReplyText}
+                    />
+                    <TouchableOpacity style={styles.photoAttachBtn} onPress={() => pickPhoto(setReplyImageUri)}>
+                      <Text style={styles.photoAttachText}>
+                        {replyImageUri ? '✓ Photo Attached' : '📷 Attach Photo'}
+                      </Text>
+                    </TouchableOpacity>
+                    {replyImageUri && <Image source={{ uri: replyImageUri }} style={styles.previewImage} />}
+                    <TouchableOpacity style={styles.primaryBtn} onPress={handleSendReply}>
+                      <Text style={styles.primaryBtnText}>
+                        {replyingToPost ? 'Post Reply' : 'Post Comment'}
+                      </Text>
+                    </TouchableOpacity>
+                  </>
+                )}
+              </View>
+            </View>
+          )}
+
+          {/* SECTION 7: SETTINGS & HELP */}
+          {activeSection === 'settings' && settingsSubPage === 'menu' && (
+            <View>
+              <Text style={styles.sectionTitle}>Settings & Support</Text>
+
+              <TouchableOpacity style={styles.card} onPress={() => setSettingsSubPage('profile')}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.cardTitle}>👤 Profile & Club Memberships</Text>
+                  <Text style={styles.backBtnText}>Open →</Text>
+                </View>
+                <Text style={styles.cardSub}>Update your name, roles, and club requests.</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity style={styles.card} onPress={() => setSettingsSubPage('notifications')}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.cardTitle}>🔔 Push Notifications</Text>
+                  <Text style={styles.backBtnText}>Open →</Text>
+                </View>
+                <Text style={styles.cardSub}>Manage phone alerts for announcements, sessions, and requests.</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity style={styles.card} onPress={() => setSettingsSubPage('help')}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.cardTitle}>❓ Help, Suggestions & Support</Text>
+                  <Text style={styles.backBtnText}>Open →</Text>
+                </View>
+                <Text style={styles.cardSub}>FAQs, send app suggestions, or support SevenThree Hub upkeep.</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity style={styles.card} onPress={() => setSettingsSubPage('privacy')}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.cardTitle}>🛡️ Privacy Notice & Governance</Text>
+                  <Text style={styles.backBtnText}>Open →</Text>
+                </View>
+                <Text style={styles.cardSub}>Privacy notice, terms of use, and safeguarding.</Text>
+              </TouchableOpacity>
+
+              {!isGuest && (
+                <TouchableOpacity
+                  style={[styles.primaryBtn, { backgroundColor: BRAND.surfaceElevated, marginTop: 10 }]}
+                  onPress={handleSignOut}
+                >
+                  <Text style={styles.primaryBtnText}>Sign Out</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
+
+          {activeSection === 'settings' && settingsSubPage === 'privacy' && (
+            <View>
+              <TouchableOpacity style={styles.backBtn} onPress={() => setSettingsSubPage('menu')}>
+                <Text style={styles.backBtnText}>← Back to Settings</Text>
+              </TouchableOpacity>
+              <Text style={styles.sectionTitle}>Privacy Notice</Text>
+              <View style={styles.card}>
+                <LegalText sections={PRIVACY_SECTIONS} />
+              </View>
+              <Text style={styles.sectionTitle}>Terms of Use</Text>
+              <View style={styles.card}>
+                <LegalText sections={TERMS_SECTIONS} />
+              </View>
+            </View>
+          )}
+
+          {activeSection === 'settings' && settingsSubPage === 'profile' && (
+            <View>
+              <TouchableOpacity style={styles.backBtn} onPress={() => setSettingsSubPage('menu')}>
+                <Text style={styles.backBtnText}>← Back to Settings</Text>
+              </TouchableOpacity>
+              <Text style={styles.sectionTitle}>Profile & Club Memberships</Text>
+              {isGuest ? (
+                <View style={styles.card}>
+                  <Text style={styles.cardSub}>Sign in or register to manage your profile.</Text>
+                  <TouchableOpacity style={styles.primaryBtn} onPress={handleSignOut}>
+                    <Text style={styles.primaryBtnText}>Sign In / Register</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <>
+                  <View style={styles.card}>
+                    <Text style={styles.label}>Display Name</Text>
+                    <TextInput
+                      style={styles.input}
+                      value={editFullName}
+                      onChangeText={setEditFullName}
+                      placeholderTextColor={BRAND.muted}
+                    />
+                    <TouchableOpacity
+                      style={[styles.smallOrangeBtn, { alignSelf: 'flex-start', marginTop: 10 }]}
+                      onPress={handleSaveUserSettings}
+                    >
+                      <Text style={styles.smallOrangeBtnText}>Save Name</Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  <View style={styles.card}>
+                    <Text style={styles.label}>General Role(s):</Text>
+                    <View style={styles.rolePickRow}>
+                      {['spectator', 'rider', 'volunteer'].map((r) => {
+                        const active = (userProfile?.base_roles || []).includes(r);
+                        return (
+                          <TouchableOpacity
+                            key={r}
+                            style={[styles.chip, active && styles.chipSelected]}
+                            onPress={() => toggleSelfBaseRole(r)}
+                          >
+                            <Text style={styles.chipText}>
+                              {active ? `✓ ${r.toUpperCase()}` : `+ ${r.toUpperCase()}`}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+
+                    <Text style={[styles.label, { marginTop: 16 }]}>Request / Remove Clubs:</Text>
+                    <View style={styles.multiClubWrap}>
+                      {clubs.map((club) => {
+                        const existing = userClubMemberships.find((m) => m.club_id === club.id);
+                        return (
+                          <TouchableOpacity
+                            key={club.id}
+                            style={[styles.chip, existing && styles.chipSelected, { marginBottom: 8 }]}
+                            onPress={() => toggleUserClubMembership(club.id)}
+                          >
+                            <Text style={styles.chipText}>
+                              {existing
+                                ? existing.status === 'pending'
+                                  ? `⏳ ${club.name}`
+                                  : `✓ ${club.name}`
+                                : `+ ${club.name}`}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </View>
+                  <View style={styles.card}>
+                    <Text style={styles.cardTag}>BLOCKED MEMBERS</Text>
+                    {blockedUserIds.length === 0 ? (
+                      <Text style={[styles.cardSub, { marginTop: 6 }]}>You have not blocked anyone.</Text>
+                    ) : (
+                      blockedUserIds.map((id) => (
+                        <View key={id} style={[styles.rowBetween, { marginTop: 8 }]}>
+                          <Text style={styles.membershipClub}>{getAuthorInfo(id).name}</Text>
+                          <TouchableOpacity onPress={() => unblockUser(id)}>
+                            <Text style={styles.backBtnText}>Unblock</Text>
+                          </TouchableOpacity>
+                        </View>
+                      ))
+                    )}
+                  </View>
+
+                  <View style={styles.card}>
+                    <Text style={styles.cardTag}>DELETE ACCOUNT</Text>
+                    <Text style={[styles.cardSub, { marginTop: 6 }]}>
+                      Permanently removes your profile, posts, comments, listings, memberships and photos.
+                      This cannot be undone.
+                    </Text>
+                    <TouchableOpacity
+                      style={[styles.primaryBtn, { backgroundColor: BRAND.red }]}
+                      onPress={handleDeleteAccount}
+                      disabled={deletingAccount}
+                    >
+                      {deletingAccount ? (
+                        <ActivityIndicator color={BRAND.white} />
+                      ) : (
+                        <Text style={styles.primaryBtnText}>Delete My Account</Text>
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                </>
+              )}
+            </View>
+          )}
+
+          {activeSection === 'settings' && settingsSubPage === 'notifications' && (
+            <View>
+              <TouchableOpacity style={styles.backBtn} onPress={() => setSettingsSubPage('menu')}>
+                <Text style={styles.backBtnText}>← Back to Settings</Text>
+              </TouchableOpacity>
+              <Text style={styles.sectionTitle}>Notification Settings</Text>
+              {!isGuest && (
+                <View style={styles.card}>
+                  <View style={[styles.settingSwitchRow, { borderTopWidth: 0, paddingTop: 4, marginTop: 4 }]}>
+                    <View style={{ flex: 1, paddingRight: 10 }}>
+                      <Text style={styles.membershipClub}>Club Announcements</Text>
+                      <Text style={styles.cardSub}>Alerts posted to your role(s) by Club Leaders.</Text>
+                    </View>
+                    <Switch
+                      value={userProfile?.notify_announcements !== false}
+                      onValueChange={(val) => toggleNotificationPreference('notify_announcements', val)}
+                      trackColor={{ false: '#333', true: BRAND.orange }}
+                      thumbColor={BRAND.white}
+                    />
+                  </View>
+                  <View style={styles.settingSwitchRow}>
+                    <View style={{ flex: 1, paddingRight: 10 }}>
+                      <Text style={styles.membershipClub}>Training & Match Push Alerts</Text>
+                      <Text style={styles.cardSub}>Notifications for Going / Not Going roll-calls.</Text>
+                    </View>
+                    <Switch
+                      value={userProfile?.notify_events !== false}
+                      onValueChange={(val) => toggleNotificationPreference('notify_events', val)}
+                      trackColor={{ false: '#333', true: BRAND.orange }}
+                      thumbColor={BRAND.white}
+                    />
+                  </View>
+                  <View style={styles.settingSwitchRow}>
+                    <View style={{ flex: 1, paddingRight: 10 }}>
+                      <Text style={styles.membershipClub}>Club Join Request Alerts</Text>
+                      <Text style={styles.cardSub}>Notifications when someone requests to join your club.</Text>
+                    </View>
+                    <Switch
+                      value={userProfile?.notify_joins !== false}
+                      onValueChange={(val) => toggleNotificationPreference('notify_joins', val)}
+                      trackColor={{ false: '#333', true: BRAND.orange }}
+                      thumbColor={BRAND.white}
+                    />
+                  </View>
+                </View>
+              )}
+            </View>
+          )}
+
+          {activeSection === 'settings' && settingsSubPage === 'help' && (
+            <View>
+              <TouchableOpacity style={styles.backBtn} onPress={() => setSettingsSubPage('menu')}>
+                <Text style={styles.backBtnText}>← Back to Settings</Text>
+              </TouchableOpacity>
+              <Text style={styles.sectionTitle}>Help, Suggestions & Support</Text>
+
+              <View style={[styles.card, styles.cardHighlight]}>
+                <Text style={styles.cardTag}>💡 APP SUGGESTIONS & IDEAS</Text>
+                <Text style={styles.cardTitle}>Help Shape SevenThree Hub</Text>
+                <Text style={styles.cardSub}>
+                  Got an idea for a new feature, league table, or improvement? Submit it right here inside the app.
+                </Text>
+                <TextInput
+                  style={[styles.input, { minHeight: 80, textAlignVertical: 'top', marginTop: 10 }]}
+                  placeholder="Write your suggestion..."
+                  placeholderTextColor={BRAND.muted}
+                  multiline
+                  value={suggestionText}
+                  onChangeText={setSuggestionText}
+                />
+                <TouchableOpacity
+                  style={styles.primaryBtn}
+                  onPress={handleSubmitSuggestion}
+                  disabled={sendingSuggestion}
+                >
+                  {sendingSuggestion ? (
+                    <ActivityIndicator color={BRAND.white} />
+                  ) : (
+                    <Text style={styles.primaryBtnText}>Send Suggestion</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.card}>
+                <Text style={styles.cardTag}>🧡 SUPPORT THE PLATFORM</Text>
+                <Text style={styles.cardTitle}>SevenThree Hub Upkeep</Text>
+                <Text style={styles.cardSub}>
+                  SevenThree Hub is built for the Cycle Speedway community. Contributions go directly toward server hosting, push notifications, and app upkeep for SevenThree Hub.
+                </Text>
+                <TouchableOpacity
+                  style={[styles.manageClubBtn, { marginTop: 12 }]}
+                  onPress={handleDonatePress}
+                >
+                  <Text style={styles.manageClubBtnText}>🧡 Donate to SevenThree Hub Upkeep</Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.card}>
+                <Text style={styles.cardTag}>DIRECT CONTACT</Text>
+                <Text style={styles.cardTitle}>Need Help or Club Verification?</Text>
+                <Text style={styles.cardSub}>Email SevenThree Hub directly at {SUPPORT_EMAIL}.</Text>
+                <TouchableOpacity style={styles.primaryBtn} onPress={handleContactSupport}>
+                  <Text style={styles.primaryBtnText}>✉️ Email {SUPPORT_EMAIL}</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+
+          {/* SECTION 8: GLOBAL ADMIN (WITH AUDIT LOG & SUGGESTIONS) */}
+          {activeSection === 'admin' && isGlobalAdmin && !isGuest && !selectedAdminUser && (
+            <View>
+              <Text style={styles.sectionTitle}>Global Admin</Text>
+
+              <View style={styles.card}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.cardTag}>⚑ REPORTS ({adminReports.length})</Text>
+                  <TouchableOpacity onPress={fetchAdminReports}>
+                    <Text style={styles.backBtnText}>↻ Refresh</Text>
+                  </TouchableOpacity>
+                </View>
+                {adminReports.length === 0 ? (
+                  <Text style={[styles.cardSub, { marginTop: 6 }]}>No open reports.</Text>
+                ) : (
+                  adminReports.map((r) => (
+                    <View key={r.id} style={styles.adminMemberBox}>
+                      <Text style={styles.membershipClub}>
+                        {r.content_type.replace(/_/g, ' ')} • {r.reason}
+                      </Text>
+                      <Text style={[styles.cardSub, { marginTop: 2 }]}>
+                        Reported by {getAuthorInfo(r.reporter_id).name}
+                        {r.reported_user_id ? ` • about ${getAuthorInfo(r.reported_user_id).name}` : ''}
+                      </Text>
+                      {r.content_preview ? (
+                        <Text style={[styles.postBody, { fontSize: 13, marginTop: 4 }]}>{r.content_preview}</Text>
+                      ) : null}
+                      <View style={[styles.rolePickRow, { marginTop: 8 }]}>
+                        <TouchableOpacity style={styles.smallOrangeBtn} onPress={() => resolveReport(r, true)}>
+                          <Text style={styles.smallOrangeBtnText}>Remove content</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity style={styles.chip} onPress={() => resolveReport(r, false)}>
+                          <Text style={styles.chipText}>Dismiss</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  ))
+                )}
+              </View>
+
+              {adminSuggestions.length > 0 && (
+                <View style={styles.card}>
+                  <Text style={styles.cardTag}>💡 USER SUGGESTIONS ({adminSuggestions.length})</Text>
+                  {adminSuggestions.slice(0, 10).map((s) => (
+                    <View key={s.id} style={styles.adminMemberBox}>
+                      <Text style={styles.membershipClub}>{s.sender_name || 'Member'}</Text>
+                      <Text style={[styles.postBody, { fontSize: 13, marginTop: 4 }]}>{s.message}</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+
+              <View style={styles.card}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.cardTag}>📋 RECENT ACTIVITY & AUDIT LOG</Text>
+                  <TouchableOpacity onPress={fetchAdminAuditLogs}>
+                    <Text style={styles.backBtnText}>↻ Refresh</Text>
+                  </TouchableOpacity>
+                </View>
+                <Text style={[styles.cardSub, { marginTop: 4, marginBottom: 8 }]}>
+                  Full history also available in Supabase → Table Editor → audit_logs.
+                </Text>
+                {adminAuditLogs.length === 0 ? (
+                  <Text style={styles.cardSub}>No activity logged yet.</Text>
+                ) : (
+                  adminAuditLogs.slice(0, 15).map((log) => (
+                    <View key={log.id} style={styles.adminMemberBox}>
+                      <View style={styles.rowBetween}>
+                        <Text style={styles.membershipClub}>{log.actor_name || 'Member'}</Text>
+                        <Text style={styles.cardSub}>
+                          {new Date(log.created_at).toLocaleDateString('en-GB', {
+                            day: 'numeric',
+                            month: 'short',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </Text>
+                      </View>
+                      <Text style={[styles.cardTag, { marginTop: 2 }]}>
+                        {log.action.replace(/_/g, ' ').toUpperCase()}
+                      </Text>
+                      {log.details ? (
+                        <Text style={[styles.cardSub, { marginTop: 2 }]}>{log.details}</Text>
+                      ) : null}
+                    </View>
+                  ))
+                )}
+              </View>
+
+              <Text style={styles.sectionTitle}>All Users</Text>
+              <TextInput
+                style={[styles.input, { marginBottom: 14 }]}
+                placeholder="Search users by name or email..."
+                placeholderTextColor={BRAND.muted}
+                value={adminSearch}
+                onChangeText={setAdminSearch}
+              />
+              {allProfiles
+                .filter((p) => {
+                  const q = adminSearch.toLowerCase();
+                  return (
+                    (p.full_name || '').toLowerCase().includes(q) ||
+                    (p.email || '').toLowerCase().includes(q)
+                  );
+                })
+                .map((prof) => (
+                  <TouchableOpacity
+                    key={prof.id}
+                    style={styles.card}
+                    onPress={() => setSelectedAdminUser(prof)}
+                  >
+                    <View style={styles.rowBetween}>
+                      <Text style={styles.cardTitle}>{prof.full_name || 'Unnamed User'}</Text>
+                      <Text style={styles.backBtnText}>Edit Roles →</Text>
+                    </View>
+                    {prof.email ? <Text style={styles.cardSub}>{prof.email}</Text> : null}
+                  </TouchableOpacity>
+                ))}
+            </View>
+          )}
+
+          {activeSection === 'admin' && isGlobalAdmin && !isGuest && selectedAdminUser && (
+            <View>
+              <TouchableOpacity style={styles.backBtn} onPress={() => setSelectedAdminUser(null)}>
+                <Text style={styles.backBtnText}>← Back to All Users</Text>
+              </TouchableOpacity>
+              <Text style={styles.sectionTitle}>{selectedAdminUser.full_name}</Text>
+
+              <View style={styles.card}>
+                <Text style={styles.cardTag}>GLOBAL ACCOUNT ROLES (NO CLUB NEEDED)</Text>
+                <View style={styles.rolePickRow}>
+                  {GLOBAL_ASSIGNABLE_ROLES.map((roleOpt) => {
+                    const active = (selectedAdminUser.base_roles || []).includes(roleOpt);
+                    return (
+                      <TouchableOpacity
+                        key={roleOpt}
+                        style={[styles.chip, active && styles.chipSelected, { marginBottom: 4 }]}
+                        onPress={() => adminToggleGlobalBaseRole(selectedAdminUser, roleOpt)}
+                      >
+                        <Text style={styles.chipText}>
+                          {active
+                            ? `✓ ${roleOpt.replace('_', ' ').toUpperCase()}`
+                            : `+ ${roleOpt.replace('_', ' ').toUpperCase()}`}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <View style={styles.card}>
+                <Text style={styles.cardTag}>CLUB ASSIGNMENTS</Text>
+                {allUserRoles
+                  .filter((ur) => ur.user_id === selectedAdminUser.id)
+                  .map((ur) => {
+                    const clubObj = clubs.find((c) => c.id === ur.club_id);
+                    return (
+                      <View key={ur.id} style={styles.adminMemberBox}>
+                        <Text style={styles.membershipClub}>{clubObj?.name || 'Club'}</Text>
+                        <View style={[styles.rolePickRow, { marginTop: 8 }]}>
+                          {ALL_ASSIGNABLE_ROLES.map((roleOpt) => {
+                            const active = (ur.roles || []).includes(roleOpt);
+                            return (
+                              <TouchableOpacity
+                                key={roleOpt}
+                                style={[styles.chip, active && styles.chipSelected, { marginBottom: 4 }]}
+                                onPress={() =>
+                                  adminToggleUserClubRole(selectedAdminUser.id, ur.club_id, roleOpt)
+                                }
+                              >
+                                <Text style={styles.chipText}>
+                                  {active
+                                    ? `✓ ${roleOpt.replace('_', ' ').toUpperCase()}`
+                                    : `+ ${roleOpt.replace('_', ' ').toUpperCase()}`}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      </View>
+                    );
+                  })}
+              </View>
+
+              <View style={styles.card}>
+                <Text style={styles.cardTag}>ASSIGN NEW CLUB</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+                  {clubs.map((club) => (
+                    <TouchableOpacity
+                      key={club.id}
+                      style={[styles.chip, adminAssignClubId === club.id && styles.chipSelected]}
+                      onPress={() => setAdminAssignClubId(club.id)}
+                    >
+                      <Text style={styles.chipText}>{club.name}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+                <View style={[styles.rolePickRow, { marginTop: 8 }]}>
+                  {ALL_ASSIGNABLE_ROLES.map((roleOpt) => (
+                    <TouchableOpacity
+                      key={roleOpt}
+                      style={[styles.chip, { marginBottom: 6 }]}
+                      onPress={() =>
+                        adminAssignClubId &&
+                        adminToggleUserClubRole(selectedAdminUser.id, adminAssignClubId, roleOpt)
+                      }
+                    >
+                      <Text style={styles.chipText}>+ {roleOpt.replace('_', ' ').toUpperCase()}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+            </View>
+          )}
+        </ScrollView>
+      </KeyboardAvoidingView>
+
+      {/* SLIDE-OUT SIDEBAR */}
+      <Modal visible={drawerOpen} transparent animationType="fade" onRequestClose={() => closeDrawer()}>
+        <View style={styles.modalRoot}>
+          <TouchableOpacity style={styles.modalBackdrop} activeOpacity={1} onPress={() => closeDrawer()} />
+          <Animated.View
+            style={[
+              styles.drawerContainer,
+              {
+                width: DRAWER_WIDTH,
+                paddingTop: Math.max(insets.top, 12),
+                paddingBottom: Math.max(insets.bottom, 12),
+                transform: [{ translateX: slideAnim }],
+              },
+            ]}
+          >
+            <View style={{ flex: 1 }}>
+              <View style={styles.drawerHeader}>
+                <View style={styles.headerBrand}>
+                  <Text style={styles.headerLogo}>SevenThree</Text>
+                  <Text style={styles.headerHub}> HUB</Text>
+                </View>
+                <TouchableOpacity onPress={() => closeDrawer()} style={styles.closeDrawerBtn}>
+                  <Text style={styles.closeDrawerText}>✕</Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.drawerUserBox}>
+                <Text style={styles.drawerUserName}>
+                  {isGuest ? 'Guest Browsing' : userProfile?.full_name || 'Member'}
+                </Text>
+                <View style={[styles.badgeContainer, { marginTop: 6 }]}>
+                  {visibleGlobalRoles.map((role) => (
+                    <View key={role} style={styles.roleBadge}>
+                      <Text style={styles.roleBadgeText}>{role.replace('_', ' ').toUpperCase()}</Text>
+                    </View>
+                  ))}
+                </View>
+              </View>
+
+              <ScrollView style={{ flex: 1, paddingHorizontal: 12, paddingTop: 10 }}>
+                {drawerMenuItems.map((item) => {
+                  const active = activeSection === item.key;
+                  return (
+                    <TouchableOpacity
+                      key={item.key}
+                      style={[styles.drawerItem, active && styles.drawerItemActive]}
+                      onPress={() => navigateFromDrawer(item.key)}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                        <Text style={{ fontSize: 16 }}>{item.icon}</Text>
+                        <Text style={[styles.drawerItemText, active && styles.drawerItemTextActive]}>
+                          {item.label}
+                        </Text>
+                      </View>
+                      {typeof item.count === 'number' && item.count > 0 && (
+                        <View style={styles.drawerCountPill}>
+                          <Text style={styles.drawerCountText}>{item.count}</Text>
+                        </View>
+                      )}
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+
+              <View style={styles.drawerFooter}>
+                <TouchableOpacity style={styles.drawerSignOutBtn} onPress={() => closeDrawer(handleSignOut)}>
+                  <Text style={styles.drawerSignOutText}>
+                    {isGuest ? 'Sign In / Create Account' : 'Sign Out'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </Animated.View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <MainApp />
+    </SafeAreaProvider>
+  );
+}
