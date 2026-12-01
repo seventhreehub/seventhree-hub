@@ -1,0 +1,181 @@
+// SevenThree Hub: sends push notifications on behalf of signed-in club leaders.
+// The phone never sees anyone else's push token. This function checks who is
+// asking, works out who should be told, and talks to Expo's push service.
+// ALREADY DEPLOYED to the live project. Kept here as the source of record.
+import { createClient } from 'npm:@supabase/supabase-js@2';
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+
+const isToken = (t: unknown): t is string =>
+  typeof t === 'string' && /^Expo(nent)?PushToken\[.+\]$/.test(t);
+
+const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+
+Deno.serve(async (req) => {
+  if (req.method !== 'POST') return json({ error: 'Use POST' }, 405);
+
+  const url = Deno.env.get('SUPABASE_URL')!;
+  const anonKey = Deno.env.get('SUPABASE_ANON_KEY')!;
+  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+
+  // 1. Who is asking?
+  const userClient = createClient(url, anonKey, {
+    global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } },
+  });
+  const { data: who, error: whoErr } = await userClient.auth.getUser();
+  if (whoErr || !who?.user) return json({ error: 'Please sign in first.' }, 401);
+  const caller = who.user.id;
+
+  const db = createClient(url, serviceKey, { auth: { persistSession: false } });
+
+  let body: Record<string, unknown>;
+  try {
+    body = await req.json();
+  } catch {
+    return json({ error: 'Bad request' }, 400);
+  }
+
+  // 2. What are they allowed to do?
+  const { data: prof } = await db.from('profiles').select('base_roles').eq('id', caller).maybeSingle();
+  const { data: myRows } = await db
+    .from('user_roles')
+    .select('club_id, roles, status')
+    .eq('user_id', caller);
+  const rows = myRows ?? [];
+  const baseRoles: string[] = prof?.base_roles ?? [];
+  const isAdmin = baseRoles.includes('admin') || rows.some((r) => (r.roles ?? []).includes('admin'));
+  const isRegional =
+    baseRoles.includes('regional_admin') ||
+    rows.some((r) => r.status === 'approved' && (r.roles ?? []).includes('regional_admin'));
+  const leadsClub = (clubId: string) =>
+    rows.some(
+      (r) =>
+        r.club_id === clubId &&
+        r.status === 'approved' &&
+        (r.roles ?? []).some((x: string) => x === 'club_secretary' || x === 'manager'),
+    );
+
+  // Push tokens for a list of users who have not switched this alert type off
+  const tokensFor = async (ids: string[], flag: 'notify_announcements' | 'notify_events') => {
+    if (ids.length === 0) return [] as string[];
+    const { data } = await db
+      .from('profiles')
+      .select('expo_push_token')
+      .in('id', ids)
+      .or(`${flag}.is.null,${flag}.eq.true`);
+    return (data ?? []).map((p) => p.expo_push_token).filter(isToken);
+  };
+
+  let title = '';
+  let message = '';
+  let data: Record<string, unknown> = {};
+  let tokens: string[] = [];
+
+  const kind = String(body.kind ?? '');
+
+  if (kind === 'announcement') {
+    const clubId = String(body.club_id ?? '');
+    if (!clubId || !(isAdmin || leadsClub(clubId))) return json({ error: 'Not allowed' }, 403);
+
+    // Only the announcement you just posted (last 15 minutes) can be pushed
+    const since = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+    const { data: ann } = await db
+      .from('club_announcements')
+      .select('title, body, target_roles')
+      .eq('club_id', clubId)
+      .eq('author_id', caller)
+      .gte('created_at', since)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (!ann) return json({ error: 'No recent announcement found.' }, 404);
+
+    const { data: club } = await db.from('clubs').select('name').eq('id', clubId).maybeSingle();
+    const { data: members } = await db
+      .from('user_roles')
+      .select('user_id, roles')
+      .eq('club_id', clubId)
+      .eq('status', 'approved');
+
+    const targets: string[] = ann.target_roles ?? [];
+    const ids = new Set<string>(
+      (members ?? [])
+        .filter((m) => (m.roles ?? []).some((r: string) => targets.includes(r)))
+        .map((m) => m.user_id),
+    );
+    ids.add(caller);
+
+    tokens = await tokensFor([...ids], 'notify_announcements');
+    title = `${club?.name ?? 'Club'} Announcement`;
+    message = clip(`${ann.title}: ${ann.body}`, 200);
+    data = { clubId };
+  } else if (kind === 'event') {
+    const eventId = String(body.event_id ?? '');
+    const clubId = String(body.club_id ?? '');
+    if (!eventId || !clubId) return json({ error: 'Missing details' }, 400);
+
+    const { data: ev } = await db
+      .from('club_events')
+      .select('id, club_id, participating_club_ids, created_by, scorekeeper_ids, event_type, title, event_date')
+      .eq('id', eventId)
+      .maybeSingle();
+    if (!ev) return json({ error: 'Event not found' }, 404);
+
+    const involved = ev.club_id === clubId || (ev.participating_club_ids ?? []).includes(clubId);
+    if (!involved) return json({ error: 'That club is not part of this event' }, 400);
+
+    const allowed =
+      isAdmin ||
+      isRegional ||
+      leadsClub(clubId) ||
+      ev.created_by === caller ||
+      (ev.scorekeeper_ids ?? []).includes(caller);
+    if (!allowed) return json({ error: 'Not allowed' }, 403);
+
+    const { data: club } = await db.from('clubs').select('name').eq('id', clubId).maybeSingle();
+    const { data: members } = await db
+      .from('user_roles')
+      .select('user_id')
+      .eq('club_id', clubId)
+      .eq('status', 'approved');
+
+    tokens = await tokensFor((members ?? []).map((m) => m.user_id), 'notify_events');
+    title = `${club?.name ?? 'Club'}: ${ev.event_type === 'training' ? 'Training Session' : 'Fixture Availability'}`;
+    message = clip(`${ev.title} (${ev.event_date}) — Tap to confirm Going / Not Going.`, 200);
+    data = { clubId, eventId };
+  } else {
+    return json({ error: 'Unknown notification type' }, 400);
+  }
+
+  // 3. Send via Expo, 100 at a time, and forget tokens Expo says are dead
+  const unique = [...new Set(tokens)];
+  let sent = 0;
+  const dead: string[] = [];
+  for (let i = 0; i < unique.length; i += 100) {
+    const chunk = unique.slice(i, i + 100);
+    try {
+      const res = await fetch('https://exp.host/--/api/v2/push/send', {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify(chunk.map((to) => ({ to, sound: 'default', title, body: message, data }))),
+      });
+      if (!res.ok) continue;
+      const out = await res.json();
+      (out.data ?? []).forEach((t: { status?: string; details?: { error?: string } }, idx: number) => {
+        if (t.status === 'ok') sent++;
+        else if (t.details?.error === 'DeviceNotRegistered') dead.push(chunk[idx]);
+      });
+    } catch (_e) {
+      // carry on with the next batch
+    }
+  }
+  if (dead.length > 0) {
+    await db.from('profiles').update({ expo_push_token: null }).in('expo_push_token', dead);
+  }
+
+  return json({ ok: true, recipients: unique.length, sent });
+});
