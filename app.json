@@ -24,10 +24,12 @@
     "android": {
       "package": "com.seventhreehub.app",
       "versionCode": 1,
-      "adaptiveIcon": {
-        "backgroundColor": "#191919",
-        "foregroundImage": "./assets/android-icon-foreground.png"
-      }
+"adaptiveIcon": {
+  "backgroundColor": "#191919",
+  "backgroundImage": "./assets/android-icon-background.png",
+  "foregroundImage": "./assets/android-icon-foreground.png",
+  "monochromeImage": "./assets/android-icon-monochrome.png"
+},
     },
     "web": {
       "favicon": "./assets/favicon.png"
