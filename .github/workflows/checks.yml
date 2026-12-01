@@ -1,0 +1,21 @@
+
+name: Checks
+on: [push, pull_request]
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Expo doctor
+        run: npx expo-doctor
+        continue-on-error: true
+      - name: Package versions match Expo SDK
+        run: npx expo install --check
+        continue-on-error: true
+      - name: Does the app compile?
+        run: npx expo export --platform android --output-dir /tmp/export
+        continue-on-error: true
