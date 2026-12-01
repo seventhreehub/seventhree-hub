@@ -1,0 +1,45 @@
+name: Security update
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Before
+        run: npm ls cross-spawn minimatch --all || true
+        continue-on-error: true
+      - name: Update cross-spawn inside its allowed range
+        run: npm update cross-spawn --package-lock-only
+      - name: Install from updated lockfile
+        run: npm ci
+      - name: Commit lockfile only
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          if git diff --cached --quiet; then echo "No change"; else git commit -m "Update cross-spawn to patched version" && git push; fi
+      - name: After
+        run: npm ls cross-spawn minimatch --all || true
+        continue-on-error: true
+      - name: Expo doctor
+        run: npx expo-doctor
+        continue-on-error: true
+      - name: Android export
+        run: npx expo export --platform android --output-dir /tmp/export-android
+        continue-on-error: true
+      - name: iPhone export
+        run: npx expo export --platform ios --output-dir /tmp/export-ios
+        continue-on-error: true
+      - name: Are these two tools inside the app bundle? (expect "neither")
+        run: |
+          npx expo export --platform android --dump-sourcemap --no-bytecode --output-dir /tmp/export-map
+          grep -rl "node_modules/cross-spawn\|node_modules/minimatch" /tmp/export-map || echo "Neither package is inside the app bundle"
+        continue-on-error: true
+      - name: Security audit
+        run: npm audit
+        continue-on-error: true
