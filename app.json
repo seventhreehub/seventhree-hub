@@ -1,3 +1,4 @@
+
 {
   "expo": {
     "name": "SevenThree Hub",
@@ -7,11 +8,6 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#191919"
-    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.seventhreehub.app",
@@ -24,12 +20,12 @@
     "android": {
       "package": "com.seventhreehub.app",
       "versionCode": 1,
-"adaptiveIcon": {
-  "backgroundColor": "#191919",
-  "backgroundImage": "./assets/android-icon-background.png",
-  "foregroundImage": "./assets/android-icon-foreground.png",
-  "monochromeImage": "./assets/android-icon-monochrome.png"
-},
+      "adaptiveIcon": {
+        "backgroundColor": "#191919",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      }
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -43,6 +39,20 @@
           "photosPermission": "SevenThree Hub accesses your photo library so you can upload match scoresheets, forum photos and marketplace listing pictures.",
           "cameraPermission": false,
           "microphonePermission": false
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#191919",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 280,
+          "resizeMode": "contain",
+          "android": {
+            "image": "./assets/android-icon-foreground.png",
+            "imageWidth": 288,
+            "backgroundColor": "#191919"
+          }
         }
       ]
     ],
