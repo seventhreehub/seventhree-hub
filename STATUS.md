@@ -1,44 +1,45 @@
-# STATUS (last updated 30 Nov 2026 by Claude)
+# STATUS (last updated 1 Dec 2026 by ChatGPT)
 
-## What changed in this update
-**Database and server (already live on Supabase, records in `supabase/`):**
-- `profiles` is no longer publicly readable. New functions `app_list_profiles()` (names for members, emails for admins) and `get_seller_email()` (signed-in members only, one listing at a time).
-- New tables `content_reports` and `user_blocks`, with rules so people only see their own blocks and only admins see reports.
-- Authors and admins can now delete forum posts, threads and marketplace comments (nobody could before).
-- Fixed missing table permissions: the suggestions box (`app_suggestions`) and marketplace comments could never save or load.
-- Removed unnecessary table-level powers (truncate etc.) from guest and member roles.
-- Two server functions deployed: `send-push` (notifications) and `delete-account`. **A function called `send-push` already existed (version 1, not used by the app) and was replaced.**
+## Current position
+- Phase 0 changes (privacy, safety, push, account deletion) are live on Supabase and in GitHub.
+- **The app has NOT been tested on a physical iPhone. Do not treat it as launch-ready.**
+- Dependencies (commit 3d5e633): expo ~58.1.0, expo-notifications ~58.1.10, expo-splash-screen ~58.0.15 added.
+- Automated checks (GitHub Actions, 1 Dec 2026): Expo Doctor 20/20; `expo install --check` was up to date in the earlier dependency run; Android export passed; iPhone export passed.
+- Security update (commit cd7cbcd): cross-spawn updated from 7.0.6 to 7.1.2 in package-lock.json only; package.json unchanged.
+- Security audit: 3 moderate minimatch findings remain; the critical cross-spawn finding is resolved.
 
-**App (`App.js` and friends, in this repo):**
-- No more emails or push tokens downloaded to phones. Notifications go through `send-push`.
-- Sign-up stores details with the login and creates the profile on first sign-in (works with or without email confirmation). Password minimum 8. Terms tick-box.
-- Forgot password with emailed code.
-- Delete My Account (Settings → Profile).
-- Report, block and delete on forums and marketplace. Admin "Reports" list in the Admin screen with Remove / Dismiss.
-- In-app Privacy Notice and Terms of Use (`legal.js`), static copies in `docs/`.
-- Notification handler updated to the current Expo SDK 58 setting names.
-- Standings season buttons follow the current year. Pull down to refresh.
-- `app.json`: notifications plugin, image picker plugin (camera and microphone permissions off), encryption declaration.
+## What the automated checks prove, and don't
+Prove: the code bundles for both platforms, imports and images resolve, config and package versions are valid, Hermes accepted the code.
+Don't prove: the app runs correctly; sign-in, database rules, server functions, push, layout, splash or icons on a real phone.
 
-## UNTESTED: owner test checklist (use two test accounts, ideally one on an iPhone)
-Syntax and undefined-name checks passed, and the database rules were tested with test sessions for guest, member and admin. Nothing has been run on a phone.
+## Open security audit findings
+- cross-spawn 7.1.2: updated to a patched version (patched from 7.1.0); the critical GHSA-ghv9-86vm-4v8m finding is no longer reported.
+- minimatch 10.2.6, 3 moderate findings (GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4, counted through the Expo dependency tree): potential denial of service via globparts amplification and an escape-output mismatch. Build-time tool; Expo intentionally stays on v10 (patched is v11). Decision: leave, re-check when Expo updates.
+- Do NOT run `npm audit fix --force` (it would downgrade Expo to 52).
 
-1. Open the app as a guest: clubs, fixtures, tables show; club secretary names show; forum authors show as "Member".
-2. Create an account (use a spare email). Check you land in the app and your name, role and chosen clubs appear.
-3. Sign out, then **Forgot password?** (only works after OWNER_TODO step 2).
-4. Sign in as admin: Admin screen lists users **with emails**; a normal member should **not** see anyone's email anywhere.
-5. Marketplace: open a listing, tap **Email Seller** (signed in), post a question in the comments (this never worked before).
-6. Forum: post a thread, comment, reply. Delete your own comment. Report someone else's post, choose "Also block", confirm their content disappears. Settings → Profile → unblock.
-7. Admin screen → Reports: you should see the report; try Dismiss, and Remove content on a test post.
-8. As a club secretary: send an announcement and a "Team alert" on an event. A club member on an **iPhone** should receive the push. (Android in Expo Go cannot receive remote push; that needs a development build.)
-9. Settings → Help → send a suggestion; confirm it appears in the admin screen (this never worked before).
-10. **Delete My Account on a throw-away test account only.** Confirm the app returns to sign-in, and that the account is gone from Supabase → Authentication.
+## Recent changes
+- Database/server (live): emails and push tokens no longer public; `app_list_profiles()` and `get_seller_email()` functions; `content_reports` and `user_blocks` tables; authors and admins can delete posts and comments; missing permissions fixed for the suggestions box and marketplace comments; `send-push` and `delete-account` server functions (an older unused `send-push` was replaced).
+- App: no emails or tokens on phones; push via server; delete account; report/block/delete with admin Reports list; password reset by emailed code; terms tick-box and 8-character minimum password; in-app privacy notice and terms; pull-to-refresh; current-year standings seasons.
+- Android icons: new foreground (logo inside safe zone), background and monochrome layers, wired up in `app.json`. Expo Go always shows Expo's own icon and splash, so these only show in a real build.
+- Splash: moved to the `expo-splash-screen` plugin (SDK 58 removed the old setting). Android uses the transparent 7-3 mark; iPhone uses the wordmark.
+
+## UNTESTED: owner test checklist (two test accounts, ideally one on an iPhone)
+1. Guest: clubs, fixtures, tables show; club secretary names show; forum authors show as "Member".
+2. Create an account (spare email); name, role and chosen clubs appear.
+3. Sign out, then Forgot password (needs the email template change in OWNER_TODO.md).
+4. Admin: Admin screen shows emails; a normal member must not see anyone's email anywhere.
+5. Marketplace: open a listing, tap Email Seller, post a comment.
+6. Forum: post, comment, reply; delete your own comment; report another post and choose "Also block"; confirm their content disappears; unblock in Settings > Profile.
+7. Admin > Reports: Dismiss one; Remove content on a test post.
+8. Club secretary: send an announcement and a Team alert; a club member on an iPhone should receive the push (Android Expo Go can't).
+9. Settings > Help: send a suggestion; confirm it appears in the admin screen.
+10. Delete My Account on a throw-away test account only; confirm it's gone in Supabase > Authentication.
 
 ## Known gaps and decisions
-- Deleting an account deletes the forum threads that person started, including other people's replies in them.
-- Removing a reported listing does not delete its photos from storage.
-- There is no "ban user" tool yet (admins can remove content and roles).
-- Membership records (`user_roles`) are still readable by anyone, including guests (they are ID numbers only, but with names they show who belongs to which club). Decide whether that is acceptable.
-- Supabase's advisor still lists the two "public" views as security-definer: that is intentional (they expose names only). It also lists some functions callable by guests: `is_admin`, `has_club_role` and `is_approved_club_member` must stay callable because the database rules use them.
-- Push notifications: announcements re-send if the button is pressed twice within 15 minutes.
-- Phase 1 refactor and Phase 2 features not started.
+- Deleting an account deletes threads that person started, including others' replies.
+- Removing a reported listing doesn't delete its photos from storage.
+- No ban-user tool yet.
+- Membership records (`user_roles`) are readable by anyone including guests; decide if acceptable.
+- Supabase advisor: the two "public" views are intentionally security-definer; `is_admin`, `has_club_role`, `is_approved_club_member` must stay callable because database rules use them.
+- Announcements re-send if the button is pressed twice within 15 minutes.
+- Not started: splitting up App.js (Phase 1) and new features (Phase 2).
