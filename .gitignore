@@ -1,0 +1,13 @@
+
+node_modules/
+.expo/
+dist/
+web-build/
+*.log
+.env
+.env.*
+!.env.example
+.DS_Store
+# Native folders are generated (Continuous Native Generation), never committed
+/ios
+/android
