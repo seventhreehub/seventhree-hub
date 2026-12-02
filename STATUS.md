@@ -91,6 +91,12 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - Owner reported six passed tests: Open view, cancellation, dismissal, Dismissed view, persistence after reopening and ordinary member restriction. New suggestion submission was untested in this round; retain as a regression test (including 2,000-character limit). Guest restriction not independently exercised in this round. GitHub Checks 46896959400: npm ci, Expo Doctor 20/20, dependency compatibility, Android export 746 modules and iOS export 738 modules passed; detailed logs inspected.
 - Live database verification: two suggestions (one open and one dismissed); both retain non-empty messages; dismissed record retains timestamp and actor; one dismissal audit entry. No database records modified by ChatGPT during verification. Review broader admin-role integrity and public insert policy as part of permissions hardening.
 
+## Major batch A: membership, fixture editing, searchable picks, collapsed months (pending tests)
+- Club secretary/global-admin Remove Member confirmation uses existing audited remove_club_member RPC. Normal managers see no remove button; secretary/admin removal restrictions retained. Reapplication via existing join flow. No memberships removed by ChatGPT.
+- Full match metadata editor for global admins and host club leaders; keeps score/report/scorekeeper/sold-independent data untouched, host club fixed for non-global editors, selected clubs/competition/date/time/venue editable. Existing RLS remains; direct API field-level fixture restrictions still require security hardening. Scorekeeper-only users do not get metadata editor.
+- Reusable searchable picker for clubs and competitions; host first. Upcoming months collapsed by default. Past matches grouping and other picker areas remain to extend.
+- Await automated checks and consolidated owner tests. Remaining: dynamic leagues, local-admin UI/scope hardening, targeted news audience enforcement and push review.
+
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
 - Removing a reported listing doesn't delete its photos from storage.

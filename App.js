@@ -49,6 +49,41 @@ import {
 import LegalText from './LegalText';
 import { PRIVACY_SECTIONS, TERMS_SECTIONS } from './legal';
 
+function SearchPicker({ label, options, selected, onSelect, multiple = false }) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const ids = multiple ? selected : [selected];
+  const labels = ids.map(id => options.find(o => o.id === id)?.label || id).filter(Boolean);
+  const matches = options.filter(o => o.label.toLowerCase().includes(search.trim().toLowerCase()));
+  return (
+    <View style={{ marginBottom: 8 }}>
+      <TouchableOpacity style={styles.manageClubBtn} accessibilityRole="button"
+        accessibilityState={{ expanded: open }} onPress={() => { setOpen(!open); setSearch(''); }}>
+        <Text style={styles.manageClubBtnText}>{open ? '▾ ' : '▸ '}{label}: {labels.length ? labels.join(', ') : 'Select'}</Text>
+      </TouchableOpacity>
+      {open && (
+        <View style={styles.adminMemberBox}>
+          <TextInput style={styles.input} placeholder="Search..." placeholderTextColor={BRAND.muted}
+            value={search} onChangeText={setSearch} autoCapitalize="none" />
+          <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={{ maxHeight: 240 }}>
+            {matches.length === 0 && <Text style={styles.cardSub}>No matching options.</Text>}
+            {matches.map(o => (
+              <TouchableOpacity key={o.id} style={{ paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: BRAND.border }}
+                accessibilityRole="button" accessibilityState={{ selected: ids.includes(o.id) }}
+                onPress={() => { onSelect(o.id); if (!multiple) { setOpen(false); setSearch(''); } }}>
+                <Text style={{ color: ids.includes(o.id) ? BRAND.orange : BRAND.white }}>{ids.includes(o.id) ? '✓ ' : ''}{o.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+          <TouchableOpacity style={styles.smallOrangeBtn} onPress={() => setOpen(false)}>
+            <Text style={styles.smallOrangeBtnText}>Done</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+    </View>
+  );
+}
+
 const REACTION_EMOJIS = [
   { key: 'like', emoji: '👍' },
   { key: 'fast', emoji: '🏁' },
@@ -128,6 +163,10 @@ function MainApp() {
 
   // Match Centre & Live Scoring state
   const [matchCentreTab, setMatchCentreTab] = useState('upcoming');
+  const [expandedMonths, setExpandedMonths] = useState({});
+  const [editingFixtureDetails, setEditingFixtureDetails] = useState(null);
+  const [removingMemberId, setRemovingMemberId] = useState(null);
+  const memberRemovalBusy = useRef(false);
   const [leagueCategoryFilter, setLeagueCategoryFilter] = useState('All');
   const [selectedArchiveYear, setSelectedArchiveYear] = useState(new Date().getFullYear());
   const [viewingMatchId, setViewingMatchId] = useState(null);
@@ -384,6 +423,7 @@ function MainApp() {
       if (sectionKey === 'hub') {
         setViewingMatchId(null);
         setCreatingFixtureInHub(false);
+        setEditingFixtureDetails(null);
       }
       if (sectionKey === 'standings') {
         fetchLeagueStandings();
@@ -458,6 +498,9 @@ function MainApp() {
         setLoadingListingDetail(false);
         setPosts([]);
         setOnlyMyClubs(false);
+        setExpandedMonths({});
+        setEditingFixtureDetails(null);
+        setRemovingMemberId(null);
       }
       setSession(nextSession);
       if (nextSession) setIsGuest(false);
@@ -971,6 +1014,31 @@ function MainApp() {
     return canManageClub(ann.club_id);
   }
 
+  function canEditFixtureDetails(matchObj) {
+    if (!session?.user?.id || isGuest || !matchObj) return false;
+    return isGlobalAdmin || (matchObj.club_id && canManageClub(matchObj.club_id));
+  }
+
+  function beginEditFixture(match) {
+    if (!canEditFixtureDetails(match)) return;
+    const date = match.event_timestamp ? new Date(match.event_timestamp) : new Date();
+    if (!Number.isFinite(date.getTime())) return Alert.alert('Invalid date', 'Please check this fixture in the database.');
+    setEditingMatchReport(false);
+    setNewEventType('match');
+    setNewEventTitle(match.title || '');
+    setSelectedCompetition(match.competition || SORTED_COMPETITIONS[0]);
+    setCustomCompetition('');
+    setEventDateTime(date);
+    setFixtureClubIds([...new Set([...(match.club_id ? [match.club_id] : []), ...(match.participating_club_ids || [])])]);
+    setFixtureScoreMode(match.score_mode || 'team');
+    setNewEventVenue(match.venue || '');
+    setSelectedVenueCoords(match.venue_lat != null && match.venue_lng != null ? { lat: match.venue_lat, lng: match.venue_lng } : null);
+    setVenueSearchResults([]);
+    setShowDatePicker(false);
+    setShowTimePicker(false);
+    setEditingFixtureDetails(match.id);
+  }
+
   function canEditMatchOrLiveScore(matchObj) {
     if (!session?.user?.id || !matchObj) return false;
     if (isGlobalAdmin || isRegionalAdmin) return true;
@@ -1225,6 +1293,41 @@ function MainApp() {
     const primaryClubObj = primaryClubId ? clubs.find((c) => c.id === primaryClubId) : null;
 
     const formattedDateTime = formatEventDateTime(eventDateTime);
+    const revision = authIdentity.current.revision;
+    if (creatingEvent) return;
+    if (editingFixtureDetails) {
+      const current = clubEvents.find(e => e.id === editingFixtureDetails);
+      if (!canEditFixtureDetails(current) || (!isGlobalAdmin && primaryClubId !== current.club_id)) {
+        Alert.alert('Permission denied', 'Only an authorised fixture editor may change these details. Club leaders must retain their own host club.');
+        return;
+      }
+      setCreatingEvent(true);
+      try {
+        const { data, error } = await supabase.from('club_events').update({
+          club_id: primaryClubId, participating_club_ids: linkedClubs, competition: compName,
+          title: newEventTitle.trim(), event_date: formattedDateTime, event_timestamp: eventDateTime.toISOString(),
+          venue: newEventVenue.trim(), venue_lat: selectedVenueCoords?.lat ?? null, venue_lng: selectedVenueCoords?.lng ?? null,
+        }).eq('id', current.id).eq('event_type', 'match').select('id').maybeSingle();
+        if (authIdentity.current.revision !== revision) return;
+        if (error || !data) return Alert.alert('Could not save fixture', error?.message || 'Permission denied or fixture no longer exists.');
+        await recordAuditLog('edit_fixture', 'club_event', current.id, 'Updated fixture details');
+        if (authIdentity.current.revision !== revision) return;
+        setEditingFixtureDetails(null);
+        setShowDatePicker(false);
+        setShowTimePicker(false);
+        await fetchClubEventsAndAvailability();
+        Alert.alert('Fixture updated', 'Your changes have been saved. Existing scores and reports have been retained.');
+      } catch (error) {
+        if (authIdentity.current.revision === revision) Alert.alert('Could not save fixture', error?.message || 'Please try again.');
+      } finally {
+        setCreatingEvent(false);
+      }
+      return;
+    }
+    if (!isGlobalAdmin && (!primaryClubId || !canManageClub(primaryClubId))) {
+      Alert.alert('Host club required', 'Choose a club you manage as the first participating club.');
+      return;
+    }
     setCreatingEvent(true);
 
     const { data: createdRow, error } = await supabase
@@ -1322,6 +1425,7 @@ function MainApp() {
   }
 
   function openMatchDetail(matchObj) {
+    setEditingFixtureDetails(null);
     setViewingMatchId(matchObj.id);
     setEditResultSummary(matchObj.result_summary || '');
     setEditMatchReportText(matchObj.match_report || '');
@@ -2255,6 +2359,42 @@ function MainApp() {
     setSendingReply(false);
   }
 
+  function canRemoveClubMember(row) {
+    if (!session?.user?.id || isGuest || !row?.club_id || row.status !== 'approved' || row.user_id === session.user.id) return false;
+    if (isGlobalAdmin) return true;
+    if (!isClubSecretary(row.club_id)) return false;
+    return !(row.roles || []).some(r => r === 'club_secretary' || r === 'admin');
+  }
+
+  function confirmRemoveClubMember(row) {
+    if (!canRemoveClubMember(row) || memberRemovalBusy.current) return;
+    const revision = authIdentity.current.revision;
+    const name = getAuthorInfo(row.user_id).name;
+    const clubName = clubs.find(c => c.id === row.club_id)?.name || 'this club';
+    Alert.alert('Remove club member?', 'Remove ' + name + ' from ' + clubName + '? Their account will remain active and they can request to join again.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Remove', style: 'destructive', onPress: async () => {
+        if (revision !== authIdentity.current.revision || memberRemovalBusy.current) return;
+        memberRemovalBusy.current = true;
+        setRemovingMemberId(row.id);
+        try {
+          const { error } = await supabase.rpc('remove_club_member', { p_membership_id: row.id });
+          if (revision !== authIdentity.current.revision) return;
+          if (error) return Alert.alert('Could not remove member', error.message);
+          await fetchPublicData();
+          if (revision !== authIdentity.current.revision) return;
+          await fetchUserProfile(session.user.id);
+          Alert.alert('Member removed', name + ' can request to join again.');
+        } catch (error) {
+          if (revision === authIdentity.current.revision) Alert.alert('Could not remove member', error?.message || 'Please try again.');
+        } finally {
+          memberRemovalBusy.current = false;
+          if (revision === authIdentity.current.revision) setRemovingMemberId(null);
+        }
+      }},
+    ]);
+  }
+
   async function approveMemberRequest(membershipId) {
     await supabase.from('user_roles').update({ status: 'approved' }).eq('id', membershipId);
     await fetchPublicData();
@@ -2801,7 +2941,7 @@ function MainApp() {
     return (
       <View style={[styles.card, allowClubPick && styles.cardHighlight]}>
         <Text style={styles.cardTag}>
-          {effectiveType === 'match' ? 'CREATE FIXTURE / MATCH' : 'SCHEDULE TRAINING OR FIXTURE'}
+          {editingFixtureDetails ? 'EDIT FIXTURE DETAILS' : effectiveType === 'match' ? 'CREATE FIXTURE / MATCH' : 'SCHEDULE TRAINING OR FIXTURE'}
         </Text>
 
         {allowTrainingToggle && (
@@ -2821,7 +2961,7 @@ function MainApp() {
           </View>
         )}
 
-        {effectiveType === 'match' && (
+        {effectiveType === 'match' && !editingFixtureDetails && (
           <>
             <Text style={styles.label}>Scoring Format</Text>
             <View style={styles.rolePickRow}>
@@ -2846,24 +2986,9 @@ function MainApp() {
             <Text style={styles.label}>
               Participating Club(s) — Optional (Leave blank for Individual events)
             </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
-              {selectableHostClubs.map((c) => {
-                const isSelected = fixtureClubIds.includes(c.id);
-                return (
-                  <TouchableOpacity
-                    key={c.id}
-                    style={[styles.chip, isSelected && styles.chipSelected]}
-                    onPress={() =>
-                      setFixtureClubIds((prev) =>
-                        prev.includes(c.id) ? prev.filter((id) => id !== c.id) : [...prev, c.id]
-                      )
-                    }
-                  >
-                    <Text style={styles.chipText}>{isSelected ? `✓ ${c.name}` : `+ ${c.name}`}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
+            <Text style={styles.cardSub}>Select the host club first, then any participating clubs.</Text>
+            <SearchPicker label="Clubs" options={clubs.map(c => ({ id: c.id, label: c.name }))} selected={fixtureClubIds} multiple
+              onSelect={id => setFixtureClubIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])} />
             {fixtureClubIds.length > 0 && (
               <Text style={styles.cardSub}>
                 Linked to: {fixtureClubIds.map((id) => clubs.find((c) => c.id === id)?.name).filter(Boolean).join(', ')}
@@ -2875,23 +3000,8 @@ function MainApp() {
         {effectiveType === 'match' && (
           <>
             <Text style={styles.label}>League / Competition (Alphabetical)</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
-              {SORTED_COMPETITIONS.map((comp) => (
-                <TouchableOpacity
-                  key={comp}
-                  style={[
-                    styles.chip,
-                    !customCompetition && selectedCompetition === comp && styles.chipSelected,
-                  ]}
-                  onPress={() => {
-                    setSelectedCompetition(comp);
-                    setCustomCompetition('');
-                  }}
-                >
-                  <Text style={styles.chipText}>{comp}</Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
+            <SearchPicker label="Competition" options={[...new Set([...SORTED_COMPETITIONS, selectedCompetition])].filter(Boolean).map(name => ({ id: name, label: name }))}
+              selected={customCompetition ? '' : selectedCompetition} onSelect={name => { setSelectedCompetition(name); setCustomCompetition(''); }} />
             <TextInput
               style={[styles.input, { marginTop: 6 }]}
               placeholder="Or type custom league / competition..."
@@ -3044,7 +3154,7 @@ function MainApp() {
             <ActivityIndicator color={BRAND.white} />
           ) : (
             <Text style={styles.primaryBtnText}>
-              + Save {effectiveType === 'match' ? 'Fixture' : 'Session'} ({dateLabel})
+              {editingFixtureDetails ? 'Save Changes' : '+ Save ' + (effectiveType === 'match' ? 'Fixture' : 'Session')} ({dateLabel})
             </Text>
           )}
         </TouchableOpacity>
@@ -3467,6 +3577,12 @@ function MainApp() {
                     )}
                   </View>
 
+                  {canRemoveClubMember(memberRow) && (
+                    <TouchableOpacity style={[styles.manageClubBtn, { borderColor: BRAND.red, marginTop: 8 }]}
+                      disabled={!!removingMemberId} onPress={() => confirmRemoveClubMember(memberRow)}>
+                      <Text style={[styles.manageClubBtnText, { color: BRAND.red }]}>{removingMemberId === memberRow.id ? 'Removing...' : 'Remove Member'}</Text>
+                    </TouchableOpacity>
+                  )}
                   <View style={[styles.rolePickRow, { marginTop: 8 }]}>
                     {availableTags.map((tag) => {
                       const active = memberRoles.includes(tag);
@@ -4032,6 +4148,7 @@ function MainApp() {
                   <TouchableOpacity
                     style={styles.smallOrangeBtn}
                     onPress={() => {
+                      setEditingFixtureDetails(null);
                       setNewEventType('match');
                       setNewEventTitle('');
                       setNewEventVenue('');
@@ -4103,11 +4220,15 @@ function MainApp() {
                 ) : (
                   upcomingMonthGroups.map((group) => (
                     <View key={group.monthLabel} style={{ marginBottom: 14 }}>
-                      <Text style={[styles.sectionTitle, { fontSize: 16, marginBottom: 10 }]}>
-                        {group.monthLabel}
-                      </Text>
-
-                      {group.matches.map((m) => {
+                      <TouchableOpacity style={styles.card} accessibilityRole="button"
+                        accessibilityState={{ expanded: !!expandedMonths['upcoming:' + group.monthLabel] }}
+                        onPress={() => setExpandedMonths(prev => ({ ...prev, ['upcoming:' + group.monthLabel]: !prev['upcoming:' + group.monthLabel] }))}>
+                        <View style={styles.rowBetween}>
+                          <Text style={styles.cardTitle}>{group.monthLabel}</Text>
+                          <Text style={styles.cardSub}>{group.matches.length} matches {expandedMonths['upcoming:' + group.monthLabel] ? '▾' : '▸'}</Text>
+                        </View>
+                      </TouchableOpacity>
+                      {expandedMonths['upcoming:' + group.monthLabel] && group.matches.map((m) => {
                         const participatingNames = getParticipatingClubNames(m);
                         return (
                           <TouchableOpacity
@@ -4242,6 +4363,7 @@ function MainApp() {
                   onPress={() => {
                     setViewingMatchId(null);
                     setEditingMatchReport(false);
+                    setEditingFixtureDetails(null);
                   }}
                 >
                   <Text style={styles.backBtnText}>← Back to Match Centre</Text>
@@ -4275,10 +4397,16 @@ function MainApp() {
                 </View>
 
                 {!isGuest &&
-                  (canEditMatchOrLiveScore(activeViewingMatch) ||
+                  (canEditFixtureDetails(activeViewingMatch) || canEditMatchOrLiveScore(activeViewingMatch) ||
                     canDeleteMatch(activeViewingMatch)) && (
                     <View style={[styles.rolePickRow, { marginTop: 10 }]}>
-                      {canEditMatchOrLiveScore(activeViewingMatch) && (
+                      {canEditFixtureDetails(activeViewingMatch) && (
+                        <TouchableOpacity style={styles.smallOrangeBtn} disabled={creatingEvent}
+                          onPress={() => editingFixtureDetails ? setEditingFixtureDetails(null) : beginEditFixture(activeViewingMatch)}>
+                          <Text style={styles.smallOrangeBtnText}>{editingFixtureDetails ? 'Cancel Edit' : '✎ Edit Fixture'}</Text>
+                        </TouchableOpacity>
+                      )}
+                      {canEditMatchOrLiveScore(activeViewingMatch) && !editingFixtureDetails && (
                         <TouchableOpacity
                           style={styles.smallOrangeBtn}
                           onPress={() => setEditingMatchReport(!editingMatchReport)}
@@ -4302,6 +4430,7 @@ function MainApp() {
                     </View>
                   )}
 
+                {editingFixtureDetails === activeViewingMatch.id && renderScheduleForm({ allowClubPick: true, allowTrainingToggle: false })}
                 <Text style={[styles.sectionTitle, { marginTop: 10, marginBottom: 4 }]}>
                   {activeViewingMatch.title}
                 </Text>
