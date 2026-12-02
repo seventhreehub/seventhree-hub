@@ -2,7 +2,7 @@
 
 ## Current position
 - Phase 0 changes (privacy, safety, push, account deletion) are live on Supabase and in GitHub.
-- **Owner iPhone testing on 2 Dec 2026: 13 tests passed, 1 partial (password recovery email link points to localhost). The latest request-loop fix still needs regression testing. Not launch-ready.**
+- **Owner iPhone testing on 2 Dec 2026: 13 tests passed, 1 partial (password recovery email link points to localhost). Request-loop fix: 6/6 owner regression tests passed; automated checks passed; API logs show a substantial reduction in requests. Not launch-ready.**
 - Dependencies (commit 3d5e633): expo ~58.1.0, expo-notifications ~58.1.10, expo-splash-screen ~58.0.15 added.
 - Automated checks (GitHub Actions, 1 Dec 2026): Expo Doctor 20/20; `expo install --check` was up to date in the earlier dependency run; Android export passed; iPhone export passed.
 - Security update (commit cd7cbcd): cross-spawn updated from 7.0.6 to 7.1.2 in package-lock.json only; package.json unchanged.
@@ -45,12 +45,15 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 13. As a non-member: open a club page > Follow; Match Centre > "My Clubs" chip shows only that club's fixtures; unfollow.
 14. Mark yourself Going on a fixture more than 2 hours away; check Settings > Notifications > Match Reminders is on. Reminders appear 24h and 2h before; to test quickly use a fixture about 2 hours 5 minutes ahead.
 
-## Request-loop fix (2 Dec 2026; pending regression tests)
+## Request-loop fix (2 Dec 2026; regression tests passed)
 - Claude reported approximately 265,000 Supabase requests in 24 hours. Confirmed in code: startup effect depended on clubs while updating clubs.
 - Separate auth subscription, identity-based data loading and notification listener. Avoid re-registering push tokens on every club update or token refresh. Remove duplicate signup loading.
 - Guard account-specific startup results against a changed auth identity; clear cached profile, membership and admin data on identity changes.
 - Supabase URL guard normalises a trailing /rest/v1 and validates the project base URL and required environment values.
-- Verify guest startup, sign-in, sign-up, sign-out, refresh, follow/news/reminders, and five minutes idle; compare Supabase request logs. Remote push requires a development/standalone build. No database changes in this task.
+- Owner confirmed all six regression tests passed: guest clubs/fixtures, sign-in/profile/memberships, five minutes idle, pull-to-refresh, sign-out/back in, and News & Notices/My Clubs.
+- Commit 6dc9da19910e83025d4d93724cc7039527308063; Checks run 46889671861: npm ci successful, Expo Doctor 20/20, SDK dependencies up to date, Android export 746 modules, iOS export 738 modules. Actual logs inspected.
+- Supabase edge_logs (2 Dec GMT): 18,758 requests at 12:43, 12,800 at 12:44, 13,282 at 12:48, 6,485 at 12:49; after fix 246 at 13:18, 52 at 13:19, 12 at 13:20. Since 13:16:45, query returned 313 gateway requests including 14 clubs, 33 user_roles, 18 profile PATCH requests (not necessarily all push-token updates). Strong evidence of loop resolution; latest minute may be incomplete and comparison is not a controlled benchmark. Continue observing normal usage.
+- New sign-up, reminder delivery and remote push not independently retested in this six-test round; remote push requires a development/standalone build. No database changes in this task.
 - Owner has authorised ChatGPT to take over development from Claude. Approved backlog: SMTP/reset/confirmation; public marketplace listings with protected member-only comments/contact details and seller alerts; dismiss suggestions without deleting; secretary/global-admin member removal with reapplication; scoped local grants and league creation. CSF approval for updated marketplace privacy wording reported by owner. Implement and test in controlled changes.
 
 ## Known gaps and decisions
