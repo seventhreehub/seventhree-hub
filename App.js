@@ -229,6 +229,8 @@ function MainApp() {
   const [stPlayed, setStPlayed] = useState('0');
   const [stPoints, setStPoints] = useState('0');
   const [savingStandings, setSavingStandings] = useState(false);
+  const standingsWriteBusy=useRef(false);
+  const [standingEditId,setStandingEditId]=useState(null);
 
   // Club Directory & My Clubs state
   const [selectedCountry, setSelectedCountry] = useState(null);
@@ -536,6 +538,7 @@ function MainApp() {
         setRemovingMemberId(null);
         setCreatingLeague(false);
         setLeagueNameDraft('');
+        setAddingStandingRow(false);setStandingEditId(null);setStTeamName('');setStPlayed('0');setStPoints('0');
       }
       setSession(nextSession);
       if (nextSession) setIsGuest(false);
@@ -1734,63 +1737,72 @@ function MainApp() {
   }
 
   // --- LEAGUE STANDINGS ADMIN HANDLERS (P & Pts + Season) ---
+  function resetStandingDraft(){
+    setAddingStandingRow(false);setStandingEditId(null);
+    setStTeamName('');setStPlayed('0');setStPoints('0');
+  }
+  function beginStandingEdit(row){
+    if(!session?.user?.id||isGuest||!hasGrant('manage_standings',null,row.league_name)||standingsWriteBusy.current)return;
+    setStandingEditId(row.id);setStTeamName(row.team_name||'');
+    setStPlayed(String(row.played??0));setStPoints(String(row.league_points??0));setAddingStandingRow(true);
+  }
   async function handleSaveStandingRow() {
-    if(!canManageSelectedStandings||!session?.user?.id||isGuest)return;
-    if (!stTeamName.trim()) {
-      Alert.alert('Missing team', 'Please enter a team / club name.');
-      return;
-    }
-    setSavingStandings(true);
-    const { error } = await supabase.from('league_standings').insert({
-      season_year: selectedStandingsSeason,
-      region_group: selectedStandingsRegion,
-      league_name: selectedStandingsLeague,
-      team_name: stTeamName.trim(),
-      played: parseInt(stPlayed, 10) || 0,
-      league_points: parseInt(stPoints, 10) || 0,
-    });
-    setSavingStandings(false);
-    if (error) {
-      Alert.alert('Save Failed', error.message);
-      return;
-    }
-    await recordAuditLog(
-      'update_standings',
-      'league_standings',
-      selectedStandingsLeague,
-      `[${selectedStandingsSeason}] Added ${stTeamName.trim()} (${stPoints} pts)`
-    );
-    setStTeamName('');
-    setStPlayed('0');
-    setStPoints('0');
-    setAddingStandingRow(false);
-    await fetchLeagueStandings();
+    if(standingsWriteBusy.current)return;
+    if(!canManageSelectedStandings||!session?.user?.id||isGuest)return Alert.alert('Permission denied','Select a league for which you have standings permission.');
+    if(!stTeamName.trim())return Alert.alert('Missing team','Please enter a team / club name.');
+    if(!/^\d+$/.test(stPlayed.trim())||! /^-?\d+$/.test(stPoints.trim()))return Alert.alert('Check numbers','Played must be a non-negative whole number. Points must be a whole number.');
+    const played=Number(stPlayed),points=Number(stPoints);
+    if(!Number.isInteger(played)||!Number.isInteger(points)||played<0||played>2147483647||points < -2147483648||points>2147483647)return Alert.alert('Check numbers','Played or points is outside the supported range.');
+    const league=selectedStandingsLeague,season=selectedStandingsSeason;
+    if(!activeRegionLeaguesSorted.includes(league))return Alert.alert('Select a league','Select a valid league in this category.');
+    const editRow=standingEditId?standingsRows.find(r=>r.id===standingEditId&&r.league_name===league&&r.season_year===season):null;
+    if(standingEditId&&!editRow)return Alert.alert('Selection changed','Cancel the edit and reopen the correct row.');
+    const revision=authIdentity.current.revision;
+    standingsWriteBusy.current=true;setSavingStandings(true);
+    try{
+      const fields={team_name:stTeamName.trim(),played,league_points:points};
+      const result=editRow
+        ? await supabase.from('league_standings').update({...fields,updated_at:new Date().toISOString()}).eq('id',editRow.id).eq('league_name',league).eq('season_year',season).select('id').maybeSingle()
+        : await supabase.from('league_standings').insert({...fields,season_year:season,region_group:selectedStandingsRegion,league_name:league}).select('id').single();
+      if(authIdentity.current.revision!==revision)return;
+      if(result.error||!result.data)return Alert.alert('Save failed',result.error?.message||'The row was not saved. Refresh your permissions and try again.');
+      await recordAuditLog('update_standings','league_standings',result.data.id,'['+season+'] '+(editRow?'Edited ':'Added ')+fields.team_name+' ('+points+' pts)');
+      if(authIdentity.current.revision!==revision)return;
+      resetStandingDraft();
+      await fetchLeagueStandings();
+      if(authIdentity.current.revision===revision)Alert.alert('Standings saved',fields.team_name+' — '+league+' ('+season+').');
+    }catch(error){if(authIdentity.current.revision===revision)Alert.alert('Save failed',error?.message||'Refresh the standings before retrying.');}
+    finally{standingsWriteBusy.current=false;setSavingStandings(false);}
   }
-
-  async function adjustStandingRow(rowObj, ptsDelta, playedDelta = 0) {
-    if(!session?.user?.id||isGuest||!hasGrant('manage_standings',null,rowObj.league_name))return;
-    const newPts = (rowObj.league_points || 0) + ptsDelta;
-    const newPlayed = Math.max(0, (rowObj.played || 0) + playedDelta);
-    const { error } = await supabase
-      .from('league_standings')
-      .update({ league_points: newPts, played: newPlayed, updated_at: new Date().toISOString() })
-      .eq('id', rowObj.id);
-    if (error) {
-      Alert.alert('Update Failed', error.message);
-      return;
-    }
-    await fetchLeagueStandings();
+  async function adjustStandingRow(rowObj, ptsDelta, playedDelta=0){
+    if(!session?.user?.id||isGuest||!hasGrant('manage_standings',null,rowObj.league_name)||standingsWriteBusy.current)return;
+    const revision=authIdentity.current.revision;
+    standingsWriteBusy.current=true;setSavingStandings(true);
+    try{
+      const {data,error}=await supabase.from('league_standings').update({
+        league_points:(rowObj.league_points||0)+ptsDelta,played:Math.max(0,(rowObj.played||0)+playedDelta),updated_at:new Date().toISOString()
+      }).eq('id',rowObj.id).eq('played',rowObj.played).eq('league_points',rowObj.league_points).select('id').maybeSingle();
+      if(authIdentity.current.revision!==revision)return;
+      if(error||!data){Alert.alert('Update failed',error?.message||'The row changed or permission was revoked. Refresh and try again.');await fetchLeagueStandings();return;}
+      await fetchLeagueStandings();
+    }catch(error){if(authIdentity.current.revision===revision)Alert.alert('Update failed',error?.message||'Please refresh.');}
+    finally{standingsWriteBusy.current=false;setSavingStandings(false);}
   }
-
-  async function deleteStandingRow(rowId) {
+  async function deleteStandingRow(rowId){
     const row=standingsRows.find(r=>r.id===rowId);
-    if(!row||!session?.user?.id||isGuest||!hasGrant('manage_standings',null,row.league_name))return;
-    const { error } = await supabase.from('league_standings').delete().eq('id', rowId);
-    if (error) {
-      Alert.alert('Remove Failed', error.message);
-      return;
-    }
-    await fetchLeagueStandings();
+    if(!row||!session?.user?.id||isGuest||!hasGrant('manage_standings',null,row.league_name)||standingsWriteBusy.current)return;
+    const revision=authIdentity.current.revision;
+    Alert.alert('Remove team?','Remove '+row.team_name+' from the '+row.season_year+' '+row.league_name+' standings?',[{text:'Cancel',style:'cancel'},{text:'Remove',style:'destructive',onPress:async()=>{
+      if(authIdentity.current.revision!==revision||standingsWriteBusy.current)return;
+      standingsWriteBusy.current=true;setSavingStandings(true);
+      try{
+        const {data,error}=await supabase.from('league_standings').delete().eq('id',rowId).select('id').maybeSingle();
+        if(authIdentity.current.revision!==revision)return;
+        if(error||!data)return Alert.alert('Remove failed',error?.message||'The row is unavailable or permission was revoked.');
+        resetStandingDraft();await fetchLeagueStandings();
+      }catch(error){if(authIdentity.current.revision===revision)Alert.alert('Remove failed',error?.message||'Please try again.');}
+      finally{standingsWriteBusy.current=false;setSavingStandings(false);}
+    }}]);
   }
 
   // --- SETTINGS, SUGGESTIONS & SUPPORT ---
@@ -4000,6 +4012,7 @@ function MainApp() {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
           style={styles.content}
+          keyboardShouldPersistTaps="handled"
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={BRAND.orange} />
           }
@@ -4818,16 +4831,9 @@ function MainApp() {
             <View>
               <View style={styles.rowBetween}>
                 <Text style={styles.sectionTitle}>League Standings</Text>
-                {!isGuest && canManageSelectedStandings && (
-                  <TouchableOpacity
-                    style={styles.smallOrangeBtn}
-                    onPress={() => setAddingStandingRow(!addingStandingRow)}
-                  >
-                    <Text style={styles.smallOrangeBtnText}>
-                      {addingStandingRow ? 'Cancel' : '+ Add Team'}
-                    </Text>
-                  </TouchableOpacity>
-                )}
+                <TouchableOpacity disabled={savingStandings} onPress={fetchLeagueStandings}>
+                  <Text style={styles.backBtnText}>↻ Refresh</Text>
+                </TouchableOpacity>
               </View>
 
               {/* Season Selector */}
@@ -4836,7 +4842,7 @@ function MainApp() {
                   <TouchableOpacity
                     key={yr}
                     style={[styles.toggleBtn, selectedStandingsSeason === yr && styles.toggleBtnActive]}
-                    onPress={() => setSelectedStandingsSeason(yr)}
+                    onPress={() => {if(!standingsWriteBusy.current){resetStandingDraft();setSelectedStandingsSeason(yr);}}}
                   >
                     <Text style={styles.toggleText}>{yr} Season</Text>
                   </TouchableOpacity>
@@ -4870,16 +4876,22 @@ function MainApp() {
               )}
               <SearchPicker label="Region" options={standingsGroups.map(g => ({id:g.region,label:g.region}))}
                 selected={selectedStandingsRegion} onSelect={region => {
-                  setSelectedStandingsRegion(region);
+                  if(standingsWriteBusy.current)return;
+                  resetStandingDraft();setSelectedStandingsRegion(region);
                   setSelectedStandingsLeague(standingsGroups.find(g => g.region === region)?.leagues[0] || '');
                 }} />
               <SearchPicker label="League" options={activeRegionLeaguesSorted.map(name => ({id:name,label:name}))}
-                selected={selectedStandingsLeague} onSelect={setSelectedStandingsLeague} />
- 
+                selected={selectedStandingsLeague} onSelect={name=>{if(!standingsWriteBusy.current){resetStandingDraft();setSelectedStandingsLeague(name);}}} />
+              {!isGuest&&canManageSelectedStandings&&(
+                <TouchableOpacity style={styles.primaryBtn} disabled={savingStandings}
+                  onPress={()=>{if(addingStandingRow)resetStandingDraft();else{resetStandingDraft();setAddingStandingRow(true);}}}>
+                  <Text style={styles.primaryBtnText}>{addingStandingRow?'Cancel':'+ Add Team — '+selectedStandingsLeague}</Text>
+                </TouchableOpacity>
+              )}
               {addingStandingRow && canManageSelectedStandings && (
                 <View style={[styles.card, styles.cardHighlight]}>
                   <Text style={styles.cardTag}>
-                    ADD TEAM • {selectedStandingsSeason} • {selectedStandingsLeague.toUpperCase()}
+                    {standingEditId?'EDIT TEAM':'ADD TEAM'} • {selectedStandingsSeason} • {selectedStandingsLeague.toUpperCase()}
                   </Text>
                   <Text style={styles.label}>Team / Club Name</Text>
                   <TextInput
@@ -4914,7 +4926,7 @@ function MainApp() {
                     onPress={handleSaveStandingRow}
                     disabled={savingStandings}
                   >
-                    <Text style={styles.primaryBtnText}>Save Team Row</Text>
+                    <Text style={styles.primaryBtnText}>{savingStandings?'Saving...':standingEditId?'Save Changes':'Save Team Row'}</Text>
                   </TouchableOpacity>
                 </View>
               )}
@@ -4938,7 +4950,7 @@ function MainApp() {
 
                 {filteredStandingsRows.length === 0 ? (
                   <Text style={[styles.cardSub, { marginTop: 12 }]}>
-                    No {selectedStandingsSeason} standings entered for {selectedStandingsLeague} yet. Regional Admins and Global Admins can add and update rows above.
+                    No {selectedStandingsSeason} standings entered for {selectedStandingsLeague} yet. {canManageSelectedStandings?'Use Add Team above to create the first row.':'An authorised standings administrator can add teams.'}
                   </Text>
                 ) : (
                   filteredStandingsRows.map((row, idx) => (
@@ -4989,7 +5001,10 @@ function MainApp() {
                           >
                             <Text style={styles.smallOrangeBtnText}>+1 Pt</Text>
                           </TouchableOpacity>
-                          <TouchableOpacity onPress={() => deleteStandingRow(row.id)}>
+                          <TouchableOpacity style={styles.smallOrangeBtn} disabled={savingStandings} onPress={()=>beginStandingEdit(row)}>
+                            <Text style={styles.smallOrangeBtnText}>Edit</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity disabled={savingStandings} onPress={() => deleteStandingRow(row.id)}>
                             <Text style={{ color: BRAND.red, fontSize: 12, fontWeight: '700', marginLeft: 6 }}>
                               Remove
                             </Text>

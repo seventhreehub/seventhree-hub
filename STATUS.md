@@ -121,6 +121,12 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - Deployed send-push v6 ACTIVE, JWT verification on, exact GitHub source match. Native push delivery and phone-based audience testing outstanding.
 - Latest app source 5a884c4; combined build run 46901289596. No application code changes in this migration-record commit.
 
+## Major update consolidated owner tests and standings correction (2 Dec 2026)
+- Owner reports 21/26 passed, 1 failed (test 14 add/amend standings for new league), 4 untested (9 scoped fixture operation, 11 local admin privacy, 18 scorekeeper/ordinary member fixture restrictions, 20 selector regression). New suggestion submission passed, superseding earlier untested status. All five news audience/notification UI tests plus public notice visibility passed by owner report.
+- Verified detailed checks 46901836637: Expo Doctor 20/20, dependencies compatible, Android 746 modules/iOS 738 modules exported. Live records: Test League created 14:29:02 GMT National with standings enabled; zero standing rows. Nine retrieved standings gateway requests, none POST/PATCH. Three suggestions (all dismissed), one remove_member audit, one create_league, one create_match, one edit_fixture, three post_news and three delete_news audits in test window. No current news or grants; cannot independently verify every reported post/grant from current records. No cleanup performed by ChatGPT.
+- Rollback-only database assertions passed on Test League: global admin insert/update, delegated league-specific standings grant insert/update, revocation denies subsequent update. No temporary rows remained. Existing RLS and schema retained. Exact handset failure not reproduced; no write reached database in retrieved logs.
+- Improved standings UX: Add Team next to selectors; explicit direct Edit and save, cancel/reset when league or season changes, keyboard taps handled, validation (existing integer points), actual affected-row confirmation for saves/adjustments/removal; explicit errors and destructive confirmation. Re-test failed item plus four untested checks. No claim that original failure resolved until owner retest.
+
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
 - Removing a reported listing doesn't delete its photos from storage.
