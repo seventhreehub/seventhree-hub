@@ -208,46 +208,46 @@ Deno.serve(async (req) => {
     message = clip(post.title, 200);
     data = { news: true };
   } else if (kind === 'listing_comment') {
-    // A new comment on a marketplace listing: tell the seller (or, if the seller replied, the other commenters)
-    const listingId = String(body.listing_id ?? '');
-    if (!listingId) return json({ error: 'Missing details' }, 400);
+    // Only the author of a specific recent comment may request one alert.
+    const commentId = String(body.comment_id ?? '');
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(commentId)) {
+      return json({ error: 'Valid comment ID required' }, 400);
+    }
     const since = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-    const { data: last } = await db
+    const { data: comment, error: commentError } = await db
       .from('marketplace_comments')
-      .select('body')
-      .eq('listing_id', listingId)
+      .select('id, listing_id, author_id')
+      .eq('id', commentId)
       .eq('author_id', caller)
       .gte('created_at', since)
-      .order('created_at', { ascending: false })
-      .limit(1)
       .maybeSingle();
-    if (!last) return json({ error: 'No recent comment found.' }, 404);
-
-    const { data: listing } = await db
+    if (commentError || !comment) return json({ error: 'No authorised recent comment found' }, 404);
+    const { data: listing, error: listingError } = await db
       .from('marketplace_listings')
-      .select('title, seller_id')
-      .eq('id', listingId)
+      .select('id, seller_id')
+      .eq('id', comment.listing_id)
       .maybeSingle();
-    if (!listing) return json({ error: 'Listing not found' }, 404);
+    if (listingError || !listing) return json({ error: 'Listing unavailable' }, 404);
+    // Seller's own comments do not trigger an alert to themselves or other users.
+    if (listing.seller_id === caller) return json({ ok: true, recipients: 0, sent: 0 });
+    const seller = listing.seller_id;
+    const { data: blocks, error: blockError } = await db.from('user_blocks')
+      .select('blocker_id')
+      .or(`and(blocker_id.eq.${caller},blocked_id.eq.${seller}),and(blocker_id.eq.${seller},blocked_id.eq.${caller})`)
+      .limit(1);
+    if (blockError) return json({ error: 'Could not verify notification permissions' }, 503);
+    if (blocks?.length) return json({ ok: true, recipients: 0, sent: 0 });
 
-    let recipients: string[] = [];
-    if (listing.seller_id !== caller) {
-      recipients = [listing.seller_id];
-    } else {
-      const { data: others } = await db
-        .from('marketplace_comments')
-        .select('author_id')
-        .eq('listing_id', listingId)
-        .neq('author_id', caller)
-        .limit(200);
-      recipients = [...new Set((others ?? []).map((o) => o.author_id))].slice(0, 25);
-    }
-
-    const { data: me } = await db.from('profiles').select('full_name').eq('id', caller).maybeSingle();
-    tokens = await tokensFor(recipients, 'notify_marketplace');
-    title = `Marketplace: ${clip(listing.title, 40)}`;
-    message = clip(`${me?.full_name ?? 'Someone'}: ${last.body}`, 160);
-    data = { listingId };
+    tokens = await tokensFor([seller], 'notify_marketplace');
+    // Claim atomically before sending. A repeated or concurrent request is a no-op.
+    // At-most-once attempts: a failed transport is not retried automatically.
+    const { error: claimError } = await db.from('marketplace_comment_push_claims')
+      .insert({ comment_id: comment.id });
+    if (claimError?.code === '23505') return json({ ok: true, duplicate: true, recipients: 0, sent: 0 });
+    if (claimError) return json({ error: 'Could not claim notification' }, 503);
+    title = 'SevenThree Hub Marketplace';
+    message = 'There is a new comment on one of your listings.';
+    data = { listingId: listing.id };
   } else {
     return json({ error: 'Unknown notification type' }, 400);
   }

@@ -71,10 +71,16 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - Seller comment notification server support exists but app invocation deferred until replay protection and private notification-content review. Expo Go cannot prove remote push delivery.
 - SMTP remains blocked; no email confirmation change.
 
-## Seller listing management (2 Dec 2026; pending regression tests)
+## Seller listing management (2 Dec 2026; owner regression tests passed)
 - Owner requested edit/delete controls. Sellers can edit their own listing title, price, condition, description and photos; optional contact details remain separately editable. Existing comments, sold status and listing identity are preserved on edit.
 - Explicit confirmation before deletion; owner-only app controls and seller_id-filtered database queries. Listing deletion cascades to comments and private contact row under existing foreign keys. No direct data deletion performed by ChatGPT. Removed photos are no longer shown by the listing but stored image files are not purged; storage cleanup remains outstanding.
-- Test editing/cancel, photo retention/add/remove, private contact retention, marking sold/relisting, deletion confirmation/cancel, guest and other-member restrictions. No schema or function changes.
+- Owner confirmed all nine tests passed: edit/cancel, photo retention/add/remove, private contact/comment retention, marking sold/relisting, deletion confirmation/cancel, guest and other-member restrictions and actual test listing deletion. Checks run 46894737579: Expo Doctor 20/20, dependencies up to date, Android/iOS exports passed; detailed logs inspected. No schema or function changes in seller management update.
+
+## Seller comment alerts (2 Dec 2026; pending verification)
+- Applied migration 20261202134912_marketplace_comment_push_deduplication: server-only claim table, primary key per comment, RLS on, no anonymous/authenticated privileges; service_role INSERT only and SELECT user_blocks. Verified privileges.
+- Updated listing_comment path to require a specific recent comment by authenticated caller, notify only the seller, suppress self alerts and either-direction blocked users, respect notify_marketplace, claim once atomically before transport. Generic lock-screen text contains no comment text or author details. No automatic retries; delivery is best effort.
+- App invokes push after successful comment insertion; separate Marketplace Alerts settings toggle. Notification tap while app is running opens the seller's own listing after ownership check. Cold-start notification routing and actual remote delivery still require native development/standalone testing; Expo Go cannot prove delivery.
+- Existing other notification paths intentionally unchanged. No real-user test pushes sent. Check deployment and build results; verify preferences, commenting, duplicate suppression and blocked-user behaviour with controlled accounts.
 
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.

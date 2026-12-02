@@ -485,6 +485,7 @@ function MainApp() {
         if (data?.clubId) jumpToClubHubById(data.clubId);
         else if (data?.news) setActiveSection('news');
         else if (data?.eventId) setActiveSection('hub');
+        else if (data?.listingId && activeUserId) openMarketplaceNotification(data.listingId);
       });
     return () => {
       if (notificationResponseListener.current) notificationResponseListener.current.remove();
@@ -1875,6 +1876,18 @@ function MainApp() {
     }
   }
 
+  async function openMarketplaceNotification(listingId) {
+    const revision = authIdentity.current.revision;
+    if (!session?.user?.id || isGuest) return;
+    const { data: listing, error } = await supabase.from('marketplace_listings')
+      .select('*').eq('id', listingId).maybeSingle();
+    if (authIdentity.current.revision !== revision || error || !listing) return;
+    // Only open a notification intended for the currently signed-in seller.
+    if (listing.seller_id !== session.user.id) return;
+    setActiveSection('marketplace');
+    await openListingDetail(listing);
+  }
+
   async function openListingDetail(listingObj) {
     resetListingForm();
     const request = ++listingDetailRequest.current;
@@ -1951,12 +1964,17 @@ function MainApp() {
     const request = listingDetailRequest.current;
     setSendingListingComment(true);
     try {
-      const { error: commentErr } = await supabase.from('marketplace_comments').insert({
+      const { data: comment, error: commentErr } = await supabase.from('marketplace_comments').insert({
         listing_id: listing.id,
         author_id: session.user.id,
         body: newListingComment.trim(),
-      });
-      if (listingDetailRequest.current !== request || authIdentity.current.revision !== authRevision) return;
+      }).select('id').single();
+      if (authIdentity.current.revision !== authRevision) return;
+      if (!commentErr && comment?.id && listing.seller_id !== session.user.id) {
+        // Do not retry automatically or treat an alert failure as a failed comment.
+        requestServerPush({ kind: 'listing_comment', comment_id: comment.id });
+      }
+      if (listingDetailRequest.current !== request) return;
       if (commentErr) {
         Alert.alert('Could not post', commentErr.message);
         return;
@@ -5869,6 +5887,18 @@ function MainApp() {
                     <Switch
                       value={userProfile?.notify_joins !== false}
                       onValueChange={(val) => toggleNotificationPreference('notify_joins', val)}
+                      trackColor={{ false: '#333', true: BRAND.orange }}
+                      thumbColor={BRAND.white}
+                    />
+                  </View>
+                  <View style={styles.settingSwitchRow}>
+                    <View style={{ flex: 1, paddingRight: 10 }}>
+                      <Text style={styles.membershipClub}>Marketplace Alerts</Text>
+                      <Text style={styles.cardSub}>Notify me when another member comments on my listing.</Text>
+                    </View>
+                    <Switch
+                      value={userProfile?.notify_marketplace !== false}
+                      onValueChange={(val) => toggleNotificationPreference('notify_marketplace', val)}
                       trackColor={{ false: '#333', true: BRAND.orange }}
                       thumbColor={BRAND.white}
                     />
