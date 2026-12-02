@@ -115,6 +115,12 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - Past matches now also grouped in collapsed months; searchable sign-up club picker, archive season, news category, marketplace condition. Photo carousels retained; short role chips retained where useful. News refresh and navigation reload; guarded standings/score actions and club admin access. League creation enabled for global/region standings grants, server rules still authoritative.
 - Major consolidated phone regression tests outstanding; native push delivery, SMTP/confirmation, wider security review and all-role access tests remain release gates. No test membership/grant/league/news records created by ChatGPT in this commit.
 
+## Major batch F: targeted news and scoped grant database verification
+- First isolated rollback test found a real guest news failure: public RLS policy referenced profiles, which anon cannot read. Applied separate guest-only public visibility policy via 20261202142128_separate_guest_news_policy; authenticated policy retains full audience logic. Did not grant anonymous profile access.
+- Reran rollback-only SQL assertions successfully: guest sees public only; selected member sees public/members/individual/club plus applicable role; outsider cannot see individual/club notices and role eligibility checked; global admin sees all. Temporary stable-ID league fixture grant works only for the granted league/permission, local admin cannot see emails or suggestions, cannot revoke grant, outsider cannot see grant, global admin can revoke and authority disappears immediately. Temporary rows rolled back; counts verified zero news/grants/claims. No pushes sent.
+- Deployed send-push v6 ACTIVE, JWT verification on, exact GitHub source match. Native push delivery and phone-based audience testing outstanding.
+- Latest app source 5a884c4; combined build run 46901289596. No application code changes in this migration-record commit.
+
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
 - Removing a reported listing doesn't delete its photos from storage.
