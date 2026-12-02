@@ -23,6 +23,7 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import * as ImagePicker from 'expo-image-picker';
 import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import { supabase } from './supabase';
 import {
@@ -57,6 +58,9 @@ const REACTION_EMOJIS = [
 
 const CURRENT_YEAR = new Date().getFullYear();
 const STANDINGS_SEASONS = [CURRENT_YEAR - 1, CURRENT_YEAR, CURRENT_YEAR + 1];
+
+const NEWS_CATEGORIES = ['General', 'Rules', 'Events', 'Cancellations'];
+const REMINDER_PREFIX = 'sth-reminder:';
 
 const REPORT_REASONS = [
   'Spam or scam',
@@ -97,6 +101,15 @@ function MainApp() {
   const [reportTarget, setReportTarget] = useState(null);
   const [adminReports, setAdminReports] = useState([]);
   const creatingProfileRef = useRef(false);
+  const [newsPosts, setNewsPosts] = useState([]);
+  const [newsTitle, setNewsTitle] = useState('');
+  const [newsBody, setNewsBody] = useState('');
+  const [newsCategory, setNewsCategory] = useState('General');
+  const [newsPushAll, setNewsPushAll] = useState(false);
+  const [postingNews, setPostingNews] = useState(false);
+  const [followedClubIds, setFollowedClubIds] = useState([]);
+  const [onlyMyClubs, setOnlyMyClubs] = useState(false);
+  const [matchRemindersOn, setMatchRemindersOn] = useState(true);
 
   // Auth form fields
   const [email, setEmail] = useState('');
@@ -240,6 +253,20 @@ function MainApp() {
   const visibleThreads = threads.filter((t) => !blockedUserIds.includes(t.author_id));
   const visiblePosts = posts.filter((p) => !blockedUserIds.includes(p.author_id));
   const visibleListingComments = listingComments.filter((c) => !blockedUserIds.includes(c.author_id));
+
+  // Remember the "match reminders" switch between app launches
+  useEffect(() => {
+    AsyncStorage.getItem('sth.matchReminders')
+      .then((v) => {
+        if (v === 'off') setMatchRemindersOn(false);
+      })
+      .catch(() => {});
+  }, []);
+
+  // Keep on-phone reminders in step with the fixtures you have said you are going to
+  useEffect(() => {
+    syncMatchReminders();
+  }, [clubEvents, eventAvailability, matchRemindersOn, session?.user?.id]);
   const [replyingToPost, setReplyingToPost] = useState(null);
   const [replyText, setReplyText] = useState('');
   const [replyImageUri, setReplyImageUri] = useState(null);
@@ -377,6 +404,7 @@ function MainApp() {
     fetchMarketplaceListings();
     fetchClubEventsAndAvailability();
     fetchLeagueStandings();
+    fetchNews();
 
     supabase.auth.getSession().then(({ data: { session } }) => {
       setSession(session);
@@ -384,6 +412,7 @@ function MainApp() {
         fetchUserProfile(session.user.id);
         fetchClubEventsAndAvailability(session.user.id);
         fetchBlockedUsers(session.user.id);
+        fetchFollowedClubs(session.user.id);
         registerForPushNotificationsAsync(session.user.id);
       }
     });
@@ -395,6 +424,7 @@ function MainApp() {
         fetchUserProfile(session.user.id);
         fetchClubEventsAndAvailability(session.user.id);
         fetchBlockedUsers(session.user.id);
+        fetchFollowedClubs(session.user.id);
         registerForPushNotificationsAsync(session.user.id);
       } else {
         setUserProfile(null);
@@ -403,6 +433,7 @@ function MainApp() {
         setClubAnnouncements([]);
         setDismissedAnnouncementIds([]);
         setBlockedUserIds([]);
+        setFollowedClubIds([]);
       }
     });
 
@@ -410,6 +441,8 @@ function MainApp() {
       Notifications.addNotificationResponseReceivedListener((response) => {
         const data = response.notification.request.content.data;
         if (data?.clubId) jumpToClubHubById(data.clubId);
+        else if (data?.news) setActiveSection('news');
+        else if (data?.eventId) setActiveSection('hub');
       });
 
     return () => {
@@ -512,6 +545,140 @@ function MainApp() {
       .select('*')
       .order('created_at', { ascending: false });
     if (data) setAdminSuggestions(data);
+  }
+
+  // ---- News & Notices ----
+  async function fetchNews() {
+    const { data } = await supabase
+      .from('news_posts')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(50);
+    if (data) setNewsPosts(data);
+  }
+
+  async function handlePostNews() {
+    if (!session?.user?.id) return;
+    if (!newsTitle.trim() || !newsBody.trim()) {
+      Alert.alert('Missing details', 'Please add a headline and some text.');
+      return;
+    }
+    setPostingNews(true);
+    const { error } = await supabase.from('news_posts').insert({
+      author_id: session.user.id,
+      category: newsCategory,
+      title: newsTitle.trim(),
+      body: newsBody.trim(),
+    });
+    if (error) {
+      setPostingNews(false);
+      Alert.alert('Could not post', error.message);
+      return;
+    }
+    await recordAuditLog('post_news', 'news_post', null, newsTitle.trim());
+    if (newsPushAll && isGlobalAdmin) await requestServerPush({ kind: 'news' });
+    setNewsTitle('');
+    setNewsBody('');
+    setNewsCategory('General');
+    setNewsPushAll(false);
+    setPostingNews(false);
+    await fetchNews();
+  }
+
+  function handleDeleteNews(post) {
+    confirmDelete('news item', async () => {
+      const { error } = await supabase.from('news_posts').delete().eq('id', post.id);
+      if (error) {
+        Alert.alert('Could not delete', error.message);
+        return;
+      }
+      await recordAuditLog('delete_news', 'news_post', post.id, post.title);
+      await fetchNews();
+    });
+  }
+
+  // ---- Following clubs ----
+  async function fetchFollowedClubs(uid) {
+    if (!uid) return;
+    const { data } = await supabase.from('club_follows').select('club_id').eq('user_id', uid);
+    if (data) setFollowedClubIds(data.map((f) => f.club_id));
+  }
+
+  async function toggleFollowClub(clubId) {
+    if (!session?.user?.id) return;
+    if (followedClubIds.includes(clubId)) {
+      const { error } = await supabase
+        .from('club_follows')
+        .delete()
+        .eq('user_id', session.user.id)
+        .eq('club_id', clubId);
+      if (error) {
+        Alert.alert('Could not unfollow', error.message);
+        return;
+      }
+      setFollowedClubIds((prev) => prev.filter((id) => id !== clubId));
+    } else {
+      const { error } = await supabase
+        .from('club_follows')
+        .insert({ user_id: session.user.id, club_id: clubId });
+      if (error && error.code !== '23505') {
+        Alert.alert('Could not follow', error.message);
+        return;
+      }
+      setFollowedClubIds((prev) => [...new Set([...prev, clubId])]);
+    }
+  }
+
+  // ---- Match reminders (scheduled on the phone, no server needed) ----
+  function toggleMatchReminders(val) {
+    setMatchRemindersOn(val);
+    AsyncStorage.setItem('sth.matchReminders', val ? 'on' : 'off').catch(() => {});
+  }
+
+  async function syncMatchReminders() {
+    try {
+      if (Platform.OS === 'web') return;
+      const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+      for (const n of scheduled) {
+        if (String(n.identifier).startsWith(REMINDER_PREFIX)) {
+          await Notifications.cancelScheduledNotificationAsync(n.identifier);
+        }
+      }
+      if (!matchRemindersOn || !session?.user?.id) return;
+      const perms = await Notifications.getPermissionsAsync();
+      if (!perms.granted) return;
+
+      const now = Date.now();
+      const slots = [
+        { tag: 'day', ms: 24 * 60 * 60 * 1000, text: 'tomorrow' },
+        { tag: 'hours', ms: 2 * 60 * 60 * 1000, text: 'in 2 hours' },
+      ];
+      const going = eventAvailability.filter(
+        (a) => a.user_id === session.user.id && a.status === 'going'
+      );
+      for (const a of going) {
+        const ev = clubEvents.find((e) => e.id === a.event_id);
+        if (!ev?.event_timestamp) continue;
+        const start = new Date(ev.event_timestamp).getTime();
+        if (!(start > now)) continue;
+        for (const slot of slots) {
+          const when = start - slot.ms;
+          if (when <= now + 60 * 1000) continue;
+          await Notifications.scheduleNotificationAsync({
+            identifier: `${REMINDER_PREFIX}${ev.id}:${slot.tag}`,
+            content: {
+              title: ev.event_type === 'training' ? 'Training reminder' : 'Fixture reminder',
+              body: `${ev.title} ${slot.text}${ev.venue ? ` • ${ev.venue}` : ''}`,
+              data: { eventId: ev.id },
+            },
+            trigger: {
+              type: Notifications.SchedulableTriggerInputTypes.DATE,
+              date: new Date(when),
+            },
+          });
+        }
+      }
+    } catch (_err) {}
   }
 
   async function fetchAdminReports() {
@@ -2114,6 +2281,7 @@ function MainApp() {
   async function handleSignOut() {
     await supabase.auth.signOut();
     setBlockedUserIds([]);
+    setFollowedClubIds([]);
     setIsGuest(false);
     setSelectedChannel(null);
     setSelectedThread(null);
@@ -2139,12 +2307,21 @@ function MainApp() {
     ? allMatchEvents.find((m) => m.id === viewingMatchId) || null
     : null;
 
+  const myFixtureClubIds = [
+    ...new Set([
+      ...userClubMemberships.filter((m) => m.status === 'approved').map((m) => m.club_id),
+      ...followedClubIds,
+    ]),
+  ];
+  const matchesMyClubs = (ev) => !onlyMyClubs || myFixtureClubIds.some((cid) => eventInvolvesClub(ev, cid));
+
   const upcomingMatches = allMatchEvents
     .filter((ev) => {
       const categoryMatch =
         leagueCategoryFilter === 'All' ||
         getCompetitionCategory(ev.competition) === leagueCategoryFilter;
       if (!categoryMatch) return false;
+      if (!matchesMyClubs(ev)) return false;
       if (!ev.event_timestamp) return true;
       return new Date(ev.event_timestamp).getTime() >= nowMs;
     })
@@ -2172,7 +2349,10 @@ function MainApp() {
   }, []);
 
   const allPastMatches = allMatchEvents
-    .filter((ev) => ev.event_timestamp && new Date(ev.event_timestamp).getTime() < nowMs)
+    .filter(
+      (ev) =>
+        ev.event_timestamp && new Date(ev.event_timestamp).getTime() < nowMs && matchesMyClubs(ev)
+    )
     .sort((a, b) => new Date(b.event_timestamp).getTime() - new Date(a.event_timestamp).getTime());
 
   const archiveYears = [
@@ -2258,6 +2438,7 @@ function MainApp() {
 
   const drawerMenuItems = [
     { key: 'hub', label: 'Results & Match Centre', icon: '🏁' },
+    { key: 'news', label: 'News & Notices', icon: '📰' },
     { key: 'standings', label: 'League Standings', icon: '🏆' },
     { key: 'my_clubs', label: 'My Clubs', icon: '🛡️', count: userClubMemberships.length },
     { key: 'directory', label: 'Club Directory', icon: '🌍' },
@@ -2608,6 +2789,19 @@ function MainApp() {
             </Text>
           </View>
         </View>
+
+        {!isGuest && !isApprovedMemberOfClub(viewingClub.id) && (
+          <TouchableOpacity
+            style={[styles.manageClubBtn, { marginBottom: 14 }]}
+            onPress={() => toggleFollowClub(viewingClub.id)}
+          >
+            <Text style={styles.manageClubBtnText}>
+              {followedClubIds.includes(viewingClub.id)
+                ? '★ Following (tap to unfollow)'
+                : '☆ Follow this club for My Clubs fixtures'}
+            </Text>
+          </TouchableOpacity>
+        )}
 
         {!isApprovedMemberOfClub(viewingClub.id) ? (
           <View style={styles.card}>
@@ -3270,8 +3464,113 @@ function MainApp() {
           }
         >
           {/* SECTION 1: MATCH CENTRE & RESULTS */}
+          {activeSection === 'news' && (
+            <View>
+              <View style={styles.rowBetween}>
+                <Text style={styles.sectionTitle}>News & Notices</Text>
+                <TouchableOpacity onPress={fetchNews}>
+                  <Text style={styles.backBtnText}>↻ Refresh</Text>
+                </TouchableOpacity>
+              </View>
+
+              {isRegionalAdmin && !isGuest && (
+                <View style={styles.card}>
+                  <Text style={styles.cardTag}>POST NEWS</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 8 }}>
+                    {NEWS_CATEGORIES.map((cat) => (
+                      <TouchableOpacity
+                        key={cat}
+                        style={[styles.chip, newsCategory === cat && styles.chipSelected]}
+                        onPress={() => setNewsCategory(cat)}
+                      >
+                        <Text style={styles.chipText}>{cat}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                  <TextInput
+                    style={[styles.input, { marginTop: 8 }]}
+                    placeholder="Headline"
+                    placeholderTextColor={BRAND.muted}
+                    maxLength={120}
+                    value={newsTitle}
+                    onChangeText={setNewsTitle}
+                  />
+                  <TextInput
+                    style={[styles.input, { minHeight: 100, textAlignVertical: 'top', marginTop: 8 }]}
+                    placeholder="Write the news..."
+                    placeholderTextColor={BRAND.muted}
+                    multiline
+                    maxLength={4000}
+                    value={newsBody}
+                    onChangeText={setNewsBody}
+                  />
+                  {isGlobalAdmin && (
+                    <View style={styles.settingSwitchRow}>
+                      <View style={{ flex: 1, paddingRight: 10 }}>
+                        <Text style={styles.membershipClub}>Send a notification to everyone</Text>
+                        <Text style={styles.cardSub}>Use sparingly: it alerts every member who has notifications on.</Text>
+                      </View>
+                      <Switch
+                        value={newsPushAll}
+                        onValueChange={setNewsPushAll}
+                        trackColor={{ false: '#333', true: BRAND.orange }}
+                        thumbColor={BRAND.white}
+                      />
+                    </View>
+                  )}
+                  <TouchableOpacity style={styles.primaryBtn} onPress={handlePostNews} disabled={postingNews}>
+                    {postingNews ? (
+                      <ActivityIndicator color={BRAND.white} />
+                    ) : (
+                      <Text style={styles.primaryBtnText}>Publish</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              {newsPosts.length === 0 ? (
+                <View style={styles.card}>
+                  <Text style={styles.cardTag}>NEWS</Text>
+                  <Text style={styles.cardTitle}>Nothing posted yet</Text>
+                  <Text style={styles.cardSub}>Official news, rule changes and cancellations will appear here.</Text>
+                </View>
+              ) : (
+                newsPosts.map((post) => (
+                  <View key={post.id} style={styles.card}>
+                    <View style={styles.rowBetween}>
+                      <Text style={[styles.cardTag, { flexShrink: 1 }]}>
+                        {post.category.toUpperCase()} • {formatEventDateTime(new Date(post.created_at))}
+                      </Text>
+                      {isRegionalAdmin && !isGuest && (post.author_id === session?.user?.id || isGlobalAdmin) && (
+                        <TouchableOpacity onPress={() => handleDeleteNews(post)}>
+                          <Text style={styles.cardSub}>🗑 Delete</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                    <Text style={styles.cardTitle}>{post.title}</Text>
+                    <Text style={[styles.postBody, { marginTop: 6 }]}>{post.body}</Text>
+                  </View>
+                ))
+              )}
+            </View>
+          )}
+
           {activeSection === 'hub' && !activeViewingMatch && (
             <View>
+              {newsPosts.length > 0 && (
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  style={[styles.card, styles.cardHighlight, { marginBottom: 14 }]}
+                  onPress={() => setActiveSection('news')}
+                >
+                  <View style={styles.rowBetween}>
+                    <Text style={styles.cardTag}>📰 LATEST NEWS • {newsPosts[0].category.toUpperCase()}</Text>
+                    <Text style={styles.backBtnText}>All news →</Text>
+                  </View>
+                  <Text style={styles.cardTitle}>{newsPosts[0].title}</Text>
+                </TouchableOpacity>
+              )}
+
               {!isGuest && pendingJoinRequests.length > 0 && (
                 <View style={{ marginBottom: 14 }}>
                   <Text style={styles.sectionTitle}>Join Requests ({pendingJoinRequests.length})</Text>
@@ -3445,6 +3744,14 @@ function MainApp() {
 
               {/* Alphabetical League Category Filter Buttons */}
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
+                {!isGuest && (
+                  <TouchableOpacity
+                    style={[styles.chip, onlyMyClubs && styles.chipSelected]}
+                    onPress={() => setOnlyMyClubs(!onlyMyClubs)}
+                  >
+                    <Text style={styles.chipText}>⭐ My Clubs</Text>
+                  </TouchableOpacity>
+                )}
                 {SORTED_LEAGUE_FILTERS.map((cat) => (
                   <TouchableOpacity
                     key={cat}
@@ -5290,6 +5597,20 @@ function MainApp() {
                     <Switch
                       value={userProfile?.notify_joins !== false}
                       onValueChange={(val) => toggleNotificationPreference('notify_joins', val)}
+                      trackColor={{ false: '#333', true: BRAND.orange }}
+                      thumbColor={BRAND.white}
+                    />
+                  </View>
+                  <View style={styles.settingSwitchRow}>
+                    <View style={{ flex: 1, paddingRight: 10 }}>
+                      <Text style={styles.membershipClub}>Match Reminders</Text>
+                      <Text style={styles.cardSub}>
+                        A reminder the day before and 2 hours before any fixture or session you have marked Going. Set on this phone only.
+                      </Text>
+                    </View>
+                    <Switch
+                      value={matchRemindersOn}
+                      onValueChange={toggleMatchReminders}
                       trackColor={{ false: '#333', true: BRAND.orange }}
                       thumbColor={BRAND.white}
                     />
