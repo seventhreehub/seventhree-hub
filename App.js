@@ -84,6 +84,15 @@ function SearchPicker({ label, options, selected, onSelect, multiple = false }) 
   );
 }
 
+const GRANT_OPTIONS = [
+  {id:'manage_fixtures',label:'Manage fixtures',scopes:['club','league','region','global']},
+  {id:'manage_standings',label:'Manage standings',scopes:['league','region','global']},
+  {id:'post_news',label:'Post news',scopes:['global']},
+  {id:'moderate_content',label:'Moderate content',scopes:['global']},
+  {id:'manage_members',label:'Manage membership requests and roles',scopes:['club','region','global']},
+  {id:'manage_clubs',label:'Manage club contact details',scopes:['club','region','global']},
+  {id:'send_notifications',label:'Send club notifications',scopes:['club','region','global']},
+];
 const REACTION_EMOJIS = [
   { key: 'like', emoji: '👍' },
   { key: 'fast', emoji: '🏁' },
@@ -279,6 +288,11 @@ function MainApp() {
   const [adminAuditLogs, setAdminAuditLogs] = useState([]);
   const [adminSearch, setAdminSearch] = useState('');
   const [selectedAdminUser, setSelectedAdminUser] = useState(null);
+  const [adminGrants,setAdminGrants]=useState([]);
+  const [grantPermission,setGrantPermission]=useState('manage_fixtures');
+  const [grantScope,setGrantScope]=useState('club');
+  const [grantValue,setGrantValue]=useState('');
+  const [savingGrant,setSavingGrant]=useState(false);
   const [adminAssignClubId, setAdminAssignClubId] = useState(null);
 
   // Core Data
@@ -457,10 +471,12 @@ function MainApp() {
         fetchClubEventsAndAvailability();
       }
       if (sectionKey === 'settings') setSettingsSubPage('menu');
+      if (sectionKey === 'moderation') fetchAdminReports();
       if (sectionKey === 'admin') {
         setSelectedAdminUser(null);
         fetchPublicData();
         fetchAdminSuggestions();
+        fetchAdminGrants();
         fetchAdminAuditLogs();
         fetchAdminReports();
       }
@@ -485,6 +501,8 @@ function MainApp() {
         setFollowedClubIds([]);
         suggestionRequest.current += 1;
         setAdminSuggestions([]);
+        setAdminGrants([]);
+        setGrantValue('');
         setSuggestionTab('open');
         setSuggestionPage(0);
         setSuggestionCount(0);
@@ -690,6 +708,43 @@ function MainApp() {
     if (data) setStandingsRows(data);
   }
 
+  async function fetchAdminGrants(){
+    const revision=authIdentity.current.revision;
+    if(!authIdentity.current.userId)return;
+    const {data,error}=await supabase.from('admin_grants').select('id,user_id,permission,scope_type,scope_value,granted_at,revoked_at').is('revoked_at',null);
+    if(authIdentity.current.revision===revision)setAdminGrants(error?[]:data||[]);
+  }
+  async function saveAdminGrant(){
+    if(!isGlobalAdmin||!session?.user?.id||!selectedAdminUser||savingGrant)return;
+    const option=GRANT_OPTIONS.find(p=>p.id===grantPermission);
+    if(!option?.scopes.includes(grantScope)||(grantScope!=='global'&&!grantValue))return Alert.alert('Choose scope','Select a valid scope.');
+    if(adminGrants.some(g=>g.user_id===selectedAdminUser.id&&g.permission===grantPermission&&g.scope_type===grantScope&&(g.scope_value||'')===(grantScope==='global'?'':grantValue)))return Alert.alert('Already granted','This permission already exists.');
+    const revision=authIdentity.current.revision;
+    setSavingGrant(true);
+    try{
+      const {data,error}=await supabase.from('admin_grants').insert({user_id:selectedAdminUser.id,permission:grantPermission,scope_type:grantScope,scope_value:grantScope==='global'?null:grantValue,granted_by:session.user.id}).select('id').single();
+      if(authIdentity.current.revision!==revision)return;
+      if(error||!data)return Alert.alert('Could not grant',error?.message||'Please try again.');
+      await recordAuditLog('grant_local_admin','admin_grant',data.id,grantPermission+' / '+grantScope);
+      await fetchAdminGrants();
+      Alert.alert('Granted','The member should refresh or sign in again.');
+    }catch(error){if(authIdentity.current.revision===revision)Alert.alert('Could not grant',error.message);}finally{setSavingGrant(false);}
+  }
+  function revokeAdminGrant(g){
+    if(!isGlobalAdmin||!session?.user?.id||savingGrant)return;
+    const revision=authIdentity.current.revision;
+    Alert.alert('Revoke permission?','Other permissions remain.',[{text:'Cancel',style:'cancel'},{text:'Revoke',style:'destructive',onPress:async()=>{
+      if(authIdentity.current.revision!==revision)return;
+      setSavingGrant(true);
+      try{
+        const {data,error}=await supabase.from('admin_grants').update({revoked_at:new Date().toISOString()}).eq('id',g.id).is('revoked_at',null).select('id').maybeSingle();
+        if(authIdentity.current.revision!==revision)return;
+        if(error||!data)return Alert.alert('Could not revoke',error?.message||'Already revoked.');
+        await recordAuditLog('revoke_local_admin','admin_grant',g.id,g.permission);
+        await fetchAdminGrants();
+      }catch(error){if(authIdentity.current.revision===revision)Alert.alert('Could not revoke',error.message);}finally{setSavingGrant(false);}
+    }}]);
+  }
   async function fetchAdminSuggestions(tab = 'open', page = 0) {
     if (!session?.user?.id || isGuest || !isGlobalAdmin) return;
     const revision = authIdentity.current.revision;
@@ -983,6 +1038,7 @@ function MainApp() {
       .select('id, club_id, roles, status')
       .eq('user_id', userId);
     if (authIdentity.current.revision === revision && rolesData) setUserClubMemberships(rolesData);
+    if (authIdentity.current.revision === revision) await fetchAdminGrants();
   }
 
   async function fetchClubEventsAndAvailability(explicitUserId = null) {
@@ -1027,17 +1083,18 @@ function MainApp() {
   }
 
   // --- ROLE & PERMISSION CHECKS ---
-  const isGlobalAdmin =
-    (userProfile?.base_roles || []).includes('admin') ||
-    userClubMemberships.some((m) => (m.roles || []).includes('admin'));
-
-  const isRegionalAdmin =
-    isGlobalAdmin ||
-    (userProfile?.base_roles || []).includes('regional_admin') ||
-    userClubMemberships.some(
-      (m) => m.status === 'approved' && (m.roles || []).includes('regional_admin')
-    );
-
+  const isGlobalAdmin=(userProfile?.base_roles||[]).includes('admin')||userClubMemberships.some(m=>m.status==='approved'&&(m.roles||[]).includes('admin'));
+  const ownGrants=adminGrants.filter(g=>g.user_id===session?.user?.id&&!g.revoked_at);
+  function hasGrant(permission,clubId=null,leagueName=null){
+    if(isGlobalAdmin)return true;
+    const club=clubs.find(c=>c.id===clubId);
+    const league=leagueCatalog.find(l=>l.name===leagueName);
+    return ownGrants.some(g=>g.permission===permission&&(g.scope_type==='global'||(g.scope_type==='club'&&!!clubId&&g.scope_value===clubId)||(g.scope_type==='league'&&!!league&&g.scope_value===league.id)||(g.scope_type==='region'&&!!g.scope_value&&(g.scope_value===club?.region||g.scope_value===league?.region))));
+  }
+  const isRegionalAdmin=isGlobalAdmin;
+  const canModerate=hasGrant('moderate_content');
+  const canPostNews=hasGrant('post_news');
+  const canManageSelectedStandings=!!selectedStandingsLeague&&hasGrant('manage_standings',null,selectedStandingsLeague);
   function isApprovedMemberOfClub(clubId) {
     if (isGlobalAdmin) return true;
     return userClubMemberships.some((m) => m.club_id === clubId && m.status === 'approved');
@@ -1053,6 +1110,10 @@ function MainApp() {
     );
   }
 
+  function canOpenClubAdmin(id){return canManageClub(id)||['manage_members','manage_clubs','send_notifications','manage_fixtures'].some(p=>hasGrant(p,id));}
+  function canManageMemberships(id){return canManageClub(id)||hasGrant('manage_members',id);}
+  function canSendClubNotifications(id){return canManageClub(id)||hasGrant('send_notifications',id);}
+  function canScheduleForClub(id,league=null){return (!!id&&canManageClub(id))||hasGrant('manage_fixtures',id,league);}
   function canDeleteAnnouncement(ann) {
     if (isGuest || !session?.user?.id || !ann) return false;
     if (ann.author_id === session.user.id) return true;
@@ -1062,7 +1123,7 @@ function MainApp() {
 
   function canEditFixtureDetails(matchObj) {
     if (!session?.user?.id || isGuest || !matchObj) return false;
-    return isGlobalAdmin || (matchObj.club_id && canManageClub(matchObj.club_id));
+    return canScheduleForClub(matchObj.club_id,matchObj.competition);
   }
 
   function beginEditFixture(match) {
@@ -1085,40 +1146,10 @@ function MainApp() {
     setEditingFixtureDetails(match.id);
   }
 
-  function canEditMatchOrLiveScore(matchObj) {
-    if (!session?.user?.id || !matchObj) return false;
-    if (isGlobalAdmin || isRegionalAdmin) return true;
-    if (matchObj.created_by === session.user.id) return true;
-    if ((matchObj.scorekeeper_ids || []).includes(session.user.id)) return true;
-    const linkedIds = [
-      ...(matchObj.club_id ? [matchObj.club_id] : []),
-      ...(matchObj.participating_club_ids || []),
-    ];
-    return linkedIds.some((cId) => canManageClub(cId));
-  }
-
-  function canDelegateScorekeeper(matchObj) {
-    if (!session?.user?.id || !matchObj) return false;
-    if (isGlobalAdmin || isRegionalAdmin) return true;
-    return matchObj.created_by === session.user.id;
-  }
-
-  function canDeleteMatch(matchObj) {
-    if (!session?.user?.id || !matchObj) return false;
-    if (isGlobalAdmin || isRegionalAdmin) return true;
-    return matchObj.created_by === session.user.id;
-  }
-
-  const canCreateAnyFixture =
-    !isGuest &&
-    (isGlobalAdmin ||
-      isRegionalAdmin ||
-      userClubMemberships.some(
-        (m) =>
-          m.status === 'approved' &&
-          ((m.roles || []).includes('club_secretary') || (m.roles || []).includes('manager'))
-      ));
-
+  function canEditMatchOrLiveScore(m){return !!session?.user?.id&&!isGuest&&!!m&&(canEditFixtureDetails(m)||(m.scorekeeper_ids||[]).includes(session.user.id));}
+  function canDelegateScorekeeper(m){return canEditFixtureDetails(m);}
+  function canDeleteMatch(m){return !!session?.user?.id&&!isGuest&&!!m&&(hasGrant('manage_fixtures',m.club_id,m.competition)||(m.created_by===session.user.id&&!!m.club_id&&canManageClub(m.club_id)));}
+  const canCreateAnyFixture=!isGuest&&!!session?.user?.id&&(isGlobalAdmin||ownGrants.some(g=>g.permission==='manage_fixtures')||userClubMemberships.some(m=>m.status==='approved'&&(m.roles||[]).some(r=>r==='club_secretary'||r==='manager')));
   function isClubSecretary(clubId) {
     if (isGlobalAdmin) return true;
     return userClubMemberships.some(
@@ -1343,7 +1374,7 @@ function MainApp() {
     if (creatingEvent) return;
     if (editingFixtureDetails) {
       const current = clubEvents.find(e => e.id === editingFixtureDetails);
-      if (!canEditFixtureDetails(current) || (!isGlobalAdmin && primaryClubId !== current.club_id)) {
+      if (!canEditFixtureDetails(current) || !canScheduleForClub(primaryClubId,compName) || (primaryClubId!==current.club_id && !(hasGrant('manage_fixtures',current.club_id,current.competition)&&hasGrant('manage_fixtures',primaryClubId,compName)))) {
         Alert.alert('Permission denied', 'Only an authorised fixture editor may change these details. Club leaders must retain their own host club.');
         return;
       }
@@ -1370,7 +1401,7 @@ function MainApp() {
       }
       return;
     }
-    if (!isGlobalAdmin && (!primaryClubId || !canManageClub(primaryClubId))) {
+    if (!canScheduleForClub(primaryClubId,compName)) {
       Alert.alert('Host club required', 'Choose a club you manage as the first participating club.');
       return;
     }
@@ -2409,7 +2440,7 @@ function MainApp() {
     if (!session?.user?.id || isGuest || !row?.club_id || row.status !== 'approved' || row.user_id === session.user.id) return false;
     if (isGlobalAdmin) return true;
     if (!isClubSecretary(row.club_id)) return false;
-    return !(row.roles || []).some(r => r === 'club_secretary' || r === 'admin');
+    return !(row.roles || []).some(r => ['club_secretary','admin','regional_admin'].includes(r));
   }
 
   function confirmRemoveClubMember(row) {
@@ -2454,11 +2485,13 @@ function MainApp() {
   }
 
   async function toggleMemberRoleTag(membership, roleToToggle) {
-    if (roleToToggle === 'manager' && !isClubSecretary(membership.club_id)) {
+    if (!canManageMemberships(membership.club_id)) return;
+    if (roleToToggle === 'manager' && !isClubSecretary(membership.club_id) && !hasGrant('manage_members',membership.club_id)) {
       Alert.alert('Club Secretary Required', 'Only a Club Secretary can assign or remove the Manager tag.');
       return;
     }
     const currentRoles = membership.roles || [];
+    if(!isGlobalAdmin&&currentRoles.some(r=>['admin','regional_admin','club_secretary'].includes(r)))return Alert.alert('Protected role','Only a global administrator may edit this membership.');
     let updatedRoles = currentRoles.includes(roleToToggle)
       ? currentRoles.filter((r) => r !== roleToToggle)
       : [...currentRoles, roleToToggle];
@@ -2901,7 +2934,7 @@ function MainApp() {
   ].filter((role) => role !== 'admin');
 
   const visibleGlobalRoles = combinedRoles.length > 0 ? combinedRoles : ['spectator'];
-  const managedClubIds = clubs.filter((c) => canManageClub(c.id)).map((c) => c.id);
+  const managedClubIds = clubs.filter(c=>canManageMemberships(c.id)).map(c=>c.id);
   const pendingJoinRequests = allUserRoles.filter(
     (ur) => ur.status === 'pending' && managedClubIds.includes(ur.club_id)
   );
@@ -2969,7 +3002,7 @@ function MainApp() {
   ];
   if (isGlobalAdmin && !isGuest) {
     drawerMenuItems.push({ key: 'admin', label: 'Global Admin', icon: '🔑' });
-  }
+  } else if(canModerate&&!isGuest) drawerMenuItems.push({key:'moderation',label:'Moderation',icon:'⚑'});
 
   function renderScheduleForm({ defaultHostClubId, allowClubPick, allowTrainingToggle }) {
     const dateLabel = eventDateTime.toLocaleDateString('en-GB', {
@@ -3240,7 +3273,7 @@ function MainApp() {
 
         <View style={styles.rowBetween}>
           <Text style={styles.sectionTitle}>{viewingClub.name}</Text>
-          {canManageClub(viewingClub.id) && (
+          {canOpenClubAdmin(viewingClub.id) && (
             <TouchableOpacity
               style={styles.smallOrangeBtn}
               onPress={() => openManageClubPanel(viewingClub)}
@@ -3442,7 +3475,7 @@ function MainApp() {
 
         <Text style={styles.sectionTitle}>{managingClub.name} — Club Admin</Text>
 
-        <View style={styles.card}>
+        {canSendClubNotifications(managingClub.id) && <View style={styles.card}>
           <Text style={styles.cardTag}>📣 SEND ANNOUNCEMENT TO CLUB ROLES</Text>
           <View style={styles.rolePickRow}>
             {ANNOUNCEMENT_TARGET_ROLES.map((t) => {
@@ -3489,9 +3522,9 @@ function MainApp() {
               <Text style={styles.primaryBtnText}>📣 Send Role Announcement</Text>
             )}
           </TouchableOpacity>
-        </View>
+        </View>}
 
-        {sentClubAnnouncements.length > 0 && (
+        {canSendClubNotifications(managingClub.id) && sentClubAnnouncements.length > 0 && (
           <View style={styles.card}>
             <Text style={styles.cardTag}>
               ACTIVE CLUB ANNOUNCEMENTS ({sentClubAnnouncements.length})
@@ -3517,13 +3550,13 @@ function MainApp() {
           </View>
         )}
 
-        {renderScheduleForm({
+        {canScheduleForClub(managingClub.id) && renderScheduleForm({
           defaultHostClubId: managingClub.id,
           allowClubPick: false,
           allowTrainingToggle: true,
         })}
 
-        {isClubSecretary(managingClub.id) && (
+        {(isClubSecretary(managingClub.id)||hasGrant('manage_clubs',managingClub.id)) && (
           <View style={styles.card}>
             <Text style={styles.cardTag}>PUBLIC CLUB SECRETARY CONTACT</Text>
             <TextInput
@@ -3547,7 +3580,7 @@ function MainApp() {
           </View>
         )}
 
-        <View style={styles.card}>
+        {(canScheduleForClub(managingClub.id)||canSendClubNotifications(managingClub.id))&&<View style={styles.card}>
           <Text style={styles.cardTag}>LINKED FIXTURES, SESSIONS & AVAILABILITY CALLS</Text>
           {linkedClubEvents.length === 0 ? (
             <Text style={styles.cardSub}>No sessions or fixtures linked yet.</Text>
@@ -3579,7 +3612,7 @@ function MainApp() {
                     Not Going ({notGoingList.length}): {notGoingNames || 'None yet'}
                   </Text>
 
-                  <TouchableOpacity
+                  {canSendClubNotifications(managingClub.id)&&<TouchableOpacity
                     style={[styles.manageClubBtn, { marginTop: 10 }]}
                     onPress={() => sendAvailabilityNotification(ev, managingClub.id)}
                   >
@@ -3588,21 +3621,21 @@ function MainApp() {
                         ? '📣 Re-Announce to Team (Open Availability)'
                         : '📣 Announce to Team & Open Availability'}
                     </Text>
-                  </TouchableOpacity>
+                  </TouchableOpacity>}
                 </View>
               );
             })
           )}
-        </View>
+        </View>}
 
-        <View style={styles.card}>
+        {canManageMemberships(managingClub.id)&&<View style={styles.card}>
           <Text style={styles.cardTag}>CLUB MEMBERS & JOIN APPROVALS</Text>
           {allUserRoles
             .filter((ur) => ur.club_id === managingClub.id)
             .map((memberRow) => {
               const memberProf = allProfiles.find((p) => p.id === memberRow.user_id);
               const memberRoles = memberRow.roles || [];
-              const availableTags = isClubSecretary(managingClub.id)
+              const availableTags = isClubSecretary(managingClub.id)||hasGrant('manage_members',managingClub.id)
                 ? ['rider', 'volunteer', 'spectator', 'manager']
                 : ['rider', 'volunteer', 'spectator'];
 
@@ -3655,7 +3688,7 @@ function MainApp() {
                 </View>
               );
             })}
-        </View>
+        </View>}
       </View>
     );
   }
@@ -3970,7 +4003,7 @@ function MainApp() {
                 </TouchableOpacity>
               </View>
 
-              {isRegionalAdmin && !isGuest && (
+              {canPostNews && !isGuest && (
                 <View style={styles.card}>
                   <Text style={styles.cardTag}>POST NEWS</Text>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 8 }}>
@@ -4038,7 +4071,7 @@ function MainApp() {
                       <Text style={[styles.cardTag, { flexShrink: 1 }]}>
                         {post.category.toUpperCase()} • {formatEventDateTime(new Date(post.created_at))}
                       </Text>
-                      {isRegionalAdmin && !isGuest && (post.author_id === session?.user?.id || isGlobalAdmin) && (
+                      {canPostNews && !isGuest && (post.author_id === session?.user?.id || isGlobalAdmin) && (
                         <TouchableOpacity onPress={() => handleDeleteNews(post)}>
                           <Text style={styles.cardSub}>🗑 Delete</Text>
                         </TouchableOpacity>
@@ -4770,7 +4803,7 @@ function MainApp() {
             <View>
               <View style={styles.rowBetween}>
                 <Text style={styles.sectionTitle}>League Standings</Text>
-                {!isGuest && isRegionalAdmin && (
+                {!isGuest && canManageSelectedStandings && (
                   <TouchableOpacity
                     style={styles.smallOrangeBtn}
                     onPress={() => setAddingStandingRow(!addingStandingRow)}
@@ -4828,7 +4861,7 @@ function MainApp() {
               <SearchPicker label="League" options={activeRegionLeaguesSorted.map(name => ({id:name,label:name}))}
                 selected={selectedStandingsLeague} onSelect={setSelectedStandingsLeague} />
  
-              {addingStandingRow && isRegionalAdmin && (
+              {addingStandingRow && canManageSelectedStandings && (
                 <View style={[styles.card, styles.cardHighlight]}>
                   <Text style={styles.cardTag}>
                     ADD TEAM • {selectedStandingsSeason} • {selectedStandingsLeague.toUpperCase()}
@@ -4921,7 +4954,7 @@ function MainApp() {
                         </Text>
                       </View>
 
-                      {!isGuest && isRegionalAdmin && (
+                      {!isGuest && canManageSelectedStandings && (
                         <View style={[styles.rolePickRow, { marginTop: 8 }]}>
                           <TouchableOpacity
                             style={[styles.smallOrangeBtn, { backgroundColor: '#333' }]}
@@ -4990,7 +5023,7 @@ function MainApp() {
                   const clubObj = clubs.find((c) => c.id === membership.club_id);
                   if (!clubObj) return null;
                   const clubVisibleRoles = (membership.roles || []).filter((r) => r !== 'admin');
-                  const hasAdmin = canManageClub(clubObj.id);
+                  const hasAdmin = canOpenClubAdmin(clubObj.id);
                   const pendingCount = allUserRoles.filter(
                     (ur) => ur.club_id === clubObj.id && ur.status === 'pending'
                   ).length;
@@ -6239,6 +6272,42 @@ function MainApp() {
             </View>
           )}
 
+          {activeSection==='moderation'&&canModerate&&!isGuest&&(<View><Text style={styles.sectionTitle}>Moderation</Text>              <View style={styles.card}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.cardTag}>⚑ REPORTS ({adminReports.length})</Text>
+                  <TouchableOpacity onPress={fetchAdminReports}>
+                    <Text style={styles.backBtnText}>↻ Refresh</Text>
+                  </TouchableOpacity>
+                </View>
+                {adminReports.length === 0 ? (
+                  <Text style={[styles.cardSub, { marginTop: 6 }]}>No open reports.</Text>
+                ) : (
+                  adminReports.map((r) => (
+                    <View key={r.id} style={styles.adminMemberBox}>
+                      <Text style={styles.membershipClub}>
+                        {r.content_type.replace(/_/g, ' ')} • {r.reason}
+                      </Text>
+                      <Text style={[styles.cardSub, { marginTop: 2 }]}>
+                        Reported by {getAuthorInfo(r.reporter_id).name}
+                        {r.reported_user_id ? ` • about ${getAuthorInfo(r.reported_user_id).name}` : ''}
+                      </Text>
+                      {r.content_preview ? (
+                        <Text style={[styles.postBody, { fontSize: 13, marginTop: 4 }]}>{r.content_preview}</Text>
+                      ) : null}
+                      <View style={[styles.rolePickRow, { marginTop: 8 }]}>
+                        <TouchableOpacity style={styles.smallOrangeBtn} onPress={() => resolveReport(r, true)}>
+                          <Text style={styles.smallOrangeBtnText}>Remove content</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity style={styles.chip} onPress={() => resolveReport(r, false)}>
+                          <Text style={styles.chipText}>Dismiss</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  ))
+                )}
+              </View>
+
+</View>)}
           {/* SECTION 8: GLOBAL ADMIN (WITH AUDIT LOG & SUGGESTIONS) */}
           {activeSection === 'admin' && isGlobalAdmin && !isGuest && !selectedAdminUser && (
             <View>
@@ -6412,7 +6481,7 @@ function MainApp() {
                   <TouchableOpacity
                     key={prof.id}
                     style={styles.card}
-                    onPress={() => setSelectedAdminUser(prof)}
+                    onPress={() => {setSelectedAdminUser(prof);setGrantValue('');fetchAdminGrants();}}
                   >
                     <View style={styles.rowBetween}>
                       <Text style={styles.cardTitle}>{prof.full_name || 'Unnamed User'}</Text>
@@ -6434,7 +6503,7 @@ function MainApp() {
               <View style={styles.card}>
                 <Text style={styles.cardTag}>GLOBAL ACCOUNT ROLES (NO CLUB NEEDED)</Text>
                 <View style={styles.rolePickRow}>
-                  {GLOBAL_ASSIGNABLE_ROLES.map((roleOpt) => {
+                  {GLOBAL_ASSIGNABLE_ROLES.filter(r=>r!=='regional_admin').map((roleOpt) => {
                     const active = (selectedAdminUser.base_roles || []).includes(roleOpt);
                     return (
                       <TouchableOpacity
@@ -6454,6 +6523,21 @@ function MainApp() {
               </View>
 
               <View style={styles.card}>
+                <Text style={styles.cardTag}>LOCAL ADMIN PERMISSIONS</Text>
+                <Text style={styles.cardSub}>Grants do not include member email access.</Text>
+                {adminGrants.filter(g=>g.user_id===selectedAdminUser.id&&!g.revoked_at).map(g=>(
+                  <View key={g.id} style={styles.adminMemberBox}>
+                    <Text style={styles.membershipClub}>{GRANT_OPTIONS.find(p=>p.id===g.permission)?.label||g.permission}</Text>
+                    <Text style={styles.cardSub}>{g.scope_type==='global'?'All scopes':g.scope_type+': '+(g.scope_type==='club'?clubs.find(c=>c.id===g.scope_value)?.name||g.scope_value:g.scope_type==='league'?leagueCatalog.find(l=>l.id===g.scope_value)?.name||g.scope_value:g.scope_value)}</Text>
+                    <TouchableOpacity style={styles.manageClubBtn} disabled={savingGrant} onPress={()=>revokeAdminGrant(g)}><Text style={[styles.manageClubBtnText,{color:BRAND.red}]}>Revoke</Text></TouchableOpacity>
+                  </View>
+                ))}
+                <SearchPicker label="Permission" selected={grantPermission} options={GRANT_OPTIONS} onSelect={id=>{setGrantPermission(id);setGrantScope(GRANT_OPTIONS.find(p=>p.id===id)?.scopes[0]||'global');setGrantValue('');}} />
+                <SearchPicker label="Scope" selected={grantScope} options={(GRANT_OPTIONS.find(p=>p.id===grantPermission)?.scopes||[]).map(s=>({id:s,label:s==='global'?'All scopes':s}))} onSelect={s=>{setGrantScope(s);setGrantValue('');}} />
+                {grantScope!=='global'&&<SearchPicker label={grantScope} selected={grantValue} options={grantScope==='club'?clubs.map(c=>({id:c.id,label:c.name})):grantScope==='league'?leagueCatalog.map(l=>({id:l.id,label:l.name})):UK_REGIONS.map(r=>({id:r,label:r}))} onSelect={setGrantValue} />}
+                <TouchableOpacity style={styles.primaryBtn} disabled={savingGrant} onPress={saveAdminGrant}><Text style={styles.primaryBtnText}>{savingGrant?'Saving...':'Grant Permission'}</Text></TouchableOpacity>
+              </View>
+              <View style={styles.card}>
                 <Text style={styles.cardTag}>CLUB ASSIGNMENTS</Text>
                 {allUserRoles
                   .filter((ur) => ur.user_id === selectedAdminUser.id)
@@ -6463,7 +6547,7 @@ function MainApp() {
                       <View key={ur.id} style={styles.adminMemberBox}>
                         <Text style={styles.membershipClub}>{clubObj?.name || 'Club'}</Text>
                         <View style={[styles.rolePickRow, { marginTop: 8 }]}>
-                          {ALL_ASSIGNABLE_ROLES.map((roleOpt) => {
+                          {ALL_ASSIGNABLE_ROLES.filter(r=>r!=='regional_admin').map((roleOpt) => {
                             const active = (ur.roles || []).includes(roleOpt);
                             return (
                               <TouchableOpacity
@@ -6492,7 +6576,7 @@ function MainApp() {
                 <SearchPicker label="Club" options={clubs.map(c => ({id:c.id,label:c.name}))} selected={adminAssignClubId} onSelect={setAdminAssignClubId} />
 
                 <View style={[styles.rolePickRow, { marginTop: 8 }]}>
-                  {ALL_ASSIGNABLE_ROLES.map((roleOpt) => (
+                  {ALL_ASSIGNABLE_ROLES.filter(r=>r!=='regional_admin').map((roleOpt) => (
                     <TouchableOpacity
                       key={roleOpt}
                       style={[styles.chip, { marginBottom: 6 }]}

@@ -102,6 +102,9 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - Searchable league and region standings selectors, Match Centre category selector and global-admin club assignment picker. No live league records created by ChatGPT.
 - Grant management, scoped authority and targeted news still require implementation/verification; existing name-based scope is not treated as complete.
 
+## Major batch C: scoped Local Admin controls (pending tests)
+- Recovered applied 20261202140821_scoped_admin_and_fixture_guards migration into source. Added grant/revoke controls, stable league IDs, per-feature club controls, scoped fixture/standings actions, moderation view, global-only news/moderation grants, and no legacy blanket regional access. No live grants assigned by ChatGPT. Existing server permissions and app role boundaries need regression tests. No member emails in Local Admin view. Scope choices restricted to supported feature scopes. League creation global admin only at present. Targeted news remains to add.
+
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
 - Removing a reported listing doesn't delete its photos from storage.
