@@ -13,6 +13,8 @@ import {
   Image,
   Switch,
   Animated,
+  AccessibilityInfo,
+  Keyboard,
   Linking,
   Modal,
   Share,
@@ -47,6 +49,7 @@ import {
   formatEventDateTime,
 } from './constants';
 import LegalText from './LegalText';
+import { HomeDashboard, BottomDock, HubIcon } from './HubUI';
 import { PRIVACY_SECTIONS, TERMS_SECTIONS } from './legal';
 
 function SearchPicker({ label, options, selected, onSelect, multiple = false }) {
@@ -170,9 +173,30 @@ function MainApp() {
   const [selectedRoles, setSelectedRoles] = useState(['spectator']);
 
   // Navigation & Drawer
-  const [activeSection, setActiveSection] = useState('hub');
+  const [activeSection, setActiveSection] = useState('home');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const slideAnim = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
+  const pageMotion=useRef(new Animated.Value(1)).current;
+  const mainScroll=useRef(null);
+  const [reduceMotion,setReduceMotion]=useState(true);
+  const [keyboardVisible,setKeyboardVisible]=useState(false);
+  useEffect(()=>{
+    let mounted=true;
+    AccessibilityInfo.isReduceMotionEnabled().then(v=>{if(mounted)setReduceMotion(v);}).catch(()=>{});
+    const motion=AccessibilityInfo.addEventListener('reduceMotionChanged',setReduceMotion);
+    const show=Keyboard.addListener('keyboardDidShow',()=>setKeyboardVisible(true));
+    const hide=Keyboard.addListener('keyboardDidHide',()=>setKeyboardVisible(false));
+    return()=>{mounted=false;motion.remove();show.remove();hide.remove();};
+  },[]);
+  useEffect(()=>{
+    mainScroll.current?.scrollTo({y:0,animated:false});
+    pageMotion.stopAnimation();
+    if(reduceMotion){pageMotion.setValue(1);return;}
+    pageMotion.setValue(0);
+    const animation=Animated.timing(pageMotion,{toValue:1,duration:210,useNativeDriver:true});
+    animation.start();
+    return()=>animation.stop();
+  },[activeSection,reduceMotion,pageMotion]);
 
   // Match Centre & Live Scoring state
   const [matchCentreTab, setMatchCentreTab] = useState('upcoming');
@@ -425,6 +449,7 @@ function MainApp() {
   function openDrawer() {
     slideAnim.setValue(-DRAWER_WIDTH);
     setDrawerOpen(true);
+    if(reduceMotion){slideAnim.setValue(0);return;}
     Animated.spring(slideAnim, {
       toValue: 0,
       useNativeDriver: true,
@@ -434,6 +459,7 @@ function MainApp() {
   }
 
   function closeDrawer(callback) {
+    if(reduceMotion){setDrawerOpen(false);if(typeof callback==='function')callback();return;}
     Animated.timing(slideAnim, {
       toValue: -DRAWER_WIDTH,
       duration: 180,
@@ -445,8 +471,17 @@ function MainApp() {
   }
 
   function navigateFromDrawer(sectionKey) {
-    closeDrawer(() => {
+    closeDrawer(()=>navigateToSection(sectionKey));
+  }
+  function navigateToSection(sectionKey) {
+      Keyboard.dismiss();
       setActiveSection(sectionKey);
+      if(sectionKey==='home'){
+        setViewingMatchId(null);
+        setEditingFixtureDetails(null);
+        setCreatingFixtureInHub(false);
+        fetchNews();
+      }
       if (sectionKey === 'hub') {
         setViewingMatchId(null);
         setCreatingFixtureInHub(false);
@@ -487,7 +522,6 @@ function MainApp() {
         fetchAdminAuditLogs();
         fetchAdminReports();
       }
-    });
   }
 
   // Subscribe once. Supabase API calls run in a separate effect, outside
@@ -2873,7 +2907,7 @@ function MainApp() {
     setManagingClub(null);
     setSelectedAdminUser(null);
     setSettingsSubPage('menu');
-    setActiveSection('hub');
+    setActiveSection('home');
   }
 
   const approvedUserClubNames = userClubMemberships
@@ -3026,18 +3060,33 @@ function MainApp() {
   );
 
   const drawerMenuItems = [
-    { key: 'hub', label: 'Results & Match Centre', icon: '🏁' },
-    { key: 'news', label: 'News & Notices', icon: '📰' },
-    { key: 'standings', label: 'League Standings', icon: '🏆' },
-    { key: 'my_clubs', label: 'My Clubs', icon: '🛡️', count: userClubMemberships.length },
-    { key: 'directory', label: 'Club Directory', icon: '🌍' },
-    { key: 'marketplace', label: 'CS Marketplace', icon: '🛒', count: listings.filter((l) => !l.is_sold).length },
-    { key: 'forums', label: 'Discussions', icon: '💬' },
-    { key: 'settings', label: 'Settings & Help', icon: '⚙️' },
+    { key: 'home', label: 'Home', icon: 'home' },
+    { key: 'hub', label: 'Results & Match Centre', icon: 'calendar' },
+    { key: 'news', label: 'News & Notices', icon: 'news' },
+    { key: 'standings', label: 'League Standings', icon: 'trophy' },
+    { key: 'my_clubs', label: 'My Clubs', icon: 'clubs', count: userClubMemberships.length },
+    { key: 'directory', label: 'Club Directory', icon: 'directory' },
+    { key: 'marketplace', label: 'CS Marketplace', icon: 'market', count: listings.filter((l) => !l.is_sold).length },
+    { key: 'forums', label: 'Discussions', icon: 'chat' },
+    { key: 'settings', label: 'Settings & Help', icon: 'settings' },
   ];
   if (isGlobalAdmin && !isGuest) {
-    drawerMenuItems.push({ key: 'admin', label: 'Global Admin', icon: '🔑' });
-  } else if(canModerate&&!isGuest) drawerMenuItems.push({key:'moderation',label:'Moderation',icon:'⚑'});
+    drawerMenuItems.push({ key: 'admin', label: 'Global Admin', icon: 'admin' });
+  } else if(canModerate&&!isGuest) drawerMenuItems.push({key:'moderation',label:'Moderation',icon:'admin'});
+
+  const homeUpcoming=allMatchEvents.filter(m=>m.event_timestamp&&new Date(m.event_timestamp).getTime()>=nowMs)
+    .sort((a,b)=>new Date(a.event_timestamp).getTime()-new Date(b.event_timestamp).getTime());
+  const homePersonalMatch=homeUpcoming.find(m=>myFixtureClubIds.some(id=>eventInvolvesClub(m,id)));
+  const homeMatch=homePersonalMatch||homeUpcoming[0]||null;
+  const homeMatchNames=homeMatch?getParticipatingClubNames(homeMatch):[];
+  const homeUpdateCount=isGuest?0:pendingJoinRequests.length+myClubAnnouncements.length+myNotifiedEvents.length;
+  const dockSection=activeSection==='directory'?'my_clubs':activeSection;
+  function openHomeMatch(){
+    if(!homeMatch)return;
+    setActiveSection('hub');
+    setCreatingFixtureInHub(false);
+    openMatchDetail(homeMatch);
+  }
 
   function renderScheduleForm({ defaultHostClubId, allowClubPick, allowTrainingToggle }) {
     const dateLabel = eventDateTime.toLocaleDateString('en-GB', {
@@ -3952,13 +4001,13 @@ function MainApp() {
 
   // --- MAIN APP SHELL ---
   return (
-    <View style={[styles.container, { paddingBottom: insets.bottom }]}>
+    <View style={[styles.container, { paddingBottom: keyboardVisible?0:insets.bottom }]}>
       <StatusBar barStyle="light-content" backgroundColor={BRAND.bg} />
 
       <View style={[styles.header, { paddingTop: Math.max(insets.top, 12) }]}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <TouchableOpacity style={styles.menuBtn} onPress={openDrawer} activeOpacity={0.7}>
-            <Text style={styles.menuBtnIcon}>☰</Text>
+          <TouchableOpacity style={styles.menuBtn} onPress={openDrawer} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel="Open all sections">
+            <HubIcon name="menu" color={BRAND.white} />
           </TouchableOpacity>
           <View style={styles.headerBrand}>
             <Text style={styles.headerLogo}>SevenThree</Text>
@@ -3967,7 +4016,7 @@ function MainApp() {
         </View>
 
         {/* Top-Right User Name & Club Display */}
-        <View style={{ alignItems: 'flex-end', maxWidth: '45%' }}>
+        <TouchableOpacity onPress={()=>navigateToSection('settings')} accessibilityRole="button" accessibilityLabel="Account and settings" style={{ alignItems: 'flex-end', maxWidth: '43%',paddingVertical:6 }}>
           <Text
             style={{ color: BRAND.white, fontSize: 13, fontWeight: '800' }}
             numberOfLines={1}
@@ -3982,7 +4031,7 @@ function MainApp() {
               {approvedUserClubNames.join(' • ')}
             </Text>
           )}
-        </View>
+        </TouchableOpacity>
       </View>
 
       <Modal
@@ -4010,13 +4059,17 @@ function MainApp() {
       </Modal>
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <Animated.View style={{flex:1,opacity:pageMotion.interpolate({inputRange:[0,1],outputRange:[0.82,1]}),transform:[{translateY:pageMotion.interpolate({inputRange:[0,1],outputRange:[6,0]})}]}}>
         <ScrollView
+          ref={mainScroll}
+          contentContainerStyle={{paddingBottom:20}}
           style={styles.content}
           keyboardShouldPersistTaps="handled"
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={BRAND.orange} />
           }
         >
+          {activeSection==='home'&&<HomeDashboard guest={isGuest} name={userProfile?.full_name} match={homeMatch} matchNames={homeMatchNames} personalMatch={!!homePersonalMatch} latestNews={newsPosts.slice(0,2)} updateCount={homeUpdateCount} navigate={navigateToSection} openMatch={openHomeMatch} />}
           {/* SECTION 1: MATCH CENTRE & RESULTS */}
           {activeSection === 'news' && (
             <View>
@@ -4120,7 +4173,7 @@ function MainApp() {
                   onPress={() => setActiveSection('news')}
                 >
                   <View style={styles.rowBetween}>
-                    <Text style={styles.cardTag}>📰 LATEST NEWS • {newsPosts[0].category.toUpperCase()}</Text>
+                    <Text style={styles.cardTag}>LATEST NEWS • {newsPosts[0].category.toUpperCase()}</Text>
                     <Text style={styles.backBtnText}>All news →</Text>
                   </View>
                   <Text style={styles.cardTitle}>{newsPosts[0].title}</Text>
@@ -6613,10 +6666,12 @@ function MainApp() {
             </View>
           )}
         </ScrollView>
+        </Animated.View>
       </KeyboardAvoidingView>
+      {!keyboardVisible&&<BottomDock active={dockSection} navigate={navigateToSection} openMore={openDrawer} reduceMotion={reduceMotion} />}
 
       {/* SLIDE-OUT SIDEBAR */}
-      <Modal visible={drawerOpen} transparent animationType="fade" onRequestClose={() => closeDrawer()}>
+      <Modal visible={drawerOpen} transparent animationType={reduceMotion?'none':'fade'} onRequestClose={() => closeDrawer()}>
         <View style={styles.modalRoot}>
           <TouchableOpacity style={styles.modalBackdrop} activeOpacity={1} onPress={() => closeDrawer()} />
           <Animated.View
@@ -6661,10 +6716,10 @@ function MainApp() {
                     <TouchableOpacity
                       key={item.key}
                       style={[styles.drawerItem, active && styles.drawerItemActive]}
-                      onPress={() => navigateFromDrawer(item.key)}
+                      accessibilityRole="button" accessibilityState={{selected:active}} onPress={() => navigateFromDrawer(item.key)}
                     >
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                        <Text style={{ fontSize: 16 }}>{item.icon}</Text>
+                        <HubIcon name={item.icon} color={active?BRAND.orange:BRAND.muted} />
                         <Text style={[styles.drawerItemText, active && styles.drawerItemTextActive]}>
                           {item.label}
                         </Text>

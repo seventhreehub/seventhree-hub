@@ -133,6 +133,11 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - Record all owner functional tests as passed, but keep independent standings persistence verification open until a retained test row and its write can be observed; clarify whether test data was removed. No new code or migrations required by these reported results.
 - Owner subsequently confirmed removing the test standings row and Local Admin grants after testing. This explains the absence of retained records. All 26 owner functional tests accepted; automated builds and earlier rollback-only database assertions passed. The actual handset write/delete requests were not independently observed in retrieved logs; retain that distinction. Major development milestone functionally accepted, with release security, SMTP and native push verification still outstanding.
 
+## Phase 2A — visual design foundation (pending device tests)
+- Restore point a793445 (26/26 owner functional tests accepted). New HubUI.js contains reusable line icons, animated five-tab bottom dock, real-data home dashboard (personal/followed fixture preference, all-sport fallback, latest eligible news, club update count, shortcut cards). Existing Match Centre/member action cards, permissions and data flows retained.
+- Home is default section; bottom navigation Home/Matches/News/Clubs/More plus existing all-sections drawer; settings via header. Navigation uses existing reset/fetch handlers, page fade/lift and active tab animation respect reduced-motion; dock hides on keyboard events. Shared charcoal/orange theme refined: depth, typography, cards, controls and contrast.
+- No package or DB changes. Glass-inspired dock uses layered translucent-colour styling, NOT native Liquid Glass or actual blur yet. Club initials (not fabricated club logos). Native glass, richer screen-specific redesigns, haptics, skeleton loading and light theme remain future work. Device layout/interaction and automated build checks required.
+
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
 - Removing a reported listing doesn't delete its photos from storage.
