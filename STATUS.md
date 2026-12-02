@@ -197,6 +197,13 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - Confirmed home and away availability writes, teammates-only response visibility, scoped standings edits, exact positive and negative decimal persistence, and rejection of excess precision through PostgREST.
 - Verified account confirmation and the reset-code template through a local SMTP sink. Unconfirmed sign-in failed, the confirmation link worked, and the recovery code let a test user change their password. Production SMTP delivery, a device-accessible test target, physical-device notification delivery and cold-start taps still require verification. Production Supabase was queried for schema metadata only. No paid services were used.
 
+## Phase 3 phone build preparation — 2 December 2026
+
+- Added the internal standalone EAS profile `phase3-test`. Its build hook requires the explicit isolated Supabase project reference and matching HTTPS URL, accepts a public app key only, and rejects the production project. The Android profile also requires the Firebase app configuration file through EAS.
+- Prepared an Android notification channel before permission requests and configured it as the FCM default. Added the Expo SDK-compatible System UI module for native Android Light, Dark and System support. Android prebuild generated the channel metadata and DayNight theme.
+- Locally verified the complete schema-only phone-test bootstrap and the three candidate migrations in PostgreSQL. The resulting baseline has 30 public tables with RLS and two storage bucket definitions. Production rows and file objects were excluded.
+- Expo CLI reports that the Cloud session is signed out. A signed installable build remains pending Expo access, signing and an approved device-accessible test backend. Hosted email delivery and the device round remain open.
+
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
 - Removing a reported listing doesn't delete its photos from storage.

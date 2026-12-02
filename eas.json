@@ -13,6 +13,10 @@
     },
     "production": {
       "autoIncrement": true
+    },
+    "phase3-test": {
+      "extends": "preview",
+      "environment": "preview"
     }
   },
   "submit": {

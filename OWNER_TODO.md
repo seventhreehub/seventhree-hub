@@ -17,6 +17,14 @@ Run this round once the candidate app and server changes are both set up on an i
 
 Record pass, fail or skipped for each row, with device, build and branch commit. Capture the screen or exact message for failures. Test only with accounts and recipients you control.
 
+## Internal build setup
+
+The `phase3-test` EAS profile creates an internal standalone build with its JavaScript bundled, so the phone can open it away from a computer. Configure the EAS `preview` environment with `SEVENTHREE_TEST_SUPABASE_REF`, `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` for the isolated project. The build check rejects the live project, a mismatched URL or an administrative key.
+
+- iPhone installation requires access to the existing Expo project, Apple signing and a device registered for internal distribution.
+- Android push requires `GOOGLE_SERVICES_JSON` as an EAS file variable and separate FCM v1 credentials in Expo.
+- Build account credentials, Apple signing and push keys belong in their provider credential stores.
+
 ## Release decisions and access
 
 - **Email setup.** Custom SMTP is still needed for reliable confirmation and recovery. Choose a provider's free tier after checking its sender and volume limits. With custom SMTP active, set the reset email template to include `<p>Your SevenThree Hub reset code is <strong>{{ .Token }}</strong></p>`. Enable confirmation for launch and verify both flows with an address outside the project team. Supabase restricts auth email template customisation on new Free projects using its default sender. [Supabase email template change](https://supabase.com/changelog/46599-changes-to-email-template-customisation-on-free-tier)

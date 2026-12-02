@@ -31,7 +31,12 @@
     },
     "plugins": [
       "@react-native-community/datetimepicker",
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "default"
+        }
+      ],
       [
         "expo-image-picker",
         {

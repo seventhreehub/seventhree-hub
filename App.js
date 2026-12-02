@@ -693,6 +693,13 @@ function MainApp() {
     try {
       if(!current())return null;
       if (!Device.isDevice) return null;
+      if (Platform.OS === 'android') {
+        await Notifications.setNotificationChannelAsync('default', {
+          name: 'SevenThree Hub alerts',
+          importance: Notifications.AndroidImportance.DEFAULT,
+        });
+        if (!current()) return null;
+      }
       const { status: existingStatus } = await Notifications.getPermissionsAsync();
       let finalStatus = existingStatus;
       if(!current())return null;

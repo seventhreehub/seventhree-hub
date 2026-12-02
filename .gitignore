@@ -11,3 +11,4 @@ web-build/
 # Native folders are generated (Continuous Native Generation), never committed
 /ios
 /android
+/google-services.json
