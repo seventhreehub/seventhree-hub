@@ -1,4 +1,4 @@
-// SevenThree Hub: sends push notifications on behalf of signed-in club leaders.
+// SevenThree Hub: sends push notifications on behalf of signed-in members.
 // The phone never sees anyone else's push token. This function checks who is
 // asking, works out who should be told, and talks to Expo's push service.
 // ALREADY DEPLOYED to the live project. Kept here as the source of record.
@@ -14,6 +14,8 @@ const isToken = (t: unknown): t is string =>
   typeof t === 'string' && /^Expo(nent)?PushToken\[.+\]$/.test(t);
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+
+type Flag = 'notify_announcements' | 'notify_events' | 'notify_marketplace';
 
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'Use POST' }, 405);
@@ -45,12 +47,15 @@ Deno.serve(async (req) => {
     .from('user_roles')
     .select('club_id, roles, status')
     .eq('user_id', caller);
+  const { data: myGrants } = await db
+    .from('admin_grants')
+    .select('permission, scope_type, scope_value')
+    .eq('user_id', caller)
+    .is('revoked_at', null);
   const rows = myRows ?? [];
+  const grants = myGrants ?? [];
   const baseRoles: string[] = prof?.base_roles ?? [];
   const isAdmin = baseRoles.includes('admin') || rows.some((r) => (r.roles ?? []).includes('admin'));
-  const isRegional =
-    baseRoles.includes('regional_admin') ||
-    rows.some((r) => r.status === 'approved' && (r.roles ?? []).includes('regional_admin'));
   const leadsClub = (clubId: string) =>
     rows.some(
       (r) =>
@@ -59,8 +64,30 @@ Deno.serve(async (req) => {
         (r.roles ?? []).some((x: string) => x === 'club_secretary' || x === 'manager'),
     );
 
+  // Same rules as the database function has_permission()
+  const hasPerm = async (perm: string, clubId?: string | null, league?: string | null) => {
+    if (isAdmin) return true;
+    const mine = grants.filter((g) => g.permission === perm);
+    if (mine.length === 0) return false;
+    if (mine.some((g) => g.scope_type === 'global')) return true;
+    if (clubId && mine.some((g) => g.scope_type === 'club' && g.scope_value === clubId)) return true;
+    if (league && mine.some((g) => g.scope_type === 'league' && g.scope_value === league)) return true;
+    const regions = mine.filter((g) => g.scope_type === 'region').map((g) => g.scope_value);
+    if (regions.length > 0) {
+      if (clubId) {
+        const { data: c } = await db.from('clubs').select('region').eq('id', clubId).maybeSingle();
+        if (c?.region && regions.includes(c.region)) return true;
+      }
+      if (league) {
+        const { data: l } = await db.from('leagues').select('region').eq('name', league).maybeSingle();
+        if (l?.region && regions.includes(l.region)) return true;
+      }
+    }
+    return false;
+  };
+
   // Push tokens for a list of users who have not switched this alert type off
-  const tokensFor = async (ids: string[], flag: 'notify_announcements' | 'notify_events') => {
+  const tokensFor = async (ids: string[], flag: Flag) => {
     if (ids.length === 0) return [] as string[];
     const { data } = await db
       .from('profiles')
@@ -79,7 +106,9 @@ Deno.serve(async (req) => {
 
   if (kind === 'announcement') {
     const clubId = String(body.club_id ?? '');
-    if (!clubId || !(isAdmin || leadsClub(clubId))) return json({ error: 'Not allowed' }, 403);
+    if (!clubId) return json({ error: 'Missing details' }, 400);
+    const allowed = leadsClub(clubId) || (await hasPerm('send_notifications', clubId, null));
+    if (!allowed) return json({ error: 'Not allowed' }, 403);
 
     // Only the announcement you just posted (last 15 minutes) can be pushed
     const since = new Date(Date.now() - 15 * 60 * 1000).toISOString();
@@ -120,7 +149,7 @@ Deno.serve(async (req) => {
 
     const { data: ev } = await db
       .from('club_events')
-      .select('id, club_id, participating_club_ids, created_by, scorekeeper_ids, event_type, title, event_date')
+      .select('id, club_id, participating_club_ids, created_by, scorekeeper_ids, event_type, title, event_date, competition')
       .eq('id', eventId)
       .maybeSingle();
     if (!ev) return json({ error: 'Event not found' }, 404);
@@ -129,11 +158,11 @@ Deno.serve(async (req) => {
     if (!involved) return json({ error: 'That club is not part of this event' }, 400);
 
     const allowed =
-      isAdmin ||
-      isRegional ||
       leadsClub(clubId) ||
       ev.created_by === caller ||
-      (ev.scorekeeper_ids ?? []).includes(caller);
+      (ev.scorekeeper_ids ?? []).includes(caller) ||
+      (await hasPerm('send_notifications', clubId, null)) ||
+      (await hasPerm('manage_fixtures', ev.club_id, ev.competition));
     if (!allowed) return json({ error: 'Not allowed' }, 403);
 
     const { data: club } = await db.from('clubs').select('name').eq('id', clubId).maybeSingle();
@@ -178,6 +207,47 @@ Deno.serve(async (req) => {
     title = `SevenThree Hub News: ${post.category}`;
     message = clip(post.title, 200);
     data = { news: true };
+  } else if (kind === 'listing_comment') {
+    // A new comment on a marketplace listing: tell the seller (or, if the seller replied, the other commenters)
+    const listingId = String(body.listing_id ?? '');
+    if (!listingId) return json({ error: 'Missing details' }, 400);
+    const since = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    const { data: last } = await db
+      .from('marketplace_comments')
+      .select('body')
+      .eq('listing_id', listingId)
+      .eq('author_id', caller)
+      .gte('created_at', since)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (!last) return json({ error: 'No recent comment found.' }, 404);
+
+    const { data: listing } = await db
+      .from('marketplace_listings')
+      .select('title, seller_id')
+      .eq('id', listingId)
+      .maybeSingle();
+    if (!listing) return json({ error: 'Listing not found' }, 404);
+
+    let recipients: string[] = [];
+    if (listing.seller_id !== caller) {
+      recipients = [listing.seller_id];
+    } else {
+      const { data: others } = await db
+        .from('marketplace_comments')
+        .select('author_id')
+        .eq('listing_id', listingId)
+        .neq('author_id', caller)
+        .limit(200);
+      recipients = [...new Set((others ?? []).map((o) => o.author_id))].slice(0, 25);
+    }
+
+    const { data: me } = await db.from('profiles').select('full_name').eq('id', caller).maybeSingle();
+    tokens = await tokensFor(recipients, 'notify_marketplace');
+    title = `Marketplace: ${clip(listing.title, 40)}`;
+    message = clip(`${me?.full_name ?? 'Someone'}: ${last.body}`, 160);
+    data = { listingId };
   } else {
     return json({ error: 'Unknown notification type' }, 400);
   }

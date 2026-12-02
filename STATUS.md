@@ -56,6 +56,14 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - New sign-up, reminder delivery and remote push not independently retested in this six-test round; remote push requires a development/standalone build. No database changes in this task.
 - Owner has authorised ChatGPT to take over development from Claude. Approved backlog: SMTP/reset/confirmation; public marketplace listings with protected member-only comments/contact details and seller alerts; dismiss suggestions without deleting; secretary/global-admin member removal with reapplication; scoped local grants and league creation. CSF approval for updated marketplace privacy wording reported by owner. Implement and test in controlled changes.
 
+## Live backend reconciliation (2 Dec 2026)
+- Read-only inspection found three additional migrations already applied to Supabase: 20261202121151_local_admins_leagues_marketplace_privacy, 20261202121255_guest_can_view_public_matches, 20261202121405_service_role_reads_for_push. Recovered their recorded SQL verbatim into GitHub; do not reapply on the live project.
+- Recovered exact deployed send-push v4 source (JWT verification enabled). No deployment or database mutation performed. Backend was ahead of the app; app UI must be brought into alignment and role boundaries tested before treating any of these features as accepted.
+- Confirmed guests can read marketplace_listings but lack SELECT on marketplace_comments and listing_contacts; authenticated members can read both private tables. get_seller_email no longer exists. One existing listing; simple contact-pattern scan found no matching email/phone in its text, not a guarantee against every disclosure.
+- Review outstanding: contact trigger coverage (public title/description, not all fields or photos), contact UPDATE ownership invariant, duplicate/overlapping permissions, notification replay and safe delivery. Local admin permissions, suggestions and club member removal remain unaccepted pending UI and database permission tests.
+- SMTP/password recovery/confirmation temporarily blocked by Google account verification; retain as pre-launch gates.
+- Owner requests: full fixture editing (teams, leagues, dates, times, addresses), collapsed Match Centre months by default, searchable club/league and other selection controls, targeted News & Notices (individuals, clubs, roles). All are queued; see Drive development roadmap.
+
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
 - Removing a reported listing doesn't delete its photos from storage.
