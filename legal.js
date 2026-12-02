@@ -5,7 +5,7 @@ import { SUPPORT_EMAIL } from './theme';
 // Have the Cycle Speedway Federation read them (and confirm the name of the
 // organisation responsible for the app) before the app goes into a public store.
 
-export const LEGAL_LAST_UPDATED = '30 November 2026';
+export const LEGAL_LAST_UPDATED = '2 December 2026';
 
 export const PRIVACY_SECTIONS = [
   {
@@ -32,8 +32,9 @@ export const PRIVACY_SECTIONS = [
   {
     heading: '4. Who can see what',
     body:
-      'Your email address is visible only to app administrators. If you list an item for sale, signed-in members can tap ' +
-      '\u201CEmail Seller\u201D to contact you by email. Your push-notification address is never shown to other members. ' +
+      'Your account email address is visible only to app administrators. Marketplace listings and photos are public. ' +
+      'Signed-in members can contact sellers through listing comments and see any contact details the seller chooses to provide in the optional contact box. ' +
+      'Do not put contact details in public listing text or photos. Your push-notification address is never shown to other members. ' +
       'Signed-in members can see names, roles, posts and club memberships. Club members can see each other\u2019s availability. ' +
       'Guests can see public club information, fixtures, results, tables and public forum posts without names; ' +
       'club secretary and manager names are public so people can get in touch with clubs.',

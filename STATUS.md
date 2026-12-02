@@ -34,7 +34,7 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 2. Create an account (spare email); name, role and chosen clubs appear.
 3. Sign out, then Forgot password (needs the email template change in OWNER_TODO.md).
 4. Admin: Admin screen shows emails; a normal member must not see anyone's email anywhere.
-5. Marketplace: open a listing, tap Email Seller, post a comment.
+5. Marketplace: guests can open public listings but cannot read comments or optional contact details; members can read/post comments; sellers can set/update/remove optional private contact details. Seller notifications pending hardening and standalone testing.
 6. Forum: post, comment, reply; delete your own comment; report another post and choose "Also block"; confirm their content disappears; unblock in Settings > Profile.
 7. Admin > Reports: Dismiss one; Remove content on a test post.
 8. Club secretary: send an announcement and a Team alert; remote push delivery requires a suitable development or standalone build; Expo Go does not establish that it works.
@@ -63,6 +63,13 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - Review outstanding: contact trigger coverage (public title/description, not all fields or photos), contact UPDATE ownership invariant, duplicate/overlapping permissions, notification replay and safe delivery. Local admin permissions, suggestions and club member removal remain unaccepted pending UI and database permission tests.
 - SMTP/password recovery/confirmation temporarily blocked by Google account verification; retain as pre-launch gates.
 - Owner requests: full fixture editing (teams, leagues, dates, times, addresses), collapsed Match Centre months by default, searchable club/league and other selection controls, targeted News & Notices (individuals, clubs, roles). All are queued; see Drive development roadmap.
+
+## Marketplace app privacy update (2 Dec 2026; untested)
+- Removed Email Seller UI and obsolete RPC; signed-in members alone request comments and listing_contacts. Guest prompt directs people to sign in or register. Seller can optionally provide or update a separate protected contact field, or clear it; public listing form warns against contact information in public text/images.
+- Updated in-app and published privacy wording following owner-reported CSF approval.
+- No database or edge function changes in this commit. Live backend already contains private tables; still need controlled permission and phone tests. Existing public-text contact detection is imperfect; public photos/text must not contain contact details. Review backend contact validation/ownership before release.
+- Seller comment notification server support exists but app invocation deferred until replay protection and private notification-content review. Expo Go cannot prove remote push delivery.
+- SMTP remains blocked; no email confirmation change.
 
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.

@@ -198,6 +198,12 @@ function MainApp() {
   const [itemPrice, setItemPrice] = useState('');
   const [itemCondition, setItemCondition] = useState('Used - Good');
   const [itemDescription, setItemDescription] = useState('');
+  const [itemContact, setItemContact] = useState('');
+  const [listingContact, setListingContact] = useState(null);
+  const [contactDraft, setContactDraft] = useState('');
+  const [savingListingContact, setSavingListingContact] = useState(false);
+  const [loadingListingDetail, setLoadingListingDetail] = useState(false);
+  const listingDetailRequest = useRef(0);
   const [itemImageUris, setItemImageUris] = useState([]);
   const [postingListing, setPostingListing] = useState(false);
   const [selectedListing, setSelectedListing] = useState(null);
@@ -423,7 +429,14 @@ function MainApp() {
         setAdminReports([]);
         setSelectedAdminUser(null);
         setEditFullName('');
+        listingDetailRequest.current += 1;
         setListingComments([]);
+        setListingContact(null);
+        setContactDraft('');
+        setItemContact('');
+        setNewListingComment('');
+        setSelectedListing(null);
+        setLoadingListingDetail(false);
         setPosts([]);
         setOnlyMyClubs(false);
       }
@@ -1679,6 +1692,13 @@ function MainApp() {
       return;
     }
 
+    const contact = itemContact.trim();
+    if (contact.length > 300) {
+      Alert.alert('Contact details too long', 'Please use no more than 300 characters.');
+      return;
+    }
+    const sellerId = session.user.id;
+    const authRevision = authIdentity.current.revision;
     setPostingListing(true);
     try {
       const uploadedUrls = [];
@@ -1695,6 +1715,7 @@ function MainApp() {
         }
       }
 
+      if (authIdentity.current.revision !== authRevision) return;
       const formattedPrice = /^[0-9]/.test(itemPrice.trim())
         ? `£${itemPrice.trim()}`
         : itemPrice.trim();
@@ -1702,7 +1723,7 @@ function MainApp() {
       const { data: createdListing, error } = await supabase
         .from('marketplace_listings')
         .insert({
-          seller_id: session.user.id,
+          seller_id: sellerId,
           title: itemTitle.trim(),
           price: formattedPrice,
           condition: itemCondition,
@@ -1718,6 +1739,18 @@ function MainApp() {
         return;
       }
 
+      if (authIdentity.current.revision !== authRevision) return;
+      let contactError = null;
+      if (contact) {
+        const { error: saveError } = await supabase.from('listing_contacts').insert({
+          listing_id: createdListing.id,
+          seller_id: sellerId,
+          contact,
+        });
+        contactError = saveError;
+      }
+      if (authIdentity.current.revision !== authRevision) return;
+
       await recordAuditLog(
         'create_listing',
         'marketplace_listing',
@@ -1729,10 +1762,17 @@ function MainApp() {
       setItemPrice('');
       setItemCondition('Used - Good');
       setItemDescription('');
+      setItemContact('');
       setItemImageUris([]);
       setCreatingListing(false);
       await fetchMarketplaceListings();
-      Alert.alert('Published', 'Your item is now live on the CS Marketplace.');
+      if (contactError) {
+        await openListingDetail(createdListing);
+        setContactDraft(contact);
+        Alert.alert('Listing published', 'Your item is live, but its optional contact details could not be saved. You can retry using the private contact box on the listing.');
+      } else {
+        Alert.alert('Published', 'Your item is now live on the CS Marketplace.');
+      }
     } catch (err) {
       Alert.alert('Unexpected Error', err?.message || 'Something went wrong while publishing.');
     } finally {
@@ -1753,38 +1793,99 @@ function MainApp() {
   }
 
   async function openListingDetail(listingObj) {
+    const request = ++listingDetailRequest.current;
+    const authRevision = authIdentity.current.revision;
     setSelectedListing(listingObj);
-    const { data } = await supabase
-      .from('marketplace_comments')
-      .select('*')
-      .eq('listing_id', listingObj.id)
-      .order('created_at', { ascending: true });
-    setListingComments(data || []);
+    setListingComments([]);
+    setListingContact(null);
+    setContactDraft('');
+    setNewListingComment('');
+    setLoadingListingDetail(false);
+    // Guests must not request either of the members-only tables.
+    if (!session?.user?.id || isGuest || authIdentity.current.userId !== session.user.id) return;
+    setLoadingListingDetail(true);
+    try {
+      const [comments, contact] = await Promise.all([
+        supabase.from('marketplace_comments').select('*')
+          .eq('listing_id', listingObj.id).order('created_at', { ascending: true }),
+        supabase.from('listing_contacts').select('listing_id, contact')
+          .eq('listing_id', listingObj.id).maybeSingle(),
+      ]);
+      if (listingDetailRequest.current !== request || authIdentity.current.revision !== authRevision) return;
+      if (comments.error || contact.error) {
+        Alert.alert('Could not load listing details', 'Please reopen the listing to try again.');
+      }
+      setListingComments(comments.data || []);
+      setListingContact(contact.data || null);
+      setContactDraft(contact.data?.contact || '');
+    } catch (error) {
+      if (listingDetailRequest.current === request && authIdentity.current.revision === authRevision) {
+        Alert.alert('Could not load listing details', error?.message || 'Please try again.');
+      }
+    } finally {
+      if (listingDetailRequest.current === request && authIdentity.current.revision === authRevision) setLoadingListingDetail(false);
+    }
   }
 
-  async function handleEmailSeller(listing) {
-    const { data, error } = await supabase.rpc('get_seller_email', { p_listing_id: listing.id });
-    if (error || !data) {
-      Alert.alert('Seller email unavailable', 'Try asking your question in the comments below instead.');
+  async function saveListingContact() {
+    const listing = selectedListing;
+    const sellerId = session?.user?.id;
+    const contact = contactDraft.trim();
+    if (!listing || !sellerId || listing.seller_id !== sellerId || isGuest) return;
+    if (contact.length > 300) {
+      Alert.alert('Contact details too long', 'Please use no more than 300 characters.');
       return;
     }
-    Linking.openURL(
-      `mailto:${data}?subject=${encodeURIComponent(`SevenThree Hub Marketplace: ${listing.title}`)}`
-    ).catch(() => {});
+    const authRevision = authIdentity.current.revision;
+    const request = listingDetailRequest.current;
+    setSavingListingContact(true);
+    try {
+      const { error } = contact
+        ? await supabase.from('listing_contacts').upsert({ listing_id: listing.id, seller_id: sellerId, contact }, { onConflict: 'listing_id' })
+        : await supabase.from('listing_contacts').delete().eq('listing_id', listing.id).eq('seller_id', sellerId);
+      if (listingDetailRequest.current !== request || authIdentity.current.revision !== authRevision) return;
+      if (error) {
+        Alert.alert('Could not save contact details', error.message);
+        return;
+      }
+      setListingContact(contact ? { listing_id: listing.id, contact } : null);
+      setContactDraft(contact);
+      Alert.alert('Saved', contact ? 'Your contact details are visible to signed-in members only.' : 'Your optional contact details have been removed.');
+    } catch (error) {
+      if (listingDetailRequest.current === request && authIdentity.current.revision === authRevision) {
+        Alert.alert('Could not save contact details', error?.message || 'Please try again.');
+      }
+    } finally {
+      setSavingListingContact(false);
+    }
   }
 
   async function handleSendListingComment() {
-    if (!newListingComment.trim() || !selectedListing || !session?.user) return;
+    if (!newListingComment.trim() || !selectedListing || !session?.user || isGuest) return;
+    const listing = selectedListing;
+    const authRevision = authIdentity.current.revision;
+    const request = listingDetailRequest.current;
     setSendingListingComment(true);
-    const { error: commentErr } = await supabase.from('marketplace_comments').insert({
-      listing_id: selectedListing.id,
-      author_id: session.user.id,
-      body: newListingComment.trim(),
-    });
-    if (commentErr) Alert.alert('Could not post', commentErr.message);
-    setNewListingComment('');
-    await openListingDetail(selectedListing);
-    setSendingListingComment(false);
+    try {
+      const { error: commentErr } = await supabase.from('marketplace_comments').insert({
+        listing_id: listing.id,
+        author_id: session.user.id,
+        body: newListingComment.trim(),
+      });
+      if (listingDetailRequest.current !== request || authIdentity.current.revision !== authRevision) return;
+      if (commentErr) {
+        Alert.alert('Could not post', commentErr.message);
+        return;
+      }
+      setNewListingComment('');
+      await openListingDetail(listing);
+    } catch (error) {
+      if (listingDetailRequest.current === request && authIdentity.current.revision === authRevision) {
+        Alert.alert('Could not post', error?.message || 'Please try again.');
+      }
+    } finally {
+      setSendingListingComment(false);
+    }
   }
 
   // --- DISCUSSIONS, EMOJI REACTIONS & THREADED REPLIES ---
@@ -4749,6 +4850,18 @@ function MainApp() {
                     value={itemDescription}
                     onChangeText={setItemDescription}
                   />
+                  <Text style={styles.cardSub}>Your listing and photos are public. Do not include contact details in the title, price, description or photos.</Text>
+                  <Text style={styles.label}>Contact details (optional, members only)</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Phone, email or preferred contact method"
+                    placeholderTextColor={BRAND.muted}
+                    value={itemContact}
+                    onChangeText={setItemContact}
+                    maxLength={300}
+                    autoCapitalize="none"
+                  />
+                  <Text style={styles.cardSub}>Only signed-in members can see this box. You can leave it blank and use the comments instead.</Text>
                   <TouchableOpacity style={styles.photoAttachBtn} onPress={pickMultipleMarketplacePhotos}>
                     <Text style={styles.photoAttachText}>
                       📷 Add Photos ({itemImageUris.length}/6 selected)
@@ -4879,7 +4992,7 @@ function MainApp() {
           {activeSection === 'marketplace' && selectedListing && (
             <View>
               <View style={styles.rowBetween}>
-                <TouchableOpacity style={styles.backBtn} onPress={() => setSelectedListing(null)}>
+                <TouchableOpacity style={styles.backBtn} onPress={() => { listingDetailRequest.current += 1; setSelectedListing(null); setListingContact(null); setListingComments([]); setContactDraft(''); setNewListingComment(''); }}>
                   <Text style={styles.backBtnText}>← Back to CS Marketplace</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
@@ -4933,18 +5046,36 @@ function MainApp() {
 
                 {(() => {
                   const seller = getAuthorInfo(selectedListing.seller_id);
-                  const isOwner = session?.user?.id === selectedListing.seller_id || isGlobalAdmin;
+                  const isSeller = session?.user?.id === selectedListing.seller_id;
+                  const isOwner = isSeller || isGlobalAdmin;
                   return (
                     <View style={styles.secretaryBox}>
                       <Text style={styles.cardTag}>SELLER</Text>
                       <Text style={styles.membershipClub}>{seller.name}</Text>
-                      {!isGuest && !isOwner && !selectedListing.is_sold && (
-                        <TouchableOpacity
-                          style={styles.primaryBtn}
-                          onPress={() => handleEmailSeller(selectedListing)}
-                        >
-                          <Text style={styles.primaryBtnText}>✉️ Email Seller</Text>
-                        </TouchableOpacity>
+                      {session?.user?.id && !isGuest && (
+                        <>
+                          {listingContact?.listing_id === selectedListing.id && (
+                            <Text style={styles.postBody}>Contact: {listingContact.contact}</Text>
+                          )}
+                          {isSeller && (
+                            <>
+                              <Text style={styles.label}>Your optional member-only contact details</Text>
+                              <TextInput
+                                style={styles.input}
+                                value={contactDraft}
+                                onChangeText={setContactDraft}
+                                maxLength={300}
+                                autoCapitalize="none"
+                                placeholder="Leave blank to remove contact details"
+                                placeholderTextColor={BRAND.muted}
+                                editable={!loadingListingDetail && !savingListingContact}
+                              />
+                              <TouchableOpacity style={styles.manageClubBtn} onPress={saveListingContact} disabled={loadingListingDetail || savingListingContact}>
+                                <Text style={styles.manageClubBtnText}>{savingListingContact ? 'Saving...' : 'Save contact details'}</Text>
+                              </TouchableOpacity>
+                            </>
+                          )}
+                        </>
                       )}
                       {!isGuest && selectedListing.seller_id !== session?.user?.id && (
                         <TouchableOpacity
@@ -4976,8 +5107,9 @@ function MainApp() {
                 })()}
               </View>
 
-              <Text style={styles.sectionTitle}>Questions & Offers ({visibleListingComments.length})</Text>
-              {visibleListingComments.map((c) => (
+              <Text style={styles.sectionTitle}>Questions & Offers{session?.user?.id && !isGuest ? ' (' + visibleListingComments.length + ')' : ''}</Text>
+              {session?.user?.id && !isGuest && loadingListingDetail && <ActivityIndicator color={BRAND.orange} />}
+              {session?.user?.id && !isGuest && visibleListingComments.map((c) => (
                 <View key={c.id} style={styles.card}>
                   <Text style={styles.postAuthor}>{getAuthorInfo(c.author_id).name}</Text>
                   <Text style={[styles.postBody, { marginTop: 4 }]}>{c.body}</Text>
@@ -5008,9 +5140,9 @@ function MainApp() {
               ))}
 
               <View style={styles.card}>
-                {isGuest ? (
+                {isGuest || !session?.user?.id ? (
                   <TouchableOpacity onPress={handleSignOut}>
-                    <Text style={styles.lockedText}>🔒 Sign in to ask the seller a question</Text>
+                    <Text style={styles.lockedText}>🔒 Sign up or sign in to see comments, seller contact details and ask a question.</Text>
                   </TouchableOpacity>
                 ) : (
                   <>
