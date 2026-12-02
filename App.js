@@ -49,7 +49,7 @@ import {
   formatEventDateTime,
 } from './constants';
 import LegalText from './LegalText';
-import { HomeDashboard, BottomDock, HubIcon } from './HubUI';
+import { HomeDashboard, BottomDock, HubIcon, FixtureCard, MonthHeader, AuthBrand } from './HubUI';
 import { PRIVACY_SECTIONS, TERMS_SECTIONS } from './legal';
 
 function SearchPicker({ label, options, selected, onSelect, multiple = false }) {
@@ -3783,12 +3783,8 @@ function MainApp() {
     return (
       <View style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
         <StatusBar barStyle="light-content" backgroundColor={BRAND.bg} />
-        <ScrollView contentContainerStyle={styles.authContainer}>
-          <View style={styles.logoBlock}>
-            <Text style={styles.logoMain}>SevenThree</Text>
-            <Text style={styles.logoSub}>H U B</Text>
-          </View>
-          <Text style={styles.tagline}>The central home for Cycle Speedway</Text>
+        <ScrollView contentContainerStyle={styles.authContainer} keyboardShouldPersistTaps="handled">
+          <AuthBrand />
 
           {legalView ? (
             <View style={styles.card}>
@@ -4371,57 +4367,12 @@ function MainApp() {
                 ) : (
                   upcomingMonthGroups.map((group) => (
                     <View key={group.monthLabel} style={{ marginBottom: 14 }}>
-                      <TouchableOpacity style={styles.card} accessibilityRole="button"
-                        accessibilityState={{ expanded: !!expandedMonths['upcoming:' + group.monthLabel] }}
-                        onPress={() => setExpandedMonths(prev => ({ ...prev, ['upcoming:' + group.monthLabel]: !prev['upcoming:' + group.monthLabel] }))}>
-                        <View style={styles.rowBetween}>
-                          <Text style={styles.cardTitle}>{group.monthLabel}</Text>
-                          <Text style={styles.cardSub}>{group.matches.length} matches {expandedMonths['upcoming:' + group.monthLabel] ? '▾' : '▸'}</Text>
-                        </View>
-                      </TouchableOpacity>
-                      {expandedMonths['upcoming:' + group.monthLabel] && group.matches.map((m) => {
-                        const participatingNames = getParticipatingClubNames(m);
-                        return (
-                          <TouchableOpacity
-                            key={m.id}
-                            style={[styles.card, m.is_live && styles.cardHighlight]}
-                            onPress={() => openMatchDetail(m)}
-                          >
-                            <View style={styles.rowBetween}>
-                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-                                {m.is_live && (
-                                  <View style={[styles.soldBadge, { backgroundColor: '#15803D' }]}>
-                                    <Text style={styles.soldBadgeText}>● LIVE</Text>
-                                  </View>
-                                )}
-                                <Text style={[styles.cardTag, { flexShrink: 1 }]} numberOfLines={1}>
-                                  {(m.competition || 'FIXTURE').toUpperCase()}
-                                </Text>
-                              </View>
-                              <TouchableOpacity
-                                onPress={() =>
-                                  handleShareLink(
-                                    m.title,
-                                    `${m.competition || 'Fixture'} • ${m.event_date}`,
-                                    `match/${m.id}`
-                                  )
-                                }
-                              >
-                                <Text style={styles.backBtnText}>🔗 Share</Text>
-                              </TouchableOpacity>
-                            </View>
-                            <Text style={[styles.cardTitle, { marginTop: 4 }]}>{m.title}</Text>
-                            {m.result_summary ? (
-                              <Text style={styles.matchScore}>{m.result_summary}</Text>
-                            ) : null}
-                            <Text style={styles.cardSub}>{m.event_date}</Text>
-                            {participatingNames.length > 0 && (
-                              <Text style={styles.cardSub}>Clubs: {participatingNames.join(', ')}</Text>
-                            )}
-                            {m.venue ? <Text style={styles.cardSub}>📍 {m.venue}</Text> : null}
-                          </TouchableOpacity>
-                        );
-                      })}
+                      <MonthHeader label={group.monthLabel} count={group.matches.length} expanded={!!expandedMonths['upcoming:'+group.monthLabel]} reduceMotion={reduceMotion}
+                        onPress={()=>setExpandedMonths(prev=>({...prev,['upcoming:'+group.monthLabel]:!prev['upcoming:'+group.monthLabel]}))}/>
+                      {expandedMonths['upcoming:'+group.monthLabel]&&group.matches.map(m=>(
+                        <FixtureCard key={m.id} match={m} names={getParticipatingClubNames(m)} onOpen={()=>openMatchDetail(m)}
+                          onShare={()=>handleShareLink(m.title,`${m.competition||'Fixture'} • ${m.event_date}`,`match/${m.id}`)}/>
+                      ))}
                     </View>
                   ))
                 )
@@ -4439,66 +4390,12 @@ function MainApp() {
                   ) : (
                     pastMonthGroups.map(group=>(
                       <View key={group.monthLabel} style={{marginBottom:14}}>
-                        <TouchableOpacity style={styles.card} accessibilityRole="button"
-                          accessibilityState={{expanded:!!expandedMonths['past:'+group.monthLabel]}}
-                          onPress={()=>setExpandedMonths(prev=>({...prev,['past:'+group.monthLabel]:!prev['past:'+group.monthLabel]}))}>
-                          <View style={styles.rowBetween}>
-                            <Text style={styles.cardTitle}>{group.monthLabel}</Text>
-                            <Text style={styles.cardSub}>{group.matches.length} matches {expandedMonths['past:'+group.monthLabel]?'▾':'▸'}</Text>
-                          </View>
-                        </TouchableOpacity>
-                        {expandedMonths['past:'+group.monthLabel]&&group.matches.map(m=>{
-                      const hasReport = Boolean(m.match_report || (m.scoresheet_urls || []).length > 0);
-                      return (
-                        <TouchableOpacity
-                          key={m.id}
-                          style={styles.card}
-                          onPress={() => openMatchDetail(m)}
-                        >
-                          <View style={styles.rowBetween}>
-                            <Text style={styles.cardTag}>
-                              {(m.competition || 'MATCH').toUpperCase()} • {m.event_date}
-                            </Text>
-                            <TouchableOpacity
-                              onPress={() =>
-                                handleShareLink(
-                                  `${m.title}${m.result_summary ? ` — ${m.result_summary}` : ''}`,
-                                  `${m.competition || 'Match'} • ${m.event_date}`,
-                                  `match/${m.id}`
-                                )
-                              }
-                            >
-                              <Text style={styles.backBtnText}>🔗 Share</Text>
-                            </TouchableOpacity>
-                          </View>
-
-                          <Text style={styles.cardTitle}>{m.title}</Text>
-                          {m.result_summary ? (
-                            <Text style={styles.matchScore}>{m.result_summary}</Text>
-                          ) : null}
-
-                          <View style={[styles.rowBetween, { marginTop: 8 }]}>
-                            <View style={styles.badgeContainer}>
-                              {m.match_report && (
-                                <View style={styles.miniBadge}>
-                                  <Text style={styles.miniBadgeText}>MATCH REPORT</Text>
-                                </View>
-                              )}
-                              {(m.scoresheet_urls || []).length > 0 && (
-                                <View style={styles.miniBadge}>
-                                  <Text style={styles.miniBadgeText}>
-                                    {m.scoresheet_urls.length} SCORESHEET(S)
-                                  </Text>
-                                </View>
-                              )}
-                            </View>
-                            <Text style={styles.backBtnText}>
-                              {hasReport ? 'Open Report →' : 'View / Edit →'}
-                            </Text>
-                          </View>
-                        </TouchableOpacity>
-                      );
-                        })}
+                        <MonthHeader label={group.monthLabel} count={group.matches.length} expanded={!!expandedMonths['past:'+group.monthLabel]} reduceMotion={reduceMotion}
+                          onPress={()=>setExpandedMonths(prev=>({...prev,['past:'+group.monthLabel]:!prev['past:'+group.monthLabel]}))}/>
+                        {expandedMonths['past:'+group.monthLabel]&&group.matches.map(m=>(
+                          <FixtureCard key={m.id} match={m} names={getParticipatingClubNames(m)} past onOpen={()=>openMatchDetail(m)}
+                            onShare={()=>handleShareLink(`${m.title}${m.result_summary?' — '+m.result_summary:''}`,`${m.competition||'Match'} • ${m.event_date}`,`match/${m.id}`)}/>
+                        ))}
                       </View>
                     ))
                   )}
@@ -5010,15 +4907,17 @@ function MainApp() {
                     <View
                       key={row.id}
                       style={{
-                        paddingVertical: 10,
-                        borderBottomWidth: 1,
-                        borderBottomColor: BRAND.border,
+                        paddingVertical: 12,paddingHorizontal:6,
+                        borderBottomWidth:1,borderBottomColor:BRAND.border,
+                        backgroundColor:idx===0?BRAND.orangeSoft:idx%2===1?BRAND.surfaceElevated:'transparent',
+                        borderRadius:idx===0?12:0,
                       }}
                     >
                       <View style={styles.rowBetween}>
-                        <Text style={[styles.membershipClub, { flex: 4 }]}>
-                          {idx + 1}. {row.team_name}
-                        </Text>
+                        <View style={{flex:4,flexDirection:'row',alignItems:'center',gap:10}}>
+                          <View style={{width:28,height:28,borderRadius:9,backgroundColor:idx===0?'#603E30':BRAND.bg,alignItems:'center',justifyContent:'center'}}><Text style={{color:idx===0?BRAND.accent:BRAND.muted,fontWeight:'800'}}>{idx+1}</Text></View>
+                          <Text style={[styles.membershipClub,{flex:1}]}>{row.team_name}</Text>
+                        </View>
                         <Text style={[styles.cardSub, { flex: 1, textAlign: 'center', fontWeight: '700' }]}>
                           {row.played}
                         </Text>
@@ -5400,6 +5299,7 @@ function MainApp() {
                     style={[styles.card, item.is_sold && { opacity: 0.78 }]}
                     onPress={() => openListingDetail(item)}
                   >
+                    {photos.length===0&&<View style={{height:132,backgroundColor:BRAND.surfaceElevated,borderRadius:16,marginBottom:12,alignItems:'center',justifyContent:'center',gap:8}}><HubIcon name="market" color={BRAND.muted} size={35}/><Text style={styles.cardSub}>No listing photos</Text></View>}
                     {photos.length > 0 && (
                       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
                         {photos.map((url, idx) => (
@@ -5439,7 +5339,8 @@ function MainApp() {
                         </TouchableOpacity>
                       </View>
                     </View>
-                    <Text style={[styles.cardTitle, { marginTop: 8 }]}>{item.title}</Text>
+                    <Text style={[styles.cardTitle, { marginTop: 10,fontSize:20 }]}>{item.title}</Text>
+                    {photos.length>1&&<Text style={styles.cardSub}>{photos.length} photos</Text>}
                     <Text style={styles.cardSub} numberOfLines={2}>
                       {item.description}
                     </Text>

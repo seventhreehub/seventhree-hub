@@ -138,6 +138,10 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - Home is default section; bottom navigation Home/Matches/News/Clubs/More plus existing all-sections drawer; settings via header. Navigation uses existing reset/fetch handlers, page fade/lift and active tab animation respect reduced-motion; dock hides on keyboard events. Shared charcoal/orange theme refined: depth, typography, cards, controls and contrast.
 - No package or DB changes. Glass-inspired dock uses layered translucent-colour styling, NOT native Liquid Glass or actual blur yet. Club initials (not fabricated club logos). Native glass, richer screen-specific redesigns, haptics, skeleton loading and light theme remain future work. Device layout/interaction and automated build checks required.
 
+## Phase 2B — screen-specific refinement (pending tests)
+- New reusable month disclosure and sports-style fixture/result cards, with animated disclosure indicator (respect reduced motion), actual match dates, clubs, results, report/share actions retained. Multi-club fixture title and names preserved. Login brand panel, improved standings rank/table presentation, marketplace no-photo fallback and image count.
+- No database or dependency changes. Native Liquid Glass, actual backdrop blur, haptics, loading skeletons and light appearance not yet implemented. Full Expo export and device smoke testing required.
+
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
 - Removing a reported listing doesn't delete its photos from storage.

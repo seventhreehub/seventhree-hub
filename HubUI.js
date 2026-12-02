@@ -109,3 +109,68 @@ const s=StyleSheet.create({
   tabActive:{...StyleSheet.absoluteFillObject,borderRadius:24,backgroundColor:'#55403A',borderWidth:1,borderColor:'#715348'},
   tabLabel:{fontSize:10,fontWeight:'700',color:BRAND.muted,textAlign:'center'},
 });
+
+export function AuthBrand(){
+  return <View style={extra.auth}>
+    <View style={extra.authGlow} pointerEvents="none"/>
+    <View style={extra.authBadge}><Text style={extra.authNumber}>7<Text style={{color:BRAND.accent}}>-3</Text></Text></View>
+    <Text accessibilityRole="header" style={extra.authTitle}>SevenThree <Text style={{color:BRAND.accent}}>HUB</Text></Text>
+    <Text style={extra.authTag}>ONE SPORT. ONE COMMUNITY. ONE HUB.</Text>
+    <Text style={extra.authSub}>Your home for Cycle Speedway.</Text>
+  </View>;
+}
+export function MonthHeader({label,count,expanded,onPress,reduceMotion}){
+  const v=useRef(new Animated.Value(expanded?1:0)).current;
+  useEffect(()=>{if(reduceMotion){v.setValue(expanded?1:0);return;}const a=Animated.timing(v,{toValue:expanded?1:0,duration:180,useNativeDriver:true});a.start();return()=>a.stop();},[expanded,reduceMotion,v]);
+  return <Pressable accessibilityRole="button" accessibilityState={{expanded}} accessibilityLabel={label+', '+count+' matches'} onPress={onPress} style={({pressed})=>[extra.month,{opacity:pressed?0.75:1}]}>
+    <View style={extra.monthIcon}><HubIcon name="calendar" color={BRAND.accent}/></View>
+    <View style={{flex:1}}><Text style={extra.monthTitle}>{label}</Text><Text style={extra.meta}>{count} {count===1?'match':'matches'}</Text></View>
+    <Animated.View style={{transform:[{rotate:v.interpolate({inputRange:[0,1],outputRange:['0deg','90deg']})}]}}><HubIcon name="arrow" color={BRAND.muted} size={21}/></Animated.View>
+  </Pressable>;
+}
+export function FixtureCard({match,names,past=false,onOpen,onShare}){
+  const date=match.event_timestamp?new Date(match.event_timestamp):null;
+  const valid=date&&Number.isFinite(date.getTime());
+  const score=match.result_summary;
+  const report=!!match.match_report||!!match.scoresheet_urls?.length;
+  return <View style={[extra.fixture,match.is_live&&{borderColor:'#357A50'}]}>
+    <View style={extra.fixtureTop}>
+      <View style={{flex:1,gap:4}}>
+        {match.is_live&&<Text style={extra.live}>● LIVE SCORE</Text>}
+        <Text style={extra.fixtureComp}>{(match.competition||'Cycle Speedway').toUpperCase()}</Text>
+      </View>
+      <Pressable accessibilityRole="button" accessibilityLabel={'Share '+match.title} onPress={onShare} style={({pressed})=>[extra.share,{opacity:pressed?0.6:1}]}><Text style={{color:BRAND.accent,fontWeight:'700',fontSize:12}}>Share</Text></Pressable>
+    </View>
+    <Pressable accessibilityRole="button" accessibilityLabel={'Open '+match.title} onPress={onOpen} style={({pressed})=>({opacity:pressed?0.7:1})}>
+      <Text style={extra.fixtureTitle}>{match.title}</Text>
+      {names.length===2?<View style={[s.matchLine,{paddingVertical:13}]}><ClubMark name={names[0]} index={0}/><View style={s.matchClock}><Text style={[s.time,{fontSize:19}]}>{score?'Result':past?'Past':valid?date.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):'TBC'}</Text><Text style={[s.caption,{textAlign:'center'}]}>{valid?date.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'}):'Date TBC'}</Text></View><ClubMark name={names[1]} index={1}/></View>:names.length>0?<Text style={extra.meta}>{names.join(' / ')}</Text>:null}
+      {score&&<View style={extra.score}><Text style={extra.meta}>RESULT</Text><Text style={extra.scoreText}>{score}</Text></View>}
+      <View style={{marginTop:8,gap:5}}>
+        <Text style={extra.meta}>{match.event_date||'Date TBC'}</Text>
+        {match.venue&&<View style={{flexDirection:'row',alignItems:'center',gap:5}}><HubIcon name="pin" size={16} color={BRAND.muted}/><Text style={[extra.meta,{flex:1}]}>{match.venue}</Text></View>}
+      </View>
+      <View style={[extra.fixtureTop,{borderTopWidth:1,borderTopColor:BRAND.border,marginTop:12,paddingTop:10}]}><Text style={extra.meta}>{match.match_report?'Match report':match.scoresheet_urls?.length?'Scoresheets':past?'Match details':'Fixture details'}</Text><Text style={{color:BRAND.accent,fontWeight:'700',fontSize:13}}>{report?'Open report':'View match'} →</Text></View>
+    </Pressable>
+  </View>;
+}
+const extra=StyleSheet.create({
+  auth:{alignItems:'center',paddingVertical:26,marginBottom:22,gap:10,overflow:'hidden',borderRadius:30,backgroundColor:BRAND.surface,borderWidth:1,borderColor:BRAND.border},
+  authGlow:{position:'absolute',width:190,height:190,borderRadius:95,top:-90,right:-60,backgroundColor:'rgba(255,110,55,0.12)'},
+  authBadge:{width:82,height:82,borderRadius:25,backgroundColor:BRAND.bg,borderWidth:1,borderColor:'#694537',alignItems:'center',justifyContent:'center',marginBottom:4},
+  authNumber:{fontSize:35,fontWeight:'900',fontStyle:'italic',color:BRAND.white,letterSpacing:-2},
+  authTitle:{fontSize:27,fontWeight:'900',fontStyle:'italic',color:BRAND.white,letterSpacing:-0.7,textAlign:'center'},
+  authTag:{color:BRAND.accent,fontSize:10,fontWeight:'800',letterSpacing:0.8,textAlign:'center'},
+  authSub:{color:BRAND.muted,fontSize:14,textAlign:'center'},
+  month:{flexDirection:'row',alignItems:'center',gap:12,borderRadius:21,padding:14,backgroundColor:BRAND.surfaceElevated,borderWidth:1,borderColor:BRAND.border,marginBottom:8},
+  monthIcon:{width:42,height:42,borderRadius:15,backgroundColor:BRAND.orangeSoft,alignItems:'center',justifyContent:'center'},
+  monthTitle:{color:BRAND.white,fontSize:18,fontWeight:'800',letterSpacing:-0.3},
+  meta:{color:BRAND.muted,fontSize:12,lineHeight:18},
+  fixture:{backgroundColor:BRAND.surface,borderRadius:23,borderWidth:1,borderColor:BRAND.border,padding:16,marginBottom:10},
+  fixtureTop:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:10},
+  fixtureComp:{color:BRAND.accent,fontSize:11,fontWeight:'800',letterSpacing:0.6},
+  share:{minHeight:36,paddingHorizontal:11,alignItems:'center',justifyContent:'center',backgroundColor:BRAND.surfaceElevated,borderRadius:12},
+  fixtureTitle:{color:BRAND.white,fontWeight:'800',fontSize:18,marginTop:8,letterSpacing:-0.3},
+  live:{color:BRAND.green,fontSize:11,fontWeight:'800'},
+  score:{backgroundColor:BRAND.bg,borderRadius:15,padding:12,alignItems:'center',gap:4,marginTop:6},
+  scoreText:{color:BRAND.white,fontSize:21,fontWeight:'800',textAlign:'center'},
+});
