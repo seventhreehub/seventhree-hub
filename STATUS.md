@@ -127,6 +127,11 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - Rollback-only database assertions passed on Test League: global admin insert/update, delegated league-specific standings grant insert/update, revocation denies subsequent update. No temporary rows remained. Existing RLS and schema retained. Exact handset failure not reproduced; no write reached database in retrieved logs.
 - Improved standings UX: Add Team next to selectors; explicit direct Edit and save, cancel/reset when league or season changes, keyboard taps handled, validation (existing integer points), actual affected-row confirmation for saves/adjustments/removal; explicit errors and destructive confirmation. Re-test failed item plus four untested checks. No claim that original failure resolved until owner retest.
 
+## Major update focused owner retest (2 Dec 2026)
+- Owner reports all five outstanding tests (9, 11, 14, 18, 20) passed: cumulative functional result 26/26. GitHub Checks 46905802591 on app commit 6e5a436: actual logs show Expo Doctor 20/20, compatible dependencies, Android export 746 modules and iOS export 738 modules.
+- Live database evidence does not yet corroborate the reported standings write. At 15:51:32 GMT Test League remained enabled for standings but had zero team rows; latest standings update across the table was 26 Nov 2026, latest audit 14:39:59 GMT on 2 Dec. Retrieved gateway logs after the correction build show two successful standings GETs and three successful grants GETs at 15:49 GMT, no standings/grants POST/PATCH/DELETE; no retained grants. Correct project is receiving reads. Previous rollback-only database permission tests remain passed. No live data modified during verification.
+- Record all owner functional tests as passed, but keep independent standings persistence verification open until a retained test row and its write can be observed; clarify whether test data was removed. No new code or migrations required by these reported results.
+
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
 - Removing a reported listing doesn't delete its photos from storage.
