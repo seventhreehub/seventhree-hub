@@ -204,6 +204,13 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - Locally verified the complete schema-only phone-test bootstrap and the three candidate migrations in PostgreSQL. The resulting baseline has 30 public tables with RLS and two storage bucket definitions. Production rows and file objects were excluded.
 - Expo CLI reports that the Cloud session is signed out. A signed installable build remains pending Expo access, signing and an approved device-accessible test backend. Hosted email delivery and the device round remain open.
 
+## Hosted Phase 3 phone-test backend — 2 December 2026
+
+- Created `SevenThree Hub Phase 3 Test` in the existing Supabase Free organisation after a £0 monthly quote and owner approval. It is a separate London project, reference `djinsuxoqmbuxorfiqzd`. The baseline uses production schema definitions and synthetic fixtures. It contains no copied production users, rows or files.
+- Applied the schema baseline and all three Phase 3 migrations. Deployed `send-push` and `delete-account` with JWT verification enabled. Verified 30 public tables with RLS and both storage bucket definitions.
+- The hosted smoke test signed in eight synthetic users, checked guest and role boundaries, and sent four simultaneous requests for one announcement. One claim succeeded and three were suppressed. Verified away-club availability, same-team response visibility, exact negative standings points, precision constraints, and deletion of a disposable account. The only-admin deletion guard held. There were zero registered devices and zero pushes. Reset smoke-test alerts, replies and standings and retained seven synthetic accounts for phone testing.
+- [GitHub Checks 46973689724](https://github.com/seventhreehub/seventhree-hub/actions/runs/46973689724) passed for native-build preparation commit `423b8b3`. Expo authentication and Apple signing still gate the installable iPhone build. Native push delivery and external SMTP verification remain open. Stable main is `267738f`.
+
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
 - Removing a reported listing doesn't delete its photos from storage.
