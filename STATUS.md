@@ -1,6 +1,8 @@
 # STATUS (last updated 2 Dec 2026 by ChatGPT)
 
 ## Current position
+- **Phase 3 candidate is on `phase3-security-reliability`. Stable main is `267738f`.** The branch includes scoped membership and availability access, club push deduplication, cold-start tap handling, fractional standings and request reductions. The candidate SQL and Edge Function have been tested locally and await a staged Supabase run and the single device round in [OWNER_TODO.md](OWNER_TODO.md).
+- Verified the prior Phase 3 candidate `1b23c7b` passed strict [GitHub Checks 46948577340](https://github.com/seventhreehub/seventhree-hub/actions/runs/46948577340). Entries below describe earlier phases unless stated otherwise.
 - Phase 0 changes (privacy, safety, push, account deletion) are live on Supabase and in GitHub.
 - **Owner iPhone testing on 2 Dec 2026: 13 tests passed, 1 partial (password recovery email link points to localhost). Request-loop fix: 6/6 owner regression tests passed; automated checks passed; API logs show a substantial reduction in requests. Not launch-ready.**
 - Dependencies (commit 3d5e633): expo ~58.1.0, expo-notifications ~58.1.10, expo-splash-screen ~58.0.15 added.
@@ -14,7 +16,7 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 
 ## Open security audit findings
 - cross-spawn 7.1.2: updated to a patched version (patched from 7.1.0); the critical GHSA-ghv9-86vm-4v8m finding is no longer reported.
-- minimatch 10.2.6, 3 moderate findings (GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4, counted through the Expo dependency tree): potential denial of service via globparts amplification and an escape-output mismatch. Build-time tool; Expo intentionally stays on v10 (patched is v11). Decision: leave, re-check when Expo updates.
+- Fresh npm audit on 2 Dec 2026 reports 3 moderate, 0 high and 0 critical. Two minimatch advisories ([GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) and [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4)) propagate through `@expo/fingerprint@0.22.0` to Expo. It requires `minimatch ^10.2.6`; 11.0.8 or newer is needed for both advisories. Android and iOS Metro source maps contain neither minimatch nor cross-spawn. Keep the tested lockfile and reassess when Expo ships a compatible patch.
 - Do NOT run `npm audit fix --force` (it would downgrade Expo to 52).
 
 ## Recent changes
@@ -171,14 +173,27 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - Strict CI on phase3-security-reliability: npm ci, Expo Doctor, SDK compatibility and both JS bundle exports must pass. Removed continue-on-error; export labels no longer imply native compilation.
 - Push token registration checks the identity revision before permission prompts, after asynchronous permission/token retrieval and before/after the verified profile update. A failed/zero-row write no longer returns a successful token result.
 - Push invocation returns explicit success/partial/failure status; news, club announcement and availability handlers distinguish saved content from push submission. Expo ticket acceptance is not proof of phone delivery. Club secretary contact and availability timestamp writes verify affected rows.
-- Existing backend availability permission mismatch for away-club leaders remains; the client now reports failure instead of claiming success. Per-club availability, server deduplication, cold-start notification routing and retry policy require further backend review. No production DB changes in this commit. Device acceptance and CI pending.
+- Existing backend availability permission mismatch for away-club leaders remains; the client now reports failure instead of claiming success. Per-club availability, server deduplication, cold-start notification routing and retry policy require further backend review. No production DB changes in this commit. Device acceptance remains pending. Strict CI passed in run 46948577340.
 - Stable restore point 267738f; candidate only. No new dependencies or costs.
+
+## Phase 3D — privacy, delivery and standings candidate
+
+- The membership migration limits roster rows to the owner, approved teammates (approved rows only), scoped managers and global admins. Guest club secretary/manager display uses the existing public projection. The safe signed-in name lookup remains. Direct access to its underlying profile view is revoked. Account switches clear private club data and announcement drafts.
+- Announcements require the signed-in author and club authority. Reads are scoped to the chosen roles, author and authorised managers. Availability replies require approved membership in a participating club; a member can read their own and same-team replies. Global admins retain cross-club read access. The identity of a stored availability response is immutable.
+- Club announcement delivery claims the exact saved announcement once. Existing clients can still ask for their most recent post and share the same claim. Club availability claims are atomic per fixture and club with a 15-minute cooldown. The server updates the existing event-wide availability marker, including for away clubs. The marker can appear for both teams, and only the chosen club is pushed. Permission checks use the signed-in caller and the database's scoped permission functions.
+- Club alerts use generic lock-screen text. Expo acceptance and partial submission are reported separately from in-app saves. The server bounds individual transport calls and does not automatically retry claimed sends. Cold-start taps wait for the session and data, and local reminder writes run in sequence across refresh or account changes. Native delivery, Expo receipts and device token lifecycle remain separate verification work.
+- Standings accept negative and positive points with up to three decimal places. Postgres stores exact numeric values, preserves existing integers and rejects excess precision. Played remains a non-negative whole number. Quick adjustments preserve fractions and compare the original values before updating.
+- Guest startup skips the profile/member list and three private club requests. Independent reads run in parallel. Standings edits refresh the rows without fetching the league catalogue again. The club audience lookup uses a database join with token deduplication. The migration adds indexes for club membership lookup and recent announcements. Production request metrics remain to be measured after release.
+- Verification in Cloud on 2 Dec 2026: npm ci, Expo Doctor 20/20, Expo SDK package check, Android and iOS bundle exports, standings JavaScript typecheck and Deno typecheck. Local Postgres applied all three SQL files to a synthetic fixture assembled from live policy definitions. Assertions covered guest, pending, approved, scoped and global visibility, club announcement authorship/audience, away-team replies, claim restrictions and cooldown, retained integer values and exact decimal storage. Mocked Edge Function responses covered permission denial, repeat calls, token lookup failure, deduplicated recipients and partial/malformed Expo tickets. No real pushes or production writes.
+- A disposable Expo ESLint setup reported existing diagnostics in App.js. The repository has no lint or TypeScript configuration for the full app. The standings helper passed targeted lint and JavaScript typechecking, and the Edge Function passed Deno typechecking.
+- The migration directory contains historical extracts and does not bootstrap the complete live schema. For staging, first reconcile live migration versions and constraints against an isolated copy with synthetic accounts. Apply only the three Phase 3 migrations in order, verify grants and RLS, and deploy the candidate `send-push` with JWT verification enabled. Test the candidate app and Edge Function against that same environment. The existing production function cannot confirm the candidate availability marker.
+- Launch status remains pending. Privacy and terms pages both returned HTTP 200 on 2 Dec 2026. The candidate privacy wording describes scoped rosters and availability and requires the Federation's review alongside the existing legal text. Custom SMTP, email confirmation/recovery, native notifications, Android system appearance and the release distribution decision remain open. See the consolidated round in [OWNER_TODO.md](OWNER_TODO.md).
 
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
 - Removing a reported listing doesn't delete its photos from storage.
 - No ban-user tool yet.
-- Membership records (`user_roles`) are readable by anyone including guests; decide if acceptable.
+- The live backend still has publicly readable membership rows. The Phase 3 staging candidate scopes access before release.
 - Supabase advisor: the two "public" views are intentionally security-definer; `is_admin`, `has_club_role`, `is_approved_club_member` must stay callable because database rules use them.
-- Announcements re-send if the button is pressed twice within 15 minutes.
-- Not started: splitting up App.js (Phase 1) and new features (Phase 2).
+- The live legacy backend can resend an announcement within 15 minutes. The Phase 3 staging candidate claims each announcement once.
+- App.js still contains most screen logic. Broader modularisation remains outside this Phase 3 batch.

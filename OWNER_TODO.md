@@ -1,39 +1,24 @@
-# Owner to-do list (things only you can do)
+# Owner checklist for Phase 3
 
-None of these cost money. Do them in this order. Ask ChatGPT to walk you through any step.
+The current candidate is on `phase3-security-reliability`. Stable main is at `267738f`. Launch stays on hold until the candidate passes the checks below. Use test accounts, clubs and fixtures in one controlled environment. Keep access credentials out of messages and commits.
 
-## 1. Test the app (before anything else)
-Follow the checklist in `STATUS.md`. Tell Claude exactly what you see if anything fails.
+## One consolidated phone round
 
-## 2. Make "Forgot password" work
-The app asks people for a code from their email. Supabase's default reset email only contains a link, so it must be changed once:
-1. Supabase dashboard → your project → **Authentication** → **Emails** (Email Templates) → **Reset Password**.
-2. Add this line somewhere in the message: `<p>Your SevenThree Hub reset code is <strong>{{ .Token }}</strong></p>`
-3. Save.
+Run this round once the candidate app and server changes are both set up on an isolated Supabase test environment. Use Expo Go for supported app flows and a native development or standalone build for push, splash and Android appearance. Check iPhone and Android in the same round where devices are available.
 
-## 3. Decide about email confirmation
-Authentication → Sign In / Providers → Email → **Confirm email**.
-- **On** (recommended before launch): new people must click a link or enter a code in their email first. The app handles this.
-- **Off**: easier while you are testing.
+| Check | What should happen |
+| --- | --- |
+| Guest and sign-in | Clubs, official club leader names, public fixtures, news, standings and marketplace listings load. Private roster rows, availability, announcements, contact details and marketplace comments stay hidden. Sign in, pull to refresh, leave the app idle for five minutes, then switch accounts. The new session shows its own data. |
+| Member and scoped admin | Check an approved teammate, a pending applicant, a member in another club, a scoped club manager and a global admin. Approved teammates can see each other's club roles. Pending applications are visible to the applicant and authorised managers. Ordinary members cannot see others’ emails. Approve or remove a test membership, then check that access changes on refresh. |
+| Announcements and availability | As a club leader, post a notice for one role. The intended audience sees it. Double-tap Publish and check that one notice and at most one push were submitted. Open availability for the home and away clubs separately. Repeat for one club within 15 minutes. The two clubs can receive separate alerts, and the repeat is suppressed. Confirm Going and Not Going with test members on both teams. Each sees the relevant same-team replies. Ordinary members cannot send club alerts. |
+| Standings and fixtures | With a test team, add 2.5 points and edit to −0.125. Apply a quick points adjustment and check the fraction, ranking and saved value after restarting. Played rejects fractions. Points reject more than three decimal places. Check a scoped standings admin can edit only the assigned league. Confirm existing whole-number rows, fixture editing, scoring and follows still work. |
+| Native notification delivery | Receive an announcement, availability alert, result alert, targeted news alert and seller comment alert on opted-in test accounts only. Test one tap with the app open and each route from a fully closed app. Confirm settings and blocks where applicable suppress alerts, private text stays off the lock screen, and switching accounts does not expose the prior account's content. Verify local match reminders separately. |
+| Native appearance and launch | Check splash, Android icon masks, Light/Dark/System, glass fallback and keyboard clearance. On throwaway accounts verify confirmation, reset-code delivery and password change, then Delete My Account. Verify privacy and terms links from the app and release listing. |
 
-## 4. Set up a proper email sender before launch
-Supabase's built-in email sender is meant for testing only. It is heavily limited, and may only deliver to addresses on your own team. Before real users sign up, connect a free email provider under Authentication → SMTP Settings (Resend and Brevo both have free tiers; check Supabase's current guidance). Until then, sign-up confirmations and password resets may not reach real members.
+Record pass, fail or skipped for each row, with device, build and branch commit. Capture the screen or exact message for failures. Test only with accounts and recipients you control.
 
-## 5. Put the privacy and terms pages online (needed for the app stores)
-1. On GitHub: repository → **Settings** → **Pages** → Source: **Deploy from a branch** → Branch **main**, folder **/docs** → Save.
-2. After a minute your pages will be at `https://<your-github-name>.github.io/<repo-name>/privacy.html` and `.../terms.html`.
-3. Keep those two links safe: Apple and Google ask for a privacy policy link.
+## Release decisions and access
 
-## 6. Get the Cycle Speedway Federation to read `legal.js`
-It describes what the app really does today. Check: who is named as responsible for the app and its data, the wording about children, and the contact email. If anything changes, tell Claude and the pages and in-app text will be updated together.
-
-## 7. Replace the placeholder Android icons
-`assets/android-icon-background.png` (blue grid) and `assets/android-icon-monochrome.png` (grey chevron) are Expo's defaults. `assets/android-icon-foreground.png` fills the whole square, so Android's round mask will cut the edges off; the "7-3" needs to sit inside the middle two thirds. Send Claude your artwork (or the original logo files) and it will tell you exactly what sizes are needed.
-
-## 8. Supabase free plan pauses
-A free Supabase project pauses after about a week without activity. Fine for testing. Before launch decide how you will keep it awake (or whether the charity will fund the cheapest paid plan).
-
-## 9. App store fees (later)
-- **Apple:** apply for the non-profit fee waiver when ready (usually needs a free D-U-N-S number for the charity). Check Apple's current rules.
-- **Google Play:** has a one-off registration fee.
-- Until then, testers use Expo Go.
+- **Email setup.** Custom SMTP is still needed for reliable confirmation and recovery. Choose a provider's free tier after checking its sender and volume limits. With custom SMTP active, set the reset email template to include `<p>Your SevenThree Hub reset code is <strong>{{ .Token }}</strong></p>`. Enable confirmation for launch and verify both flows with an address outside the project team. Supabase restricts auth email template customisation on new Free projects using its default sender. [Supabase email template change](https://supabase.com/changelog/46599-changes-to-email-template-customisation-on-free-tier)
+- **Legal review.** Ask the Cycle Speedway Federation to verify the data-controller name, safeguarding wording, contact address and updated roster privacy. The published pages are already reachable. [Privacy notice](https://seventhreehub.github.io/seventhree-hub/privacy.html) · [Terms](https://seventhreehub.github.io/seventhree-hub/terms.html)
+- **Distribution.** Keep development at £0. Verify Apple nonprofit fee-waiver eligibility and Google Play registration costs before creating any paid account. Confirm a release approach that handles the Supabase Free project inactivity pause. Android icon assets are already configured. Physical appearance and native system-theme support still need verification.

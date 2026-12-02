@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useEffectEvent, useRef } from 'react';
 import {
   Text,
   View,
@@ -28,6 +28,7 @@ import * as Device from 'expo-device';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import { supabase } from './supabase';
+import { adjustStandingsPoints, parseStandingsPoints } from './standingsPoints';
 import {
   useTheme,
   ThemeProvider,
@@ -352,6 +353,7 @@ function MainApp() {
   const [userClubMemberships, setUserClubMemberships] = useState([]);
   const [allProfiles, setAllProfiles] = useState([]);
   const [allUserRoles, setAllUserRoles] = useState([]);
+  const [publicClubLeaders, setPublicClubLeaders] = useState([]);
 
   // Training & Match Scheduling
   const [clubEvents, setClubEvents] = useState([]);
@@ -394,16 +396,25 @@ function MainApp() {
       .catch(() => {});
   }, []);
 
-  // Keep on-phone reminders in step with the fixtures you have said you are going to
+  // Serialise native reminder writes so a refresh cannot overlap sign-out or a
+  // newer availability response.
+  const reminderSync = useRef(Promise.resolve());
   useEffect(() => {
-    syncMatchReminders();
-  }, [clubEvents, eventAvailability, matchRemindersOn, session?.user?.id]);
+    const revision = authIdentity.current.revision;
+    let cancelled = false;
+    const isCurrent = () => !cancelled && authIdentity.current.revision === revision;
+    reminderSync.current = reminderSync.current.then(() => syncMatchReminders(isCurrent));
+    return () => { cancelled = true; };
+  }, [clubEvents, eventAvailability, matchRemindersOn, activeUserId]);
   const [replyingToPost, setReplyingToPost] = useState(null);
   const [replyText, setReplyText] = useState('');
   const [replyImageUri, setReplyImageUri] = useState(null);
   const [sendingReply, setSendingReply] = useState(false);
 
-  const notificationResponseListener = useRef();
+  const [notificationResponse, setNotificationResponse] = useState(null);
+  const handledNotification = useRef(null);
+  const announcementBusy = useRef(false);
+  const availabilityPushBusy = useRef(false);
 
   function buildAppDeepLink(routePath) {
     return `seventhreehub://${routePath}`;
@@ -555,6 +566,12 @@ function MainApp() {
         setUserClubMemberships([]);
         setAllProfiles([]);
         setAllUserRoles([]);
+        setClubEvents(events => events.filter(event => event.event_type === 'match'));
+        setChannels(channels => channels.filter(channel => channel.scope !== 'club'));
+        setViewingClub(null);
+        setManagingClub(null);
+        setAnnTitle('');
+        setAnnBody('');
         setEventAvailability([]);
         setClubAnnouncements([]);
         setDismissedAnnouncementIds([]);
@@ -616,7 +633,7 @@ function MainApp() {
       await Promise.all([
         fetchPublicData(),
         fetchMarketplaceListings(),
-        fetchClubEventsAndAvailability(activeUserId),
+        fetchClubEventsAndAvailability(),
         fetchLeagueStandings(),
         fetchNews(),
         ...(activeUserId ? [
@@ -632,22 +649,43 @@ function MainApp() {
     loadForIdentity().catch((error) => console.warn('SevenThree Hub data load failed', error?.message)).finally(()=>{if(authIdentity.current.revision===revision)setHomeDataLoading(false);});
   }, [authReady, activeUserId]);
 
-  // Notification taps need the current club list and session, not a new
-  // authentication subscription or another full data load.
+  const routeNotification = useEffectEvent(response => {
+    const data = response.notification.request.content.data;
+    if (data?.news) {
+      setActiveSection('news');
+      fetchNews();
+    } else if (activeUserId && typeof data?.clubId === 'string') {
+      jumpToClubHubById(data.clubId);
+    } else if (activeUserId && typeof data?.eventId === 'string') {
+      if (data.matchResult) openResultNotification(data.eventId);
+      else setActiveSection('hub');
+    } else if (activeUserId && typeof data?.listingId === 'string') {
+      openMarketplaceNotification(data.listingId);
+    }
+  });
+
+  // Expo also supplies the response that launched a terminated app.
   useEffect(() => {
-    notificationResponseListener.current =
-      Notifications.addNotificationResponseReceivedListener((response) => {
-        const data = response.notification.request.content.data;
-        if (data?.clubId) jumpToClubHubById(data.clubId);
-        else if (data?.news) {setActiveSection('news');fetchNews();}
-        else if (data?.eventId&&data?.matchResult&&activeUserId) openResultNotification(data.eventId);
-        else if (data?.eventId) setActiveSection('hub');
-        else if (data?.listingId && activeUserId) openMarketplaceNotification(data.listingId);
-      });
-    return () => {
-      if (notificationResponseListener.current) notificationResponseListener.current.remove();
-    };
-  }, [clubs, activeUserId]);
+    if (Platform.OS === 'web') return;
+    const subscription = Notifications.addNotificationResponseReceivedListener(setNotificationResponse);
+    return () => subscription.remove();
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS === 'web' || !authReady || homeDataLoading) return;
+    if (authIdentity.current.userId !== activeUserId) return;
+    const response = notificationResponse ?? Notifications.getLastNotificationResponse();
+    if (!response) return;
+    const request = response.notification.request;
+    if (handledNotification.current === request.identifier) return;
+    const frame = requestAnimationFrame(() => {
+      if (authIdentity.current.userId !== activeUserId) return;
+      handledNotification.current = request.identifier;
+      Notifications.clearLastNotificationResponse();
+      if (response.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER) routeNotification(response);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [authReady, homeDataLoading, notificationResponse, activeUserId, clubs]);
 
   async function registerForPushNotificationsAsync(userId) {
     const revision=authIdentity.current.revision;
@@ -697,47 +735,29 @@ function MainApp() {
 
   async function fetchPublicData() {
     const revision = authIdentity.current.revision;
-    const logoRead=++logoRequest.current;
-    const [{data:clubData},{data:logoData,error:logoError}]=await Promise.all([supabase.from('clubs').select('*').order('name'),supabase.from('club_logos').select('club_id,object_path')]);
+    const signedIn = !!authIdentity.current.userId;
+    const logoRead = ++logoRequest.current;
+    const [clubsResult, logosResult, channelsResult, leadersResult, profilesResult, rolesResult] = await Promise.all([
+      supabase.from('clubs').select('*').order('name'),
+      supabase.from('club_logos').select('club_id,object_path'),
+      supabase.from('discussion_channels').select('*').order('scope').order('title'),
+      supabase.from('club_leaders_public').select('club_id,full_name,roles'),
+      signedIn ? supabase.rpc('app_list_profiles') : null,
+      signedIn ? supabase.from('user_roles').select('id,user_id,club_id,roles,status') : null,
+    ]);
+
     if (authIdentity.current.revision !== revision) return;
-    if(!logoError&&logoData&&logoRead===logoRequest.current)setClubLogoPaths(Object.fromEntries(logoData.map(row=>[row.club_id,row.object_path])));
-    if (clubData) {
-      setClubs(clubData);
-      if (clubData.length > 0) setAdminAssignClubId((current) => current || clubData[0].id);
+    if (logosResult.data && logoRead === logoRequest.current) {
+      setClubLogoPaths(Object.fromEntries(logosResult.data.map(row => [row.club_id, row.object_path])));
     }
-
-    const { data: channelData } = await supabase
-      .from('discussion_channels')
-      .select('*')
-      .order('scope')
-      .order('title');
-    if (authIdentity.current.revision !== revision) return;
-    if (channelData) setChannels(channelData);
-
-    // Signed-in members get names (admins also get emails) from a safe server function.
-    // Guests only see club secretaries and managers.
-    const { data: listData, error: listErr } = await supabase.rpc('app_list_profiles');
-    if (authIdentity.current.revision !== revision) return;
-    if (!listErr && Array.isArray(listData)) {
-      setAllProfiles(listData);
-    } else {
-      const { data: leaders } = await supabase.from('club_leaders_public').select('user_id, full_name');
-      const seen = new Set();
-      const leaderProfiles = [];
-      (leaders || []).forEach((l) => {
-        if (l.user_id && !seen.has(l.user_id)) {
-          seen.add(l.user_id);
-          leaderProfiles.push({ id: l.user_id, full_name: l.full_name, email: null, base_roles: [] });
-        }
-      });
-      if (authIdentity.current.revision !== revision) return;
-      setAllProfiles(leaderProfiles);
+    if (clubsResult.data) {
+      setClubs(clubsResult.data);
+      if (clubsResult.data.length) setAdminAssignClubId(current => current || clubsResult.data[0].id);
     }
-
-    const { data: rolesData } = await supabase
-      .from('user_roles')
-      .select('id, user_id, club_id, roles, status');
-    if (authIdentity.current.revision === revision && rolesData) setAllUserRoles(rolesData);
+    if (channelsResult.data) setChannels(channelsResult.data);
+    if (leadersResult.data) setPublicClubLeaders(leadersResult.data);
+    if (profilesResult?.data) setAllProfiles(profilesResult.data);
+    if (rolesResult?.data) setAllUserRoles(rolesResult.data);
   }
 
   async function fetchLeagueCatalog() {
@@ -777,13 +797,14 @@ function MainApp() {
     }
   }
 
-  async function fetchLeagueStandings() {
-    await fetchLeagueCatalog();
-    const { data } = await supabase
-      .from('league_standings')
-      .select('*')
-      .order('league_points', { ascending: false })
-      .order('played', { ascending: true });
+  async function fetchLeagueStandings({ includeCatalog = true } = {}) {
+    const [{ data }] = await Promise.all([
+      supabase.from('league_standings')
+        .select('id,region_group,league_name,team_name,played,league_points,season_year,updated_at')
+        .order('league_points', { ascending: false })
+        .order('played', { ascending: true }),
+      includeCatalog ? fetchLeagueCatalog() : null,
+    ]);
     if (data) setStandingsRows(data);
   }
 
@@ -1047,11 +1068,12 @@ function MainApp() {
     AsyncStorage.setItem('sth.matchReminders', val ? 'on' : 'off').catch(() => {});
   }
 
-  async function syncMatchReminders() {
+  async function syncMatchReminders(isCurrent) {
     try {
-      if (Platform.OS === 'web') return;
+      if (Platform.OS === 'web' || !isCurrent()) return;
       const scheduled = await Notifications.getAllScheduledNotificationsAsync();
       for (const n of scheduled) {
+        if (!isCurrent()) return;
         if (String(n.identifier).startsWith(REMINDER_PREFIX)) {
           await Notifications.cancelScheduledNotificationAsync(n.identifier);
         }
@@ -1076,6 +1098,7 @@ function MainApp() {
         for (const slot of slots) {
           const when = start - slot.ms;
           if (when <= now + 60 * 1000) continue;
+          if (!isCurrent()) return;
           await Notifications.scheduleNotificationAsync({
             identifier: `${REMINDER_PREFIX}${ev.id}:${slot.tag}`,
             content: {
@@ -1179,39 +1202,20 @@ function MainApp() {
     if (authIdentity.current.revision === revision) await fetchAdminGrants();
   }
 
-  async function fetchClubEventsAndAvailability(explicitUserId = null) {
-    const revision = authIdentity.current.revision;
-    const { data: eventsData } = await supabase
-      .from('club_events')
-      .select('*')
-      .order('event_timestamp', { ascending: true, nullsFirst: false });
-    if (authIdentity.current.revision !== revision) return;
-    if (eventsData) setClubEvents(eventsData);
+  async function fetchClubEventsAndAvailability() {
+    const { revision, userId } = authIdentity.current;
+    const [events, availability, announcements, dismissals] = await Promise.all([
+      supabase.from('club_events').select('*').order('event_timestamp', { ascending: true, nullsFirst: false }),
+      userId ? supabase.from('event_availability').select('event_id,user_id,status') : null,
+      userId ? supabase.from('club_announcements').select('*').order('created_at', { ascending: false }) : null,
+      userId ? supabase.from('club_announcement_dismissals').select('announcement_id').eq('user_id', userId) : null,
+    ]);
 
-    const { data: availData } = await supabase.from('event_availability').select('*');
     if (authIdentity.current.revision !== revision) return;
-    if (availData) setEventAvailability(availData);
-
-    const { data: annData } = await supabase
-      .from('club_announcements')
-      .select('*')
-      .order('created_at', { ascending: false });
-    if (authIdentity.current.revision !== revision) return;
-    if (annData) setClubAnnouncements(annData);
-
-    const activeUserId = explicitUserId || session?.user?.id;
-    if (activeUserId) {
-      const { data: dismissalData } = await supabase
-        .from('club_announcement_dismissals')
-        .select('announcement_id')
-        .eq('user_id', activeUserId);
-      if (authIdentity.current.revision !== revision) return;
-      if (dismissalData) {
-        setDismissedAnnouncementIds(dismissalData.map((d) => d.announcement_id));
-      }
-    } else {
-      setDismissedAnnouncementIds([]);
-    }
+    if (events.data) setClubEvents(events.data);
+    if (availability?.data) setEventAvailability(availability.data);
+    if (announcements?.data) setClubAnnouncements(announcements.data);
+    if (dismissals?.data) setDismissedAnnouncementIds(dismissals.data.map(row => row.announcement_id));
   }
 
   function showPermissionWarning({ title, reason, actionLabel, onAction }) {
@@ -1302,27 +1306,10 @@ function MainApp() {
     return isApprovedMemberOfClub(channel.club_id);
   }
 
-  function getClubSecretaries(clubId) {
-    return allUserRoles
-      .filter(
-        (ur) =>
-          ur.club_id === clubId &&
-          ur.status === 'approved' &&
-          (ur.roles || []).includes('club_secretary')
-      )
-      .map((row) => allProfiles.find((p) => p.id === row.user_id)?.full_name)
-      .filter(Boolean);
-  }
-
-  function getClubManagers(clubId) {
-    return allUserRoles
-      .filter(
-        (ur) =>
-          ur.club_id === clubId &&
-          ur.status === 'approved' &&
-          (ur.roles || []).includes('manager')
-      )
-      .map((row) => allProfiles.find((p) => p.id === row.user_id)?.full_name)
+  function getClubLeaders(clubId, role) {
+    return publicClubLeaders
+      .filter(leader => leader.club_id === clubId && leader.roles.includes(role))
+      .map(leader => leader.full_name)
       .filter(Boolean);
   }
 
@@ -1452,35 +1439,53 @@ function MainApp() {
   }
 
   async function handleSendClubAnnouncement() {
-    if (!managingClub || !session?.user || !canSendClubNotifications(managingClub.id)) return;
+    if (announcementBusy.current || !managingClub || !session?.user || !canSendClubNotifications(managingClub.id)) return;
     if (!annTitle.trim() || !annBody.trim()) {
       Alert.alert('Missing details', 'Please enter both an announcement headline and message.');
       return;
     }
+
+    const clubId = managingClub.id;
+    const revision = authIdentity.current.revision;
+    announcementBusy.current = true;
     setSendingAnnouncement(true);
-    const { error } = await supabase.from('club_announcements').insert({
-      club_id: managingClub.id,
-      author_id: session.user.id,
-      title: annTitle.trim(),
-      body: annBody.trim(),
-      target_roles: annTargetRoles,
-    });
+    try {
+      const { data, error } = await supabase.from('club_announcements').insert({
+        club_id: clubId,
+        author_id: session.user.id,
+        title: annTitle.trim(),
+        body: annBody.trim(),
+        target_roles: annTargetRoles,
+      }).select('id').single();
+      if (authIdentity.current.revision !== revision) return;
+      if (error || !data) {
+        Alert.alert('Could not send announcement', error?.message || 'Check the club announcements before trying again.');
+        return;
+      }
 
-    if (error) {
-      Alert.alert('Could not send announcement', error.message);
+      setAnnTitle('');
+      setAnnBody('');
+      const push = await requestServerPush({ kind: 'announcement', club_id: clubId, announcement_id: data.id });
+      if (authIdentity.current.revision !== revision) return;
+      await Promise.all([
+        recordAuditLog('create_announcement', 'club_announcement', clubId, annTitle.trim()),
+        fetchClubEventsAndAvailability(),
+      ]);
+      if (authIdentity.current.revision !== revision) return;
+      const status = !push.ok || push.partial
+        ? 'Some or all phone alerts could not be submitted. Do not repost just to retry.'
+        : push.duplicate ? 'The alert was already processed.'
+        : push.recipients === 0 ? 'No eligible push tokens were found.'
+        : 'Phone alerts were submitted to the notification service.';
+      Alert.alert('Announcement published', status);
+    } catch {
+      if (authIdentity.current.revision === revision) {
+        Alert.alert('Announcement request unconfirmed', 'Check the club announcements before trying again.');
+      }
+    } finally {
+      announcementBusy.current = false;
       setSendingAnnouncement(false);
-      return;
     }
-
-    await recordAuditLog('create_announcement', 'club_announcement', managingClub.id, annTitle.trim());
-
-    const push=await requestServerPush({kind:'announcement',club_id:managingClub.id});
-
-    setAnnTitle('');
-    setAnnBody('');
-    await fetchClubEventsAndAvailability();
-    setSendingAnnouncement(false);
-    Alert.alert('Announcement published',!push.ok||push.partial?'The notice is saved in the app, but some or all phone alerts could not be submitted. Do not repost just to retry.':push.recipients===0?'The notice is saved in the app. No eligible push tokens were found.':'The notice is saved in the app. Phone alerts were submitted to the notification service; delivery is not guaranteed.');
   }
 
   async function handleDismissAnnouncement(announcementId) {
@@ -1870,18 +1875,33 @@ function MainApp() {
 
   async function sendAvailabilityNotification(eventObj, specificClubId = null) {
     const targetClubId = specificClubId || eventObj.club_id;
-    const {data,error}=await supabase.from('club_events').update({notification_sent_at:new Date().toISOString()}).eq('id',eventObj.id).select('id').maybeSingle();
+    if (availabilityPushBusy.current || !targetClubId || !canSendClubNotifications(targetClubId)) return;
 
-    if(error||!data){
-      Alert.alert('Availability not announced',error?.message||'Permission denied or event unavailable.');
-      return;
+    const revision = authIdentity.current.revision;
+    availabilityPushBusy.current = true;
+    try {
+      const push = await requestServerPush({
+        kind: 'event', event_id: eventObj.id, club_id: targetClubId,
+      });
+      if (authIdentity.current.revision !== revision) return;
+      await fetchClubEventsAndAvailability();
+      if (authIdentity.current.revision !== revision) return;
+
+      if (!push.ok || !push.availability_opened) {
+        return Alert.alert('Availability request unconfirmed', 'Check the fixture status before trying again.');
+      }
+      const status = push.duplicate ? 'An alert for this club was already processed recently.'
+        : push.partial ? 'Some or all phone alerts could not be submitted.'
+        : push.recipients === 0 ? 'No eligible push tokens were found.'
+        : 'Phone alerts were submitted to the notification service.';
+      Alert.alert('Availability opened', status);
+    } catch {
+      if (authIdentity.current.revision === revision) {
+        Alert.alert('Availability request unconfirmed', 'Check the fixture status before trying again.');
+      }
+    } finally {
+      availabilityPushBusy.current = false;
     }
-
-    await fetchClubEventsAndAvailability();
-    const clubName = clubs.find((c) => c.id === targetClubId)?.name || 'Club';
-
-    const push=await requestServerPush({kind:'event',event_id:eventObj.id,club_id:targetClubId});
-    Alert.alert('Availability opened',!push.ok||push.partial?'Availability is saved, but some or all phone alerts could not be submitted.':push.recipients===0?'Availability is saved. No eligible push tokens were found.':`Availability is saved for ${clubName}. Phone alerts were submitted; delivery is not guaranteed.`);
   }
 
   async function setRiderAvailability(eventId, status) {
@@ -1908,9 +1928,11 @@ function MainApp() {
     if(standingsWriteBusy.current)return;
     if(!canManageSelectedStandings||!session?.user?.id||isGuest)return Alert.alert('Permission denied','Select a league for which you have standings permission.');
     if(!stTeamName.trim())return Alert.alert('Missing team','Please enter a team / club name.');
-    if(!/^\d+$/.test(stPlayed.trim())||! /^-?\d+$/.test(stPoints.trim()))return Alert.alert('Check numbers','Played must be a non-negative whole number. Points must be a whole number.');
-    const played=Number(stPlayed),points=Number(stPoints);
-    if(!Number.isInteger(played)||!Number.isInteger(points)||played<0||played>2147483647||points < -2147483648||points>2147483647)return Alert.alert('Check numbers','Played or points is outside the supported range.');
+    const played = Number(stPlayed);
+    const points = parseStandingsPoints(stPoints);
+    if (!/^\d+$/.test(stPlayed.trim()) || !Number.isInteger(played) || played > 2147483647 || points === null) {
+      return Alert.alert('Check numbers', 'Played must be a non-negative whole number. Points may have up to three decimal places.');
+    }
     const league=selectedStandingsLeague,season=selectedStandingsSeason;
     if(!activeRegionLeaguesSorted.includes(league))return Alert.alert('Select a league','Select a valid league in this category.');
     const editRow=standingEditId?standingsRows.find(r=>r.id===standingEditId&&r.league_name===league&&r.season_year===season):null;
@@ -1927,22 +1949,25 @@ function MainApp() {
       await recordAuditLog('update_standings','league_standings',result.data.id,'['+season+'] '+(editRow?'Edited ':'Added ')+fields.team_name+' ('+points+' pts)');
       if(authIdentity.current.revision!==revision)return;
       resetStandingDraft();
-      await fetchLeagueStandings();
+      await fetchLeagueStandings({ includeCatalog: false });
       if(authIdentity.current.revision===revision)Alert.alert('Standings saved',fields.team_name+' — '+league+' ('+season+').');
     }catch(error){if(authIdentity.current.revision===revision)Alert.alert('Save failed',error?.message||'Refresh the standings before retrying.');}
     finally{standingsWriteBusy.current=false;setSavingStandings(false);}
   }
   async function adjustStandingRow(rowObj, ptsDelta, playedDelta=0){
     if(!session?.user?.id||isGuest||!hasGrant('manage_standings',null,rowObj.league_name)||standingsWriteBusy.current)return;
+    const points = adjustStandingsPoints(rowObj.league_points, ptsDelta);
+    const played = Math.max(0, rowObj.played + playedDelta);
+    if (points === null || played > 2147483647) return Alert.alert('Check numbers', 'This adjustment exceeds the supported range.');
     const revision=authIdentity.current.revision;
     standingsWriteBusy.current=true;setSavingStandings(true);
     try{
       const {data,error}=await supabase.from('league_standings').update({
-        league_points:(rowObj.league_points||0)+ptsDelta,played:Math.max(0,(rowObj.played||0)+playedDelta),updated_at:new Date().toISOString()
+        league_points:points,played,updated_at:new Date().toISOString()
       }).eq('id',rowObj.id).eq('played',rowObj.played).eq('league_points',rowObj.league_points).select('id').maybeSingle();
       if(authIdentity.current.revision!==revision)return;
-      if(error||!data){Alert.alert('Update failed',error?.message||'The row changed or permission was revoked. Refresh and try again.');await fetchLeagueStandings();return;}
-      await fetchLeagueStandings();
+      if(error||!data){Alert.alert('Update failed',error?.message||'The row changed or permission was revoked. Refresh and try again.');await fetchLeagueStandings({ includeCatalog: false });return;}
+      await fetchLeagueStandings({ includeCatalog: false });
     }catch(error){if(authIdentity.current.revision===revision)Alert.alert('Update failed',error?.message||'Please refresh.');}
     finally{standingsWriteBusy.current=false;setSavingStandings(false);}
   }
@@ -1957,7 +1982,7 @@ function MainApp() {
         const {data,error}=await supabase.from('league_standings').delete().eq('id',rowId).select('id').maybeSingle();
         if(authIdentity.current.revision!==revision)return;
         if(error||!data)return Alert.alert('Remove failed',error?.message||'The row is unavailable or permission was revoked.');
-        resetStandingDraft();await fetchLeagueStandings();
+        resetStandingDraft();await fetchLeagueStandings({ includeCatalog: false });
       }catch(error){if(authIdentity.current.revision===revision)Alert.alert('Remove failed',error?.message||'Please try again.');}
       finally{standingsWriteBusy.current=false;setSavingStandings(false);}
     }}]);
@@ -3465,8 +3490,8 @@ function MainApp() {
   }
 
   function renderClubHubView(backLabel) {
-    const secretaries = getClubSecretaries(viewingClub.id);
-    const managers = getClubManagers(viewingClub.id);
+    const secretaries = getClubLeaders(viewingClub.id, 'club_secretary');
+    const managers = getClubLeaders(viewingClub.id, 'manager');
     const approvedClubMembers = allUserRoles.filter(
       (ur) => ur.club_id === viewingClub.id && ur.status === 'approved'
     );
@@ -3820,7 +3845,7 @@ function MainApp() {
                     <Text style={styles.cardTag}>
                       {ev.event_type === 'training' ? 'TRAINING' : (ev.competition || 'FIXTURE').toUpperCase()} • {ev.event_date}
                     </Text>
-                    {ev.notification_sent_at && <Text style={styles.statusText}>Announced ✓</Text>}
+                    {ev.notification_sent_at && <Text style={styles.statusText}>Availability open ✓</Text>}
                   </View>
                   <Text style={styles.membershipClub}>{ev.title}</Text>
                   <Text style={{ color: BRAND.green, fontSize: 12, fontWeight: '700', marginTop: 6 }}>
@@ -3835,9 +3860,7 @@ function MainApp() {
                     onPress={() => sendAvailabilityNotification(ev, managingClub.id)}
                   >
                     <Text style={styles.manageClubBtnText}>
-                      {ev.notification_sent_at
-                        ? '📣 Re-Announce to Team (Open Availability)'
-                        : '📣 Announce to Team & Open Availability'}
+                      📣 Open Availability & Alert This Club
                     </Text>
                   </TouchableOpacity>}
                 </View>

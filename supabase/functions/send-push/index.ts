@@ -1,8 +1,8 @@
 // SevenThree Hub: sends push notifications on behalf of signed-in members.
 // The phone never sees anyone else's push token. This function checks who is
 // asking, works out who should be told, and talks to Expo's push service.
-// ALREADY DEPLOYED to the live project. Kept here as the source of record.
-import { createClient } from 'npm:@supabase/supabase-js@2';
+// Phase 3 candidate. Deploy only with the club push claims migration.
+import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -15,7 +15,7 @@ const isToken = (t: unknown): t is string =>
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
-type Flag = 'notify_announcements' | 'notify_events' | 'notify_marketplace';
+const isId = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'Use POST' }, 405);
@@ -37,145 +37,109 @@ Deno.serve(async (req) => {
   let body: Record<string, unknown>;
   try {
     body = await req.json();
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'Bad request' }, 400);
   } catch {
     return json({ error: 'Bad request' }, 400);
   }
 
-  // 2. What are they allowed to do?
-  const { data: prof } = await db.from('profiles').select('base_roles').eq('id', caller).maybeSingle();
-  const { data: myRows } = await db
-    .from('user_roles')
-    .select('club_id, roles, status')
-    .eq('user_id', caller);
-  const { data: myGrants } = await db
-    .from('admin_grants')
-    .select('permission, scope_type, scope_value')
-    .eq('user_id', caller)
-    .is('revoked_at', null);
-  const rows = myRows ?? [];
-  const grants = myGrants ?? [];
-  const baseRoles: string[] = prof?.base_roles ?? [];
-  const isAdmin = baseRoles.includes('admin') || rows.some((r) => r.status === 'approved' && (r.roles ?? []).includes('admin'));
-  const leadsClub = (clubId: string) =>
-    rows.some(
-      (r) =>
-        r.club_id === clubId &&
-        r.status === 'approved' &&
-        (r.roles ?? []).some((x: string) => x === 'club_secretary' || x === 'manager'),
-    );
-
-  // Same rules as the database function has_permission()
-  const hasPerm = async (perm: string, clubId?: string | null, league?: string | null) => {
-    if (isAdmin) return true;
-    const mine = grants.filter((g) => g.permission === perm);
-    if (mine.length === 0) return false;
-    if (mine.some((g) => g.scope_type === 'global')) return true;
-    if (clubId && mine.some((g) => g.scope_type === 'club' && g.scope_value === clubId)) return true;
-    if (league) {
-      const {data:l}=await db.from('leagues').select('id').eq('name',league).maybeSingle();
-      if(l&&mine.some(g=>g.scope_type==='league'&&g.scope_value===l.id))return true;
-    }
-    const regions = mine.filter((g) => g.scope_type === 'region').map((g) => g.scope_value);
-    if (regions.length > 0) {
-      if (clubId) {
-        const { data: c } = await db.from('clubs').select('region').eq('id', clubId).maybeSingle();
-        if (c?.region && regions.includes(c.region)) return true;
-      }
-      if (league) {
-        const { data: l } = await db.from('leagues').select('region').eq('name', league).maybeSingle();
-        if (l?.region && regions.includes(l.region)) return true;
-      }
-    }
-    return false;
+  // Use the same permission functions as RLS, with the caller's JWT.
+  const hasPerm = async (permission: string, clubId: string | null = null, league: string | null = null) => {
+    const { data } = await userClient.rpc('has_permission', { p_perm: permission, p_club: clubId, p_league: league });
+    return data === true;
   };
-
-  // Push tokens for a list of users who have not switched this alert type off
-  const tokensFor = async (ids: string[], flag: Flag) => {
-    if (ids.length === 0) return [] as string[];
-    const { data } = await db
-      .from('profiles')
-      .select('expo_push_token')
-      .in('id', ids)
-      .or(`${flag}.is.null,${flag}.eq.true`);
-    return (data ?? []).map((p) => p.expo_push_token).filter(isToken);
+  const leadsClub = async (clubId: string) => {
+    const { data } = await userClient.rpc('has_club_role', {
+      target_club: clubId,
+      required_roles: ['club_secretary', 'manager'],
+    });
+    return data === true;
+  };
+  const clubTokens = async (clubId: string, roles: string[] | null) => {
+    const tokens: string[] = [];
+    for (let offset = 0; ; offset += 1000) {
+      const { data, error } = await db.rpc('club_push_tokens', {
+        p_club_id: clubId, p_caller: caller, p_roles: roles,
+      }).order('token').range(offset, offset + 999);
+      if (error) return null;
+      tokens.push(...(data ?? []).map((row: { token: string }) => row.token).filter(isToken));
+      if (!data || data.length < 1000) return tokens;
+    }
   };
 
   let title = '';
   let message = '';
   let data: Record<string, unknown> = {};
   let tokens: string[] = [];
+  let availabilityOpened = false;
 
   const kind = String(body.kind ?? '');
 
   if (kind === 'announcement') {
     const clubId = String(body.club_id ?? '');
-    if (!clubId) return json({ error: 'Missing details' }, 400);
-    const allowed = leadsClub(clubId) || (await hasPerm('send_notifications', clubId, null));
-    if (!allowed) return json({ error: 'Not allowed' }, 403);
+    const announcementId = String(body.announcement_id ?? '');
+    if (!isId(clubId) || (announcementId && !isId(announcementId))) {
+      return json({ error: 'Valid club and announcement IDs required' }, 400);
+    }
+    const [leader, granted] = await Promise.all([leadsClub(clubId), hasPerm('send_notifications', clubId)]);
+    if (!leader && !granted) return json({ error: 'Not allowed' }, 403);
 
-    // Only the announcement you just posted (last 15 minutes) can be pushed
     const since = new Date(Date.now() - 15 * 60 * 1000).toISOString();
-    const { data: ann } = await db
-      .from('club_announcements')
-      .select('title, body, target_roles')
-      .eq('club_id', clubId)
-      .eq('author_id', caller)
-      .gte('created_at', since)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (!ann) return json({ error: 'No recent announcement found.' }, 404);
+    const recent = db.from('club_announcements').select('id, target_roles')
+      .eq('club_id', clubId).eq('author_id', caller).gte('created_at', since);
+    // Existing clients omit the ID. Keep their latest-post flow during rollout,
+    // using the same claim as clients that identify the saved post explicitly.
+    const { data: ann, error } = await (announcementId
+      ? recent.eq('id', announcementId).maybeSingle()
+      : recent.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle());
+    if (error) return json({ error: 'Could not verify announcement' }, 503);
+    if (!ann) return json({ error: 'No authorised recent announcement found' }, 404);
 
-    const { data: club } = await db.from('clubs').select('name').eq('id', clubId).maybeSingle();
-    const { data: members } = await db
-      .from('user_roles')
-      .select('user_id, roles')
-      .eq('club_id', clubId)
-      .eq('status', 'approved');
+    const audience = await clubTokens(clubId, ann.target_roles);
+    if (!audience) return json({ error: 'Could not resolve audience' }, 503);
+    const { error: claimError } = await db.from('club_announcement_push_claims').insert({ announcement_id: ann.id });
+    if (claimError?.code === '23505') return json({ ok: true, duplicate: true, recipients: 0, sent: 0 });
+    if (claimError) return json({ error: 'Could not claim notification' }, 503);
 
-    const targets: string[] = ann.target_roles ?? [];
-    const ids = new Set<string>(
-      (members ?? [])
-        .filter((m) => (m.roles ?? []).some((r: string) => targets.includes(r)))
-        .map((m) => m.user_id),
-    );
-    ids.add(caller);
-
-    tokens = await tokensFor([...ids], 'notify_announcements');
-    title = `${club?.name ?? 'Club'} Announcement`;
-    message = clip(`${ann.title}: ${ann.body}`, 200);
+    tokens = audience;
+    title = 'SevenThree Hub • Club announcement';
+    message = 'A new club announcement is available in the app.';
     data = { clubId };
   } else if (kind === 'event') {
     const eventId = String(body.event_id ?? '');
     const clubId = String(body.club_id ?? '');
-    if (!eventId || !clubId) return json({ error: 'Missing details' }, 400);
+    if (!isId(eventId) || !isId(clubId)) return json({ error: 'Valid event and club IDs required' }, 400);
 
-    const { data: ev } = await db
-      .from('club_events')
-      .select('id, club_id, participating_club_ids, created_by, scorekeeper_ids, event_type, title, event_date, competition')
-      .eq('id', eventId)
-      .maybeSingle();
+    const { data: ev, error } = await db.from('club_events')
+      .select('club_id, participating_club_ids, competition').eq('id', eventId).maybeSingle();
+    if (error) return json({ error: 'Could not verify event' }, 503);
     if (!ev) return json({ error: 'Event not found' }, 404);
+    if (ev.club_id !== clubId && !ev.participating_club_ids.includes(clubId)) {
+      return json({ error: 'That club is not part of this event' }, 400);
+    }
 
-    const involved = ev.club_id === clubId || (ev.participating_club_ids ?? []).includes(clubId);
-    if (!involved) return json({ error: 'That club is not part of this event' }, 400);
+    const allowed = await Promise.all([
+      leadsClub(clubId),
+      hasPerm('send_notifications', clubId),
+      hasPerm('manage_fixtures', ev.club_id, ev.competition),
+    ]);
+    if (!allowed.some(Boolean)) return json({ error: 'Not allowed' }, 403);
 
-    const allowed =
-      leadsClub(clubId) ||
-      (await hasPerm('send_notifications', clubId, null)) ||
-      (await hasPerm('manage_fixtures', ev.club_id, ev.competition));
-    if (!allowed) return json({ error: 'Not allowed' }, 403);
+    const audience = await clubTokens(clubId, null);
+    if (!audience) return json({ error: 'Could not resolve audience' }, 503);
 
-    const { data: club } = await db.from('clubs').select('name').eq('id', clubId).maybeSingle();
-    const { data: members } = await db
-      .from('user_roles')
-      .select('user_id')
-      .eq('club_id', clubId)
-      .eq('status', 'approved');
+    const { data: claim, error: claimError } = await db.rpc('open_club_event_availability', {
+      p_event_id: eventId, p_club_id: clubId,
+    });
+    if (claimError) return json({ error: 'Could not open availability' }, 503);
+    if (claim === 'duplicate') {
+      return json({ ok: true, duplicate: true, availability_opened: true, recipients: 0, sent: 0 });
+    }
+    if (claim !== 'opened') return json({ error: 'Event unavailable' }, 404);
 
-    tokens = await tokensFor((members ?? []).map((m) => m.user_id), 'notify_events');
-    title = `${club?.name ?? 'Club'}: ${ev.event_type === 'training' ? 'Training Session' : 'Fixture Availability'}`;
-    message = clip(`${ev.title} (${ev.event_date}) — Tap to confirm Going / Not Going.`, 200);
+    availabilityOpened = true;
+    tokens = audience;
+    title = 'SevenThree Hub • Club availability';
+    message = 'Open the app to respond to your club’s availability request.';
     data = { clubId, eventId };
   } else if (kind === 'news') {
     if (!(await hasPerm('post_news')) || !(await hasPerm('send_notifications'))) return json({error:'Not allowed'},403);
@@ -256,7 +220,11 @@ Deno.serve(async (req) => {
     if (blockError) return json({ error: 'Could not verify notification permissions' }, 503);
     if (blocks?.length) return json({ ok: true, recipients: 0, sent: 0 });
 
-    tokens = await tokensFor([seller], 'notify_marketplace');
+    const { data: sellerProfile, error: tokenError } = await db.from('profiles')
+      .select('expo_push_token').eq('id', seller)
+      .or('notify_marketplace.is.null,notify_marketplace.eq.true').maybeSingle();
+    if (tokenError) return json({ error: 'Could not resolve recipient' }, 503);
+    tokens = isToken(sellerProfile?.expo_push_token) ? [sellerProfile.expo_push_token] : [];
     // Claim atomically before sending. A repeated or concurrent request is a no-op.
     // At-most-once attempts: a failed transport is not retried automatically.
     const { error: claimError } = await db.from('marketplace_comment_push_claims')
@@ -279,14 +247,16 @@ Deno.serve(async (req) => {
     try {
       const res = await fetch('https://exp.host/--/api/v2/push/send', {
         method: 'POST',
+        signal: AbortSignal.timeout(10000),
         headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
         body: JSON.stringify(chunk.map((to) => ({ to, sound: 'default', title, body: message, data }))),
       });
       if (!res.ok) continue;
       const out = await res.json();
-      (out.data ?? []).forEach((t: { status?: string; details?: { error?: string } }, idx: number) => {
-        if (t.status === 'ok') sent++;
-        else if (t.details?.error === 'DeviceNotRegistered') dead.push(chunk[idx]);
+      if (!Array.isArray(out.data) || out.data.length !== chunk.length) continue;
+      out.data.forEach((t: { status?: string; details?: { error?: string } } | null, idx: number) => {
+        if (t?.status === 'ok') sent++;
+        else if (t?.details?.error === 'DeviceNotRegistered') dead.push(chunk[idx]);
       });
     } catch (_e) {
       // carry on with the next batch
@@ -296,5 +266,5 @@ Deno.serve(async (req) => {
     await db.from('profiles').update({ expo_push_token: null }).in('expo_push_token', dead);
   }
 
-  return json({ ok: true, recipients: unique.length, sent });
+  return json({ ok: true, recipients: unique.length, sent, ...(availabilityOpened ? { availability_opened: true } : {}) });
 });

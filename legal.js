@@ -35,7 +35,7 @@ export const PRIVACY_SECTIONS = [
       'Your account email address is visible only to app administrators. Marketplace listings and photos are public. ' +
       'Signed-in members can contact sellers through listing comments and see any contact details the seller chooses to provide in the optional contact box. ' +
       'Do not put contact details in public listing text or photos. Your push-notification address is never shown to other members. Your match follows and result-notification preferences are not visible to other members. Approved club logos are public artwork, not private account images. ' +
-      'Signed-in members can see names, roles, posts and club memberships. Club members can see each other\u2019s availability. ' +
+      'Signed-in members can see names, basic roles and posts. Approved club members can see approved teammates\u2019 club roles and availability for shared events. Authorised club managers can see membership requests for the clubs they manage, and global administrators can review all memberships and availability. ' +
       'Guests can see public club information, fixtures, results, tables and public forum posts without names; ' +
       'club secretary and manager names are public so people can get in touch with clubs.',
   },

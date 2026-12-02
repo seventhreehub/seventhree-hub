@@ -1,4 +1,6 @@
-# Instructions for ChatGPT: first upload of SevenThree Hub
+# Initial upload handoff (historical)
+
+SevenThree Hub is actively developed. The Phase 3 development branch is `phase3-security-reliability` and the last accepted stable main commit is `267738f`. See [STATUS.md](STATUS.md) for current changes and [OWNER_TODO.md](OWNER_TODO.md) for the consolidated release checks. The original upload instructions are preserved below.
 
 You are the GitHub and project-support role. Read `PROJECT_BRIEF.md` first. Claude (developer) has finished the first batch of work; your job now is to get it into GitHub exactly as given.
 
