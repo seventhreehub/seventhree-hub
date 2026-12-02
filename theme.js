@@ -1,10 +1,12 @@
-import { StyleSheet, Dimensions } from 'react-native';
+import React,{createContext,useContext,useState,useEffect,useMemo,useRef} from 'react';
+import { StyleSheet, Dimensions, useColorScheme } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export const SCREEN_WIDTH = Dimensions.get('window').width;
 export const DRAWER_WIDTH = Math.min(SCREEN_WIDTH * 0.8, 315);
 export const SUPPORT_EMAIL = 'seventhreehub@gmail.com';
 
-export const BRAND = {
+export const DARK = Object.freeze({
   bg: '#0B0B0E',
   surface: '#1B1B20',
   surfaceElevated: '#25252B',
@@ -19,11 +21,28 @@ export const BRAND = {
   red: '#EF4444',
   redSoft: 'rgba(239, 68, 68, 0.15)',
   amber: '#F59E0B',
-};
-
-export const styles = StyleSheet.create({
+  mode:'dark', onSolid:'#FFFFFF', onPrimary:'#151110', primary:'#FF7846',
+  solidOrange:'#B83913', solidRed:'#7F1D1D', solidGreen:'#15803D', solidNeutral:'#333338',
+  switchOff:'#55555D', highlight:'#241A18', highlightBorder:'#714532', selected:'#5B392E',
+  feature:'#261B18', featureBorder:'#674539', warmBadge:'#46312A', warmBadgeBorder:'#795246',
+  coolBadge:'#2D353D', coolBadgeBorder:'#4E5C69', dockBorder:'#727279',
+  dockFill:'#303036', dockBase:'rgba(19,19,23,0.42)', dockOverlay:'rgba(19,19,23,0.2)',
+  dockSelection:'rgba(116,73,54,0.88)', dockSelectionBorder:'#B07A64',
+  skeleton:'#38383F', rank:'#603E30',
+});
+export const LIGHT=Object.freeze({
+  ...DARK, mode:'light', bg:'#F3F3F5', surface:'#FFFFFF', surfaceElevated:'#EBEBEF', border:'#D4D4DB',
+  white:'#202026', muted:'#565660', accent:'#A62E0C', orange:'#A9320E', orangeSoft:'#FCE8E0',
+  green:'#146B38', greenSoft:'#DFF2E5', red:'#B91C1C', redSoft:'#FDE8E8', amber:'#865500',
+  highlight:'#FFF1EB', highlightBorder:'#E5B2A0', selected:'#F8D2C1', feature:'#FFF0E9', featureBorder:'#E2B3A1',
+  warmBadge:'#F5DED4', warmBadgeBorder:'#D5A48F', coolBadge:'#E2EAF1', coolBadgeBorder:'#BECBD9',
+  dockBorder:'#C7C7CF', dockFill:'#FFFFFF', dockBase:'rgba(255,255,255,0.54)', dockOverlay:'rgba(255,255,255,0.14)',
+  dockSelection:'rgba(255,216,198,0.94)', dockSelectionBorder:'#D79D84',
+  skeleton:'#DADAE0', rank:'#F5D5C5', switchOff:'#A0A0A8',
+});
+function makeStyles(BRAND){return StyleSheet.create({
   container: { flex: 1, backgroundColor: BRAND.bg },
-  authContainer: { padding: 24, justifyContent: 'center', flexGrow: 1 },
+  authContainer: { padding: 20, justifyContent: 'center', flexGrow: 1, maxWidth: 540, width: '100%', alignSelf:'center' },
   logoBlock: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center' },
   logoMain: { color: BRAND.white, fontSize: 38, fontWeight: '900', fontStyle: 'italic', letterSpacing: -0.5 },
   logoSub: { color: BRAND.orange, fontSize: 19, fontWeight: '900', marginLeft: 6, letterSpacing: 2 },
@@ -38,8 +57,8 @@ export const styles = StyleSheet.create({
     borderColor: BRAND.border,
   },
   cardHighlight: {
-    borderColor: '#714532',
-    backgroundColor: '#241A18',
+    borderColor: BRAND.highlightBorder,
+    backgroundColor: BRAND.highlight,
   },
 
   toggleRow: {
@@ -52,18 +71,19 @@ export const styles = StyleSheet.create({
     borderColor: BRAND.border,
   },
   toggleBtn: { flex: 1, paddingVertical: 11, alignItems: 'center', borderRadius: 18 },
-  toggleBtnActive: { backgroundColor: '#5B392E' },
+  toggleBtnActive: { backgroundColor: BRAND.selected },
   toggleText: { color: BRAND.white, fontWeight: '700', fontSize: 13 },
 
-  label: { color: BRAND.muted, fontSize: 13, fontWeight: '600', marginBottom: 6, marginTop: 12 },
+  label: { color: BRAND.muted, fontSize: 13, fontWeight: '700', marginBottom: 7, marginTop: 14 },
   input: {
     backgroundColor: BRAND.bg,
     color: BRAND.white,
     borderWidth: 1,
     borderColor: BRAND.border,
-    borderRadius: 12,
+    borderRadius: 15,
+    minHeight: 48,
     paddingHorizontal: 14,
-    paddingVertical: 14,
+    paddingVertical: 13,
     fontSize: 16,
   },
 
@@ -104,13 +124,13 @@ export const styles = StyleSheet.create({
   chipText: { color: BRAND.white, fontSize: 12, fontWeight: '700' },
 
   primaryBtn: {
-    backgroundColor: '#FF7846',
+    backgroundColor: BRAND.primary,
     paddingVertical: 15,
     borderRadius: 17,
     alignItems: 'center',
     marginTop: 16,
   },
-  primaryBtnText: { color: '#151110', fontWeight: '800', fontSize: 15, letterSpacing: 0.2 },
+  primaryBtnText: { color: BRAND.onPrimary, fontWeight: '800', fontSize: 15, letterSpacing: 0.2 },
   guestBtn: { marginTop: 18, alignItems: 'center', padding: 10 },
   guestBtnText: { color: BRAND.muted, fontSize: 14, fontWeight: '600' },
 
@@ -140,8 +160,8 @@ export const styles = StyleSheet.create({
   headerHub: { color: BRAND.orange, fontSize: 13, fontWeight: '900', letterSpacing: 1.5 },
 
   badgeContainer: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  roleBadge: { backgroundColor: BRAND.orange, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 6 },
-  roleBadgeText: { color: BRAND.white, fontSize: 10, fontWeight: '800', letterSpacing: 0.4 },
+  roleBadge: { backgroundColor: BRAND.solidOrange, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 6 },
+  roleBadgeText: { color: BRAND.onSolid, fontSize: 10, fontWeight: '800', letterSpacing: 0.4 },
   miniBadge: {
     backgroundColor: BRAND.orangeSoft,
     borderWidth: 1,
@@ -156,7 +176,7 @@ export const styles = StyleSheet.create({
   sectionTitle: { color: BRAND.white, fontSize: 24, fontWeight: '800', marginBottom: 14, letterSpacing: -0.7, flexShrink: 1 },
   cardTag: { color: BRAND.accent, fontSize: 11, fontWeight: '800', marginBottom: 5, letterSpacing: 0.5 },
   lockedTag: { color: BRAND.muted, fontSize: 10, fontWeight: '800' },
-  cardTitle: { color: BRAND.white, fontSize: 18, fontWeight: '700', lineHeight: 24 },
+  cardTitle: { color: BRAND.white, fontSize: 18, fontWeight: '700', lineHeight: 24, flexShrink: 1 },
   matchScore: { color: BRAND.white, fontSize: 18, fontWeight: '800', marginVertical: 4 },
   cardSub: { color: BRAND.muted, fontSize: 13, marginTop: 4, lineHeight: 19 },
   lockedText: { color: BRAND.orange, fontSize: 13, fontWeight: '700' },
@@ -209,8 +229,8 @@ export const styles = StyleSheet.create({
   multiClubWrap: { flexDirection: 'row', flexWrap: 'wrap' },
   backBtn: { marginBottom: 12, paddingVertical: 4 },
   backBtnText: { color: BRAND.accent, fontSize: 14, fontWeight: '700' },
-  smallOrangeBtn: { backgroundColor: '#B83913', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12 },
-  smallOrangeBtnText: { color: BRAND.white, fontSize: 12, fontWeight: '800' },
+  smallOrangeBtn: { backgroundColor: BRAND.solidOrange, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12 },
+  smallOrangeBtnText: { color: BRAND.onSolid, fontSize: 12, fontWeight: '800' },
 
   manageClubBtn: {
     marginTop: 12,
@@ -258,8 +278,8 @@ export const styles = StyleSheet.create({
 
   marketplaceCardImage: { width: SCREEN_WIDTH - 66, height: 195, borderRadius: 12, resizeMode: 'cover' },
   marketplaceDetailImage: { width: SCREEN_WIDTH - 66, height: 250, borderRadius: 12, resizeMode: 'cover' },
-  priceBadge: { backgroundColor: BRAND.orange, paddingHorizontal: 11, paddingVertical: 5, borderRadius: 8 },
-  priceBadgeText: { color: BRAND.white, fontSize: 15, fontWeight: '900' },
+  priceBadge: { backgroundColor: BRAND.solidOrange, paddingHorizontal: 11, paddingVertical: 5, borderRadius: 8 },
+  priceBadgeText: { color: BRAND.onSolid, fontSize: 15, fontWeight: '900' },
   soldBadge: {
     backgroundColor: BRAND.redSoft,
     borderWidth: 1,
@@ -312,8 +332,8 @@ export const styles = StyleSheet.create({
   drawerItemActive: { backgroundColor: BRAND.orangeSoft, borderWidth: 1, borderColor: BRAND.orange },
   drawerItemText: { color: BRAND.white, fontSize: 15, fontWeight: '600', flexShrink:1 },
   drawerItemTextActive: { color: BRAND.orange },
-  drawerCountPill: { backgroundColor: BRAND.orange, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10 },
-  drawerCountText: { color: BRAND.white, fontSize: 11, fontWeight: '800' },
+  drawerCountPill: { backgroundColor: BRAND.solidOrange, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10 },
+  drawerCountText: { color: BRAND.onSolid, fontSize: 11, fontWeight: '800' },
   drawerFooter: { padding: 16, borderTopWidth: 1, borderTopColor: BRAND.border },
   drawerSignOutBtn: {
     backgroundColor: BRAND.bg,
@@ -324,4 +344,31 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
   },
   drawerSignOutText: { color: BRAND.muted, fontSize: 13, fontWeight: '700' },
-});
+});}
+
+const THEMES={dark:{BRAND:DARK,styles:makeStyles(DARK),mode:'dark'},light:{BRAND:LIGHT,styles:makeStyles(LIGHT),mode:'light'}};
+export const BRAND=DARK;
+export const styles=THEMES.dark.styles;
+const ThemeContext=createContext({...THEMES.dark,appearance:'dark',setAppearance:()=>{}});
+export function ThemeProvider({children}){
+  const system=useColorScheme();
+  const [appearance,setPreference]=useState('dark');
+  const changed=useRef(false);
+  useEffect(()=>{
+    let alive=true;
+    AsyncStorage.getItem('sth.ui.appearance').then(value=>{
+      if(alive&&!changed.current&&['light','dark','system'].includes(value))setPreference(value);
+    }).catch(()=>{});
+    return()=>{alive=false;};
+  },[]);
+  const mode=appearance==='system'?(system==='light'?'light':'dark'):appearance;
+  const setAppearance=value=>{
+    if(!['light','dark','system'].includes(value))return;
+    changed.current=true;
+    setPreference(value);
+    AsyncStorage.setItem('sth.ui.appearance',value).catch(()=>{});
+  };
+  const value=useMemo(()=>({...THEMES[mode],appearance,setAppearance}),[mode,appearance]);
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+}
+export function useTheme(){return useContext(ThemeContext);}

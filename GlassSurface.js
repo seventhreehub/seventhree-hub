@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {GlassView,isLiquidGlassAvailable,isGlassEffectAPIAvailable} from 'expo-glass-effect';
 import {BlurView} from 'expo-blur';
 import * as Haptics from 'expo-haptics';
+import {useTheme} from './theme';
 
 export function selectHaptic(enabled){
   if(!enabled||Platform.OS==='web')return;
@@ -36,12 +37,13 @@ function nativeGlassAvailable(){
   try{return isGlassEffectAPIAvailable()&&isLiquidGlassAvailable();}catch{return false;}
 }
 export function GlassBackdrop({enabled,blurTarget,radius=28}){
+  const {BRAND,mode}=useTheme();
   const native=enabled&&nativeGlassAvailable();
   const blur=enabled&&!native&&(Platform.OS==='ios'||(Platform.OS==='android'&&Number(Platform.Version)>=31));
   const fill=[StyleSheet.absoluteFillObject,{borderRadius:radius,overflow:'hidden'}];
   return <View pointerEvents="none" style={fill}>
-    <View style={[StyleSheet.absoluteFillObject,{backgroundColor:enabled&&(native||blur)?'rgba(19,19,23,0.42)':'#303036'}]}/>
-    {native?<GlassView colorScheme="dark" glassEffectStyle="regular" style={fill}/>:blur?<BlurView tint="dark" intensity={65} blurTarget={blurTarget} blurMethod="dimezisBlurViewSdk31Plus" style={fill}/>:null}
-    {enabled&&(native||blur)&&<View style={[StyleSheet.absoluteFillObject,{backgroundColor:'rgba(19,19,23,0.2)'}]}/>}
+    <View style={[StyleSheet.absoluteFillObject,{backgroundColor:enabled&&(native||blur)?BRAND.dockBase:BRAND.dockFill}]}/>
+    {native?<GlassView colorScheme={mode} glassEffectStyle="regular" style={fill}/>:blur?<BlurView tint={mode} intensity={65} blurTarget={blurTarget} blurMethod="dimezisBlurViewSdk31Plus" style={fill}/>:null}
+    {enabled&&(native||blur)&&<View style={[StyleSheet.absoluteFillObject,{backgroundColor:BRAND.dockOverlay}]}/>}
   </View>;
 }
