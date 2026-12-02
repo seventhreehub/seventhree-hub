@@ -147,6 +147,37 @@ Deno.serve(async (req) => {
     title = `${club?.name ?? 'Club'}: ${ev.event_type === 'training' ? 'Training Session' : 'Fixture Availability'}`;
     message = clip(`${ev.title} (${ev.event_date}) — Tap to confirm Going / Not Going.`, 200);
     data = { clubId, eventId };
+  } else if (kind === 'news') {
+    // Only a global admin can push news to everyone, and only the post they just made
+    if (!isAdmin) return json({ error: 'Not allowed' }, 403);
+    const since = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+    const { data: post } = await db
+      .from('news_posts')
+      .select('title, category')
+      .eq('author_id', caller)
+      .gte('created_at', since)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (!post) return json({ error: 'No recent news post found.' }, 404);
+
+    // Everyone who has a token and has not switched announcements off (page through the table)
+    const all: string[] = [];
+    for (let from = 0; from < 20000; from += 1000) {
+      const { data: page } = await db
+        .from('profiles')
+        .select('expo_push_token')
+        .not('expo_push_token', 'is', null)
+        .or('notify_announcements.is.null,notify_announcements.eq.true')
+        .range(from, from + 999);
+      if (!page || page.length === 0) break;
+      all.push(...page.map((p) => p.expo_push_token).filter(isToken));
+      if (page.length < 1000) break;
+    }
+    tokens = all;
+    title = `SevenThree Hub News: ${post.category}`;
+    message = clip(post.title, 200);
+    data = { news: true };
   } else {
     return json({ error: 'Unknown notification type' }, 400);
   }
