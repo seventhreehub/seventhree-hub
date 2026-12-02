@@ -1,6 +1,7 @@
-import React,{useRef,useEffect} from 'react';
+import React,{useRef,useEffect,useState} from 'react';
 import {View,Text,StyleSheet,Pressable,Animated} from 'react-native';
 import {BRAND} from './theme';
+import { GlassBackdrop, selectHaptic } from './GlassSurface';
 
 // A small, consistent line-icon set drawn with core React Native views.
 // No extra native modules or fonts are needed in Expo Go.
@@ -29,19 +30,37 @@ export function HubIcon({name,color=BRAND.white,size=23}){
 }
 
 const TABS=[{key:'home',label:'Home',icon:'home'},{key:'hub',label:'Matches',icon:'calendar'},{key:'news',label:'News',icon:'news'},{key:'my_clubs',label:'Clubs',icon:'clubs'},{key:'more',label:'More',icon:'menu'}];
-export function BottomDock({active,navigate,openMore,reduceMotion}){
+export function BottomDock({active,navigate,openMore,reduceMotion,glassEnabled,blurTarget,hapticsEnabled,bottomInset,onHeight}){
   const current=TABS.some(t=>t.key===active)?active:'more';
-  return <View style={s.dockOuter}><View style={s.dock}>
-    {TABS.map(t=><DockTab key={t.key} item={t} active={current===t.key} reduceMotion={reduceMotion} onPress={()=>t.key==='more'?openMore():navigate(t.key)}/>)}
-  </View></View>;
+  const index=TABS.findIndex(t=>t.key===current);
+  const [rowWidth,setRowWidth]=useState(0);
+  const indicator=useRef(new Animated.Value(index)).current;
+  const tabWidth=rowWidth/TABS.length;
+  useEffect(()=>{
+    indicator.stopAnimation();
+    if(reduceMotion){indicator.setValue(index);return;}
+    const a=Animated.spring(indicator,{toValue:index,stiffness:270,damping:27,mass:0.85,useNativeDriver:true});
+    a.start();return()=>a.stop();
+  },[index,reduceMotion,indicator]);
+  return <View pointerEvents="box-none" onLayout={e=>onHeight(e.nativeEvent.layout.height)} style={[s.dockOuter,{bottom:bottomInset}]}>
+    <View style={s.dock}>
+      <GlassBackdrop enabled={glassEnabled} blurTarget={blurTarget} radius={28}/>
+      <View style={s.dockRow} onLayout={e=>setRowWidth(e.nativeEvent.layout.width)}>
+        {rowWidth>0&&<Animated.View pointerEvents="none" style={[s.tabActive,{width:tabWidth,transform:[{translateX:Animated.multiply(indicator,tabWidth)}]}]}/>}
+        {TABS.map(t=><DockTab key={t.key} item={t} active={current===t.key} reduceMotion={reduceMotion} onPress={()=>{selectHaptic(hapticsEnabled);t.key==='more'?openMore():navigate(t.key);}}/>)}
+      </View>
+    </View>
+  </View>;
 }
 function DockTab({item,active,onPress,reduceMotion}){
-  const progress=useRef(new Animated.Value(active?1:0)).current;
-  useEffect(()=>{if(reduceMotion){progress.setValue(active?1:0);return;}const a=Animated.timing(progress,{toValue:active?1:0,duration:180,useNativeDriver:true});a.start();return()=>a.stop();},[active,reduceMotion,progress]);
-  return <Pressable accessibilityRole="tab" accessibilityLabel={item.label} accessibilityState={{selected:active}} onPress={onPress} style={({pressed})=>[s.tab,{opacity:pressed?0.72:1}]}>
-    <Animated.View pointerEvents="none" style={[s.tabActive,{opacity:progress,transform:[{scale:progress.interpolate({inputRange:[0,1],outputRange:[0.94,1]})}]}]}/>
-    <HubIcon name={item.icon} color={active?BRAND.accent:BRAND.muted} size={22}/>
-    <Text style={[s.tabLabel,active&&{color:BRAND.accent}]}>{item.label}</Text>
+  const scale=useRef(new Animated.Value(1)).current;
+  const press=(toValue)=>{scale.stopAnimation();if(reduceMotion){scale.setValue(1);return;}Animated.spring(scale,{toValue,stiffness:360,damping:24,mass:0.7,useNativeDriver:true}).start();};
+  useEffect(()=>()=>scale.stopAnimation(),[scale]);
+  return <Pressable accessibilityRole="tab" accessibilityLabel={item.label} accessibilityState={{selected:active}} onPress={onPress} onPressIn={()=>press(0.92)} onPressOut={()=>press(1)} style={({pressed})=>[s.tab,{opacity:pressed?0.76:1}]}>
+    <Animated.View style={{alignItems:'center',gap:4,transform:[{scale}]}}>
+      <HubIcon name={item.icon} color={active?BRAND.accent:BRAND.muted} size={22}/>
+      <Text style={[s.tabLabel,active&&{color:BRAND.accent}]}>{item.label}</Text>
+    </Animated.View>
   </Pressable>;
 }
 const SHORTCUTS=[{key:'standings',icon:'trophy',label:'Standings',sub:'League tables'},{key:'hub',icon:'calendar',label:'Fixtures',sub:'Upcoming racing'},{key:'my_clubs',icon:'clubs',label:'My Clubs',sub:'Your club hub'},{key:'marketplace',icon:'market',label:'Marketplace',sub:'Buy and sell'}];
@@ -49,7 +68,7 @@ function ClubMark({name,index}){
   const initials=(name||'Club').split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase();
   return <View style={s.team}><View style={[s.clubMark,index%2===1&&{backgroundColor:'#2D353D',borderColor:'#4E5C69'}]}><Text style={s.clubInitials}>{initials}</Text></View><Text style={s.teamName} numberOfLines={2}>{name}</Text></View>;
 }
-export function HomeDashboard({guest,name,match,matchNames,hasInterests,latestNews,updateCount,navigate,openMatch}){
+export function HomeDashboard({guest,name,match,matchNames,hasInterests,latestNews,updateCount,navigate,openMatch,hapticsEnabled}){
   const date=match?.event_timestamp?new Date(match.event_timestamp):null;
   const dateValid=date&&Number.isFinite(date.getTime());
   const time=dateValid?date.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):'TBC';
@@ -61,14 +80,14 @@ export function HomeDashboard({guest,name,match,matchNames,hasInterests,latestNe
       <Text style={s.body}>Here's what's happening in the sport.</Text>
     </View>
     {updateCount>0&&<Pressable accessibilityRole="button" onPress={()=>navigate('hub')} style={({pressed})=>[s.attention,{opacity:pressed?0.7:1}]}><HubIcon name="alert" color={BRAND.accent}/><View style={{flex:1}}><Text style={s.shortTitle}>{updateCount} club update{updateCount===1?'':'s'}</Text><Text style={s.caption}>Announcements, approvals and availability</Text></View><HubIcon name="arrow" color={BRAND.accent}/></Pressable>}
-    <Pressable accessibilityRole="button" accessibilityLabel={match?'Open next fixture: '+match.title:!guest&&!hasInterests?'Find clubs to follow':'Browse fixtures'} onPress={match?openMatch:()=>navigate(!guest&&!hasInterests?'directory':'hub')} style={({pressed})=>[s.feature,{opacity:pressed?0.78:1}]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={match?'Open next fixture: '+match.title:!guest&&!hasInterests?'Find clubs to follow':'Browse fixtures'} onPress={()=>{selectHaptic(hapticsEnabled);match?openMatch():navigate(!guest&&!hasInterests?'directory':'hub');}} style={({pressed})=>[s.feature,{opacity:pressed?0.78:1}]}>
       <View pointerEvents="none" style={s.featureGlow}/>
       <View style={s.between}><Text style={s.eyebrow}>{guest?'NEXT FIXTURE':'YOUR NEXT FIXTURE'}</Text><HubIcon name="arrow" color={BRAND.accent}/></View>
       {match?<><Text style={s.caption}>{match.competition||'Cycle Speedway fixture'}</Text>
       {matchNames.length===2?<View style={s.matchLine}><ClubMark name={matchNames[0]} index={0}/><View style={s.matchClock}><Text style={s.time}>{time}</Text><Text style={s.caption}>{day}</Text></View><ClubMark name={matchNames[1]} index={1}/></View>:<View style={{paddingVertical:15}}><Text style={s.headline}>{match.title||'Upcoming fixture'}</Text><Text style={s.body}>{day} · {time}</Text>{matchNames.length>0&&<Text style={s.caption}>{matchNames.join(' / ')}</Text>}</View>}
       {match.venue&&<View style={[s.between,{justifyContent:'flex-start',gap:8,borderTopWidth:1,borderTopColor:'#694537',paddingTop:12}]}><HubIcon name="pin" color={BRAND.accent} size={18}/><Text style={[s.caption,{flex:1}]}>{match.venue}</Text></View>}</>:<View style={{paddingVertical:14}}><Text style={s.headline}>{guest?'The next race is on its way.':hasInterests?'No upcoming fixtures for you yet.':'Make the Hub yours.'}</Text><Text style={s.body}>{guest?'Browse the Match Centre for fixtures and results.':hasInterests?'Fixtures for your clubs and followed matches will appear here. Browse the Match Centre for all racing.':'Join a club, follow a club or follow an individual match to see your next fixture here.'}</Text></View>}
     </Pressable>
-    <View style={s.shortcuts}>{SHORTCUTS.map(item=><Pressable accessibilityRole="button" key={item.key} onPress={()=>navigate(item.key)} style={({pressed})=>[s.shortcut,{opacity:pressed?0.75:1}]}>
+    <View style={s.shortcuts}>{SHORTCUTS.map(item=><Pressable accessibilityRole="button" key={item.key} onPress={()=>{selectHaptic(hapticsEnabled);navigate(item.key);}} style={({pressed})=>[s.shortcut,{opacity:pressed?0.75:1}]}>
       <View style={s.shortIcon}><HubIcon name={item.icon} color={BRAND.accent} size={24}/></View><Text style={s.shortTitle}>{item.label}</Text><Text style={s.caption}>{item.sub}</Text>
     </Pressable>)}</View>
     <View style={s.between}><Text accessibilityRole="header" style={s.sectionHeading}>Latest news</Text><Pressable accessibilityRole="button" accessibilityLabel="View all news" onPress={()=>navigate('news')} style={{paddingVertical:8}}><Text style={s.action}>View all →</Text></Pressable></View>
@@ -103,10 +122,11 @@ const s=StyleSheet.create({
   news:{flexDirection:'row',alignItems:'center',gap:12,backgroundColor:BRAND.surface,borderWidth:1,borderColor:BRAND.border,borderRadius:22,padding:14},
   empty:{borderRadius:22,backgroundColor:BRAND.surface,borderWidth:1,borderColor:BRAND.border,padding:18,gap:5},
   attention:{flexDirection:'row',alignItems:'center',gap:10,borderRadius:20,padding:15,backgroundColor:BRAND.orangeSoft,borderWidth:1,borderColor:'#674539'},
-  dockOuter:{paddingHorizontal:12,paddingTop:6,paddingBottom:5,backgroundColor:BRAND.bg},
-  dock:{flexDirection:'row',alignItems:'stretch',padding:5,borderRadius:29,backgroundColor:'rgba(48,48,54,0.97)',borderWidth:1,borderColor:'#55555C',shadowColor:'#000',shadowOpacity:0.28,shadowOffset:{width:0,height:4},shadowRadius:13,elevation:6},
-  tab:{flex:1,minHeight:56,minWidth:0,alignItems:'center',justifyContent:'center',gap:4,paddingHorizontal:1,paddingVertical:5},
-  tabActive:{...StyleSheet.absoluteFillObject,borderRadius:24,backgroundColor:'#55403A',borderWidth:1,borderColor:'#715348'},
+  dockOuter:{position:'absolute',left:12,right:12,paddingBottom:7,paddingTop:4,zIndex:10},
+  dock:{borderRadius:29,borderWidth:1,borderColor:'#727279',padding:5,shadowColor:'#000',shadowOpacity:0.32,shadowOffset:{width:0,height:5},shadowRadius:14,elevation:8,backgroundColor:'transparent'},
+  dockRow:{flexDirection:'row',alignItems:'stretch',position:'relative'},
+  tab:{flex:1,minHeight:56,minWidth:0,alignItems:'center',justifyContent:'center',paddingHorizontal:1,paddingVertical:5},
+  tabActive:{position:'absolute',left:0,top:0,bottom:0,borderRadius:24,backgroundColor:'rgba(116,73,54,0.88)',borderWidth:1,borderColor:'#B07A64'},
   tabLabel:{fontSize:10,fontWeight:'700',color:BRAND.muted,textAlign:'center'},
 });
 
@@ -119,10 +139,10 @@ export function AuthBrand(){
     <Text style={extra.authSub}>Your home for Cycle Speedway.</Text>
   </View>;
 }
-export function MonthHeader({label,count,expanded,onPress,reduceMotion}){
+export function MonthHeader({label,count,expanded,onPress,reduceMotion,hapticsEnabled}){
   const v=useRef(new Animated.Value(expanded?1:0)).current;
   useEffect(()=>{if(reduceMotion){v.setValue(expanded?1:0);return;}const a=Animated.timing(v,{toValue:expanded?1:0,duration:180,useNativeDriver:true});a.start();return()=>a.stop();},[expanded,reduceMotion,v]);
-  return <Pressable accessibilityRole="button" accessibilityState={{expanded}} accessibilityLabel={label+', '+count+' matches'} onPress={onPress} style={({pressed})=>[extra.month,{opacity:pressed?0.75:1}]}>
+  return <Pressable accessibilityRole="button" accessibilityState={{expanded}} accessibilityLabel={label+', '+count+' matches'} onPress={()=>{selectHaptic(hapticsEnabled);onPress();}} style={({pressed})=>[extra.month,{opacity:pressed?0.75:1}]}>
     <View style={extra.monthIcon}><HubIcon name="calendar" color={BRAND.accent}/></View>
     <View style={{flex:1}}><Text style={extra.monthTitle}>{label}</Text><Text style={extra.meta}>{count} {count===1?'match':'matches'}</Text></View>
     <Animated.View style={{transform:[{rotate:v.interpolate({inputRange:[0,1],outputRange:['0deg','90deg']})}]}}><HubIcon name="arrow" color={BRAND.muted} size={21}/></Animated.View>
@@ -174,3 +194,22 @@ const extra=StyleSheet.create({
   score:{backgroundColor:BRAND.bg,borderRadius:15,padding:12,alignItems:'center',gap:4,marginTop:6},
   scoreText:{color:BRAND.white,fontSize:21,fontWeight:'800',textAlign:'center'},
 });
+
+export function DashboardSkeleton({reduceMotion}){
+  const pulse=useRef(new Animated.Value(0.62)).current;
+  useEffect(()=>{
+    if(reduceMotion){pulse.setValue(0.72);return;}
+    const a=Animated.loop(Animated.sequence([Animated.timing(pulse,{toValue:1,duration:760,useNativeDriver:true}),Animated.timing(pulse,{toValue:0.55,duration:760,useNativeDriver:true})]));
+    a.start();return()=>a.stop();
+  },[reduceMotion,pulse]);
+  const bar=(width,height=14)=><View style={{width,height,borderRadius:height/2,backgroundColor:BRAND.surfaceElevated}}/>;
+  return <View accessible accessibilityRole="progressbar" accessibilityLabel="Loading your dashboard" style={{gap:14,paddingTop:12}}>
+    <Text style={s.caption}>Loading your Hub…</Text>
+    <Animated.View pointerEvents="none" accessible={false} style={{opacity:pulse,gap:14}}>
+      {bar('76%',32)}{bar('64%')}
+      <View style={{backgroundColor:BRAND.surface,borderRadius:27,padding:19,gap:17}}>{bar('46%')}<View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center'}}>{bar(52,52)}{bar('35%',24)}{bar(52,52)}</View>{bar('72%')}</View>
+      <View style={s.shortcuts}>{[0,1,2,3].map(i=><View key={i} style={[s.shortcut,{height:116}]}>{bar(36,36)}{bar('65%')}{bar('48%',10)}</View>)}</View>
+      {bar('42%',24)}<View style={[s.news,{height:92}]}>{bar(42,42)}<View style={{flex:1,gap:12}}>{bar('80%')}{bar('60%')}</View></View>
+    </Animated.View>
+  </View>;
+}

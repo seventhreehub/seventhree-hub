@@ -50,7 +50,9 @@ import {
 } from './constants';
 import LegalText from './LegalText';
 import { selectHomeFixture } from './fixtureSelection';
-import { HomeDashboard, BottomDock, HubIcon, FixtureCard, MonthHeader, AuthBrand } from './HubUI';
+import { HomeDashboard, BottomDock, HubIcon, FixtureCard, MonthHeader, AuthBrand, DashboardSkeleton } from './HubUI';
+import { BlurTargetView } from 'expo-blur';
+import { selectHaptic, useGlassPreferences } from './GlassSurface';
 import { PRIVACY_SECTIONS, TERMS_SECTIONS } from './legal';
 
 function SearchPicker({ label, options, selected, onSelect, multiple = false }) {
@@ -188,6 +190,10 @@ function MainApp() {
   const mainScroll=useRef(null);
   const [reduceMotion,setReduceMotion]=useState(true);
   const [keyboardVisible,setKeyboardVisible]=useState(false);
+  const blurTarget=useRef(null);
+  const [dockHeight,setDockHeight]=useState(82);
+  const [homeDataLoading,setHomeDataLoading]=useState(true);
+  const {glassEnabled,hapticsEnabled,reduceTransparency,setGlassEnabled,setHapticsEnabled}=useGlassPreferences();
   useEffect(()=>{
     let mounted=true;
     AccessibilityInfo.isReduceMotionEnabled().then(v=>{if(mounted)setReduceMotion(v);}).catch(()=>{});
@@ -201,7 +207,7 @@ function MainApp() {
     pageMotion.stopAnimation();
     if(reduceMotion){pageMotion.setValue(1);return;}
     pageMotion.setValue(0);
-    const animation=Animated.timing(pageMotion,{toValue:1,duration:210,useNativeDriver:true});
+    const animation=Animated.timing(pageMotion,{toValue:1,duration:260,useNativeDriver:true});
     animation.start();
     return()=>animation.stop();
   },[activeSection,reduceMotion,pageMotion]);
@@ -548,6 +554,7 @@ function MainApp() {
         setDismissedAnnouncementIds([]);
         setBlockedUserIds([]);
         setFollowedClubIds([]);
+        setHomeDataLoading(true);
         setMatchFollows([]);setMatchFollowsLoaded(false);setOnlyFollowedMatches(false);matchFollowRequest.current+=1;
         suggestionRequest.current += 1;
         setAdminSuggestions([]);
@@ -610,11 +617,13 @@ function MainApp() {
           fetchBlockedUsers(activeUserId),
           fetchFollowedClubs(activeUserId),
           fetchMatchFollows(activeUserId),
-          registerForPushNotificationsAsync(activeUserId),
         ] : []),
       ]);
+      if(authIdentity.current.revision!==revision)return;
+      setHomeDataLoading(false);
+      if(activeUserId)await registerForPushNotificationsAsync(activeUserId);
     }
-    loadForIdentity().catch((error) => console.warn('SevenThree Hub data load failed', error?.message));
+    loadForIdentity().catch((error) => console.warn('SevenThree Hub data load failed', error?.message)).finally(()=>{if(authIdentity.current.revision===revision)setHomeDataLoading(false);});
   }, [authReady, activeUserId]);
 
   // Notification taps need the current club list and session, not a new
@@ -4106,17 +4115,18 @@ function MainApp() {
       </Modal>
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <BlurTargetView ref={blurTarget} style={{flex:1}}>
         <Animated.View style={{flex:1,opacity:pageMotion.interpolate({inputRange:[0,1],outputRange:[0.82,1]}),transform:[{translateY:pageMotion.interpolate({inputRange:[0,1],outputRange:[6,0]})}]}}>
         <ScrollView
           ref={mainScroll}
-          contentContainerStyle={{paddingBottom:20}}
+          contentContainerStyle={{paddingBottom:keyboardVisible?20:dockHeight+20}}
           style={styles.content}
           keyboardShouldPersistTaps="handled"
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={BRAND.orange} />
           }
         >
-          {activeSection==='home'&&<HomeDashboard guest={isGuest} name={userProfile?.full_name} match={homeMatch} matchNames={homeMatchNames} hasInterests={homeHasInterests} latestNews={newsPosts.slice(0,2)} updateCount={homeUpdateCount} navigate={navigateToSection} openMatch={openHomeMatch} />}
+          {activeSection==='home'&&(homeDataLoading?<DashboardSkeleton reduceMotion={reduceMotion}/>:<HomeDashboard guest={isGuest} name={userProfile?.full_name} match={homeMatch} matchNames={homeMatchNames} hasInterests={homeHasInterests} latestNews={newsPosts.slice(0,2)} updateCount={homeUpdateCount} navigate={navigateToSection} openMatch={openHomeMatch} hapticsEnabled={hapticsEnabled} />)}
           {/* SECTION 1: MATCH CENTRE & RESULTS */}
           {activeSection === 'news' && (
             <View>
@@ -4423,7 +4433,7 @@ function MainApp() {
                 ) : (
                   upcomingMonthGroups.map((group) => (
                     <View key={group.monthLabel} style={{ marginBottom: 14 }}>
-                      <MonthHeader label={group.monthLabel} count={group.matches.length} expanded={!!expandedMonths['upcoming:'+group.monthLabel]} reduceMotion={reduceMotion}
+                      <MonthHeader label={group.monthLabel} count={group.matches.length} expanded={!!expandedMonths['upcoming:'+group.monthLabel]} reduceMotion={reduceMotion} hapticsEnabled={hapticsEnabled}
                         onPress={()=>setExpandedMonths(prev=>({...prev,['upcoming:'+group.monthLabel]:!prev['upcoming:'+group.monthLabel]}))}/>
                       {expandedMonths['upcoming:'+group.monthLabel]&&group.matches.map(m=>(
                         <FixtureCard key={m.id} match={m} names={getParticipatingClubNames(m)} onOpen={()=>openMatchDetail(m)}
@@ -4446,7 +4456,7 @@ function MainApp() {
                   ) : (
                     pastMonthGroups.map(group=>(
                       <View key={group.monthLabel} style={{marginBottom:14}}>
-                        <MonthHeader label={group.monthLabel} count={group.matches.length} expanded={!!expandedMonths['past:'+group.monthLabel]} reduceMotion={reduceMotion}
+                        <MonthHeader label={group.monthLabel} count={group.matches.length} expanded={!!expandedMonths['past:'+group.monthLabel]} reduceMotion={reduceMotion} hapticsEnabled={hapticsEnabled}
                           onPress={()=>setExpandedMonths(prev=>({...prev,['past:'+group.monthLabel]:!prev['past:'+group.monthLabel]}))}/>
                         {expandedMonths['past:'+group.monthLabel]&&group.matches.map(m=>(
                           <FixtureCard key={m.id} match={m} names={getParticipatingClubNames(m)} past onOpen={()=>openMatchDetail(m)}
@@ -6038,6 +6048,17 @@ function MainApp() {
                 <Text style={styles.cardSub}>FAQs, send app suggestions, or support SevenThree Hub upkeep.</Text>
               </TouchableOpacity>
 
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Appearance & feedback</Text>
+                <View style={styles.settingSwitchRow}>
+                  <View style={{flex:1,paddingRight:10}}><Text style={styles.membershipClub}>Glass effects</Text><Text style={styles.cardSub}>Translucent navigation where supported. Respects reduced transparency.</Text></View>
+                  <Switch value={glassEnabled} onValueChange={setGlassEnabled} trackColor={{false:'#333',true:BRAND.orange}} thumbColor={BRAND.white}/>
+                </View>
+                <View style={styles.settingSwitchRow}>
+                  <View style={{flex:1,paddingRight:10}}><Text style={styles.membershipClub}>Haptic feedback</Text><Text style={styles.cardSub}>Subtle tactile feedback for navigation and selections on supported devices.</Text></View>
+                  <Switch value={hapticsEnabled} onValueChange={v=>{setHapticsEnabled(v);if(v)selectHaptic(true);}} trackColor={{false:'#333',true:BRAND.orange}} thumbColor={BRAND.white}/>
+                </View>
+              </View>
               <TouchableOpacity style={styles.card} onPress={() => setSettingsSubPage('privacy')}>
                 <View style={styles.rowBetween}>
                   <Text style={styles.cardTitle}>🛡️ Privacy Notice & Governance</Text>
@@ -6641,8 +6662,9 @@ function MainApp() {
           )}
         </ScrollView>
         </Animated.View>
+        </BlurTargetView>
       </KeyboardAvoidingView>
-      {!keyboardVisible&&<BottomDock active={dockSection} navigate={navigateToSection} openMore={openDrawer} reduceMotion={reduceMotion} />}
+      {!keyboardVisible&&<BottomDock active={dockSection} navigate={navigateToSection} openMore={openDrawer} reduceMotion={reduceMotion} glassEnabled={glassEnabled&&!reduceTransparency} blurTarget={blurTarget} hapticsEnabled={hapticsEnabled} bottomInset={insets.bottom} onHeight={setDockHeight} />}
 
       {/* SLIDE-OUT SIDEBAR */}
       <Modal visible={drawerOpen} transparent animationType={reduceMotion?'none':'fade'} onRequestClose={() => closeDrawer()}>
