@@ -221,6 +221,15 @@ function MainApp() {
   const [suggestionText, setSuggestionText] = useState('');
   const [sendingSuggestion, setSendingSuggestion] = useState(false);
   const [adminSuggestions, setAdminSuggestions] = useState([]);
+  const [suggestionTab, setSuggestionTab] = useState('open');
+  const [suggestionPage, setSuggestionPage] = useState(0);
+  const [suggestionCount, setSuggestionCount] = useState(0);
+  const [suggestionLoading, setSuggestionLoading] = useState(false);
+  const [suggestionLoadError, setSuggestionLoadError] = useState('');
+  const [dismissingSuggestion, setDismissingSuggestion] = useState(null);
+  const suggestionRequest = useRef(0);
+  const suggestionWrite = useRef(false);
+  const suggestionPageSize = 20;
   const [adminAuditLogs, setAdminAuditLogs] = useState([]);
   const [adminSearch, setAdminSearch] = useState('');
   const [selectedAdminUser, setSelectedAdminUser] = useState(null);
@@ -427,7 +436,14 @@ function MainApp() {
         setDismissedAnnouncementIds([]);
         setBlockedUserIds([]);
         setFollowedClubIds([]);
+        suggestionRequest.current += 1;
         setAdminSuggestions([]);
+        setSuggestionTab('open');
+        setSuggestionPage(0);
+        setSuggestionCount(0);
+        setSuggestionLoading(false);
+        setSuggestionLoadError('');
+        setDismissingSuggestion(null);
         setAdminAuditLogs([]);
         setAdminReports([]);
         setSelectedAdminUser(null);
@@ -585,12 +601,80 @@ function MainApp() {
     if (data) setStandingsRows(data);
   }
 
-  async function fetchAdminSuggestions() {
-    const { data } = await supabase
-      .from('app_suggestions')
-      .select('*')
-      .order('created_at', { ascending: false });
-    if (data) setAdminSuggestions(data);
+  async function fetchAdminSuggestions(tab = 'open', page = 0) {
+    if (!session?.user?.id || isGuest || !isGlobalAdmin) return;
+    const revision = authIdentity.current.revision;
+    const request = ++suggestionRequest.current;
+    setSuggestionTab(tab);
+    setSuggestionPage(page);
+    setSuggestionLoading(true);
+    setSuggestionLoadError('');
+    setAdminSuggestions([]);
+    setSuggestionCount(0);
+    try {
+      const start = page * suggestionPageSize;
+      const { data, error, count } = await supabase
+        .from('app_suggestions')
+        .select('id,sender_name,message,created_at,status,dismissed_at,dismissed_by', { count: 'exact' })
+        .eq('status', tab)
+        .order(tab === 'dismissed' ? 'dismissed_at' : 'created_at', { ascending: false, nullsFirst: false })
+        .order('id', { ascending: false })
+        .range(start, start + suggestionPageSize - 1);
+      if (authIdentity.current.revision !== revision || suggestionRequest.current !== request) return;
+      if (error) {
+        setSuggestionLoadError('Could not load suggestions. Please try Refresh.');
+        return;
+      }
+      setAdminSuggestions(data || []);
+      setSuggestionCount(count ?? (data || []).length);
+    } catch (_error) {
+      if (authIdentity.current.revision === revision && suggestionRequest.current === request) {
+        setSuggestionLoadError('Could not load suggestions. Please try Refresh.');
+      }
+    } finally {
+      if (authIdentity.current.revision === revision && suggestionRequest.current === request) setSuggestionLoading(false);
+    }
+  }
+
+  function confirmDismissSuggestion(suggestion) {
+    if (!session?.user?.id || isGuest || !isGlobalAdmin || suggestionWrite.current || suggestion.status !== 'open') return;
+    const actorId = session.user.id;
+    const revision = authIdentity.current.revision;
+    Alert.alert(
+      'Dismiss suggestion?',
+      'This moves the suggestion to Dismissed. Its original message and sender details are retained in the database.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Dismiss', onPress: async () => {
+          if (authIdentity.current.revision !== revision || suggestionWrite.current) return;
+          suggestionWrite.current = true;
+          setDismissingSuggestion(suggestion.id);
+          try {
+            const { data, error } = await supabase
+              .from('app_suggestions')
+              .update({ status: 'dismissed', dismissed_at: new Date().toISOString(), dismissed_by: actorId })
+              .eq('id', suggestion.id)
+              .eq('status', 'open')
+              .select('id')
+              .maybeSingle();
+            if (authIdentity.current.revision !== revision) return;
+            if (error || !data) {
+              Alert.alert('Could not dismiss suggestion', error?.message || 'It may already have been dismissed. Refresh the suggestions and try again.');
+              await fetchAdminSuggestions('open', 0);
+              return;
+            }
+            await recordAuditLog('dismiss_suggestion', 'app_suggestion', suggestion.id, 'Moved to Dismissed');
+            if (authIdentity.current.revision !== revision) return;
+            await fetchAdminSuggestions('open', 0);
+          } catch (error) {
+            if (authIdentity.current.revision === revision) Alert.alert('Could not dismiss suggestion', error?.message || 'Please try again.');
+          } finally {
+            suggestionWrite.current = false;
+            if (authIdentity.current.revision === revision) setDismissingSuggestion(null);
+          }
+        }},
+      ]
+    );
   }
 
   // ---- News & Notices ----
@@ -1539,8 +1623,12 @@ function MainApp() {
       Alert.alert('Empty suggestion', 'Please type your idea or feedback first.');
       return;
     }
-    setSendingSuggestion(true);
     const cleanMsg = suggestionText.trim();
+    if (cleanMsg.length > 2000) {
+      Alert.alert('Suggestion too long', 'Please keep your suggestion to 2,000 characters or fewer.');
+      return;
+    }
+    setSendingSuggestion(true);
     const senderName = userProfile?.full_name || 'Guest User';
     const senderEmail = userProfile?.email || null;
 
@@ -5942,6 +6030,7 @@ function MainApp() {
                   multiline
                   value={suggestionText}
                   onChangeText={setSuggestionText}
+                  maxLength={2000}
                 />
                 <TouchableOpacity
                   style={styles.primaryBtn}
@@ -6021,17 +6110,81 @@ function MainApp() {
                 )}
               </View>
 
-              {adminSuggestions.length > 0 && (
-                <View style={styles.card}>
-                  <Text style={styles.cardTag}>💡 USER SUGGESTIONS ({adminSuggestions.length})</Text>
-                  {adminSuggestions.slice(0, 10).map((s) => (
-                    <View key={s.id} style={styles.adminMemberBox}>
-                      <Text style={styles.membershipClub}>{s.sender_name || 'Member'}</Text>
-                      <Text style={[styles.postBody, { fontSize: 13, marginTop: 4 }]}>{s.message}</Text>
-                    </View>
+              <View style={styles.card}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.cardTag}>💡 USER SUGGESTIONS</Text>
+                  <TouchableOpacity
+                    disabled={suggestionLoading || !!dismissingSuggestion}
+                    onPress={() => fetchAdminSuggestions(suggestionTab, 0)}
+                  >
+                    <Text style={styles.backBtnText}>↻ Refresh</Text>
+                  </TouchableOpacity>
+                </View>
+                <View style={[styles.rolePickRow, { marginTop: 8, marginBottom: 8 }]}>
+                  {['open', 'dismissed'].map((tab) => (
+                    <TouchableOpacity
+                      key={tab}
+                      disabled={suggestionLoading || !!dismissingSuggestion}
+                      style={[styles.chip, suggestionTab === tab && { borderColor: BRAND.orange, backgroundColor: BRAND.orange }]}
+                      onPress={() => fetchAdminSuggestions(tab, 0)}
+                    >
+                      <Text style={[styles.chipText, suggestionTab === tab && { color: BRAND.white }]}>
+                        {tab === 'open' ? 'Open' : 'Dismissed'}
+                        {suggestionTab === tab && !suggestionLoading && !suggestionLoadError ? ' (' + suggestionCount + ')' : ''}
+                      </Text>
+                    </TouchableOpacity>
                   ))}
                 </View>
-              )}
+                <Text style={styles.cardSub}>
+                  Dismissed suggestions are retained in Supabase and can be reviewed here.
+                </Text>
+                {suggestionLoading ? (
+                  <ActivityIndicator color={BRAND.orange} style={{ marginVertical: 12 }} />
+                ) : suggestionLoadError ? (
+                  <Text style={[styles.cardSub, { marginTop: 8 }]}>{suggestionLoadError}</Text>
+                ) : adminSuggestions.length === 0 ? (
+                  <Text style={[styles.cardSub, { marginTop: 8 }]}>
+                    {suggestionTab === 'open' ? 'No open suggestions.' : 'No dismissed suggestions.'}
+                  </Text>
+                ) : (
+                  adminSuggestions.map((s) => (
+                    <View key={s.id} style={styles.adminMemberBox}>
+                      <Text style={styles.membershipClub}>{s.sender_name || 'Member'}</Text>
+                      {s.created_at && <Text style={styles.cardSub}>Submitted {new Date(s.created_at).toLocaleDateString('en-GB')}</Text>}
+                      <Text style={[styles.postBody, { fontSize: 13, marginTop: 4 }]}>{s.message}</Text>
+                      {s.status === 'open' ? (
+                        <TouchableOpacity style={[styles.chip, { alignSelf: 'flex-start', marginTop: 8 }]}
+                          disabled={!!dismissingSuggestion}
+                          onPress={() => confirmDismissSuggestion(s)}>
+                          <Text style={styles.chipText}>{dismissingSuggestion === s.id ? 'Dismissing...' : 'Dismiss'}</Text>
+                        </TouchableOpacity>
+                      ) : (
+                        <Text style={[styles.cardSub, { marginTop: 8 }]}>
+                          Dismissed{s.dismissed_at ? ' ' + new Date(s.dismissed_at).toLocaleDateString('en-GB') : ''}
+                          {s.dismissed_by ? ' by ' + getAuthorInfo(s.dismissed_by).name : ''}
+                        </Text>
+                      )}
+                    </View>
+                  ))
+                )}
+                {!suggestionLoading && !suggestionLoadError && (suggestionPage > 0 || suggestionCount > suggestionPageSize) && (
+                  <View style={[styles.rowBetween, { marginTop: 12 }]}>
+                    <TouchableOpacity style={styles.chip}
+                      disabled={suggestionPage === 0 || !!dismissingSuggestion}
+                      onPress={() => fetchAdminSuggestions(suggestionTab, suggestionPage - 1)}>
+                      <Text style={styles.chipText}>Previous</Text>
+                    </TouchableOpacity>
+                    <Text style={styles.cardSub}>
+                      Page {suggestionPage + 1} of {Math.max(1, Math.ceil(suggestionCount / suggestionPageSize))}
+                    </Text>
+                    <TouchableOpacity style={styles.chip}
+                      disabled={(suggestionPage + 1) * suggestionPageSize >= suggestionCount || !!dismissingSuggestion}
+                      onPress={() => fetchAdminSuggestions(suggestionTab, suggestionPage + 1)}>
+                      <Text style={styles.chipText}>Next</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </View>
 
               <View style={styles.card}>
                 <View style={styles.rowBetween}>

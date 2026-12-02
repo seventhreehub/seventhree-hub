@@ -84,6 +84,12 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - Live Supabase verification since 13:49:12 GMT: two comments (one by another member and one by seller); one processing claim for the other-member comment and zero self-comment claims; one send-push POST returned HTTP 200 at 13:52:54 GMT. This proves the observed server request and claim, not Expo acceptance or handset delivery. Duplicate replay and blocked-user suppression have not been independently exercised. Native build delivery and cold-start routing remain release tests.
 - Existing other notification paths intentionally unchanged. No real-user test pushes initiated by ChatGPT.
 
+## Suggestion dismissal (2 Dec 2026; pending regression tests)
+- Existing public.app_suggestions already has open/dismissed status, dismissal timestamp and actor columns. Confirmed live RLS requires global admin for SELECT/UPDATE, guests cannot SELECT, authenticated users have column-level update grants for status/dismissal metadata but not message or delete. Existing submission policy retained. One open suggestion before this update.
+- Global Admin suggestion card always visible, defaults to Open; Dismissed tab, refresh, status-filtered 20-record pages, loading/empty/error states, confirmation before dismissal, original record preserved, records dismissing user and timestamp, best-effort separate audit log. Added 2,000-character UI submission limit matching existing database constraint.
+- Owner can review retained records in Supabase Table Editor → public.app_suggestions, filter status=dismissed, or in the app Dismissed tab. No live suggestions dismissed by ChatGPT; no database migration needed.
+- Test submit, cancel dismissal, confirm dismissal, Dismissed view, refresh and persistence, ordinary member/guest access restriction. Review broader admin-role integrity and public insert policy as part of permissions hardening.
+
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
 - Removing a reported listing doesn't delete its photos from storage.
