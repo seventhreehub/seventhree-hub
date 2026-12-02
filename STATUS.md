@@ -41,6 +41,10 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 8. Club secretary: send an announcement and a Team alert; a club member on an iPhone should receive the push (Android Expo Go can't).
 9. Settings > Help: send a suggestion; confirm it appears in the admin screen.
 10. Delete My Account on a throw-away test account only; confirm it's gone in Supabase > Authentication.
+11. As admin: News screen > post an item, confirm it shows on the Home screen and in News; delete it. Tick "send notification to everyone" once and confirm a phone receives it.
+12. As a normal member: confirm there is no "Post news" box.
+13. As a non-member: open a club page > Follow; Match Centre > "My Clubs" chip shows only that club's fixtures; unfollow.
+14. Mark yourself Going on a fixture more than 2 hours away; check Settings > Notifications > Match Reminders is on. Reminders appear 24h and 2h before; to test quickly use a fixture about 2 hours 5 minutes ahead.
 
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
@@ -50,7 +54,3 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - Supabase advisor: the two "public" views are intentionally security-definer; `is_admin`, `has_club_role`, `is_approved_club_member` must stay callable because database rules use them.
 - Announcements re-send if the button is pressed twice within 15 minutes.
 - Not started: splitting up App.js (Phase 1) and new features (Phase 2).
-11. As admin: News screen > post an item, confirm it shows on the Home screen and in News; delete it. Tick "send notification to everyone" once and confirm a phone receives it.
-12. As a normal member: confirm there is no "Post news" box.
-13. As a non-member: open a club page > Follow; Match Centre > "My Clubs" chip shows only that club's fixtures; unfollow.
-14. Mark yourself Going on a fixture more than 2 hours away; check Settings > Notifications > Match Reminders is on. Reminders appear 24h and 2h before; to test quickly use a fixture about 2 hours 5 minutes ahead.
