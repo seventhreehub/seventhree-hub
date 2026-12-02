@@ -2,7 +2,7 @@
 
 ## Current position
 - Phase 0 changes (privacy, safety, push, account deletion) are live on Supabase and in GitHub.
-- **The app has NOT been tested on a physical iPhone. Do not treat it as launch-ready.**
+- **Owner iPhone testing on 2 Dec 2026: 13 tests passed, 1 partial (password recovery email link points to localhost). The latest request-loop fix still needs regression testing. Not launch-ready.**
 - Dependencies (commit 3d5e633): expo ~58.1.0, expo-notifications ~58.1.10, expo-splash-screen ~58.0.15 added.
 - Automated checks (GitHub Actions, 1 Dec 2026): Expo Doctor 20/20; `expo install --check` was up to date in the earlier dependency run; Android export passed; iPhone export passed.
 - Security update (commit cd7cbcd): cross-spawn updated from 7.0.6 to 7.1.2 in package-lock.json only; package.json unchanged.
@@ -23,13 +23,13 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - Android icons: new foreground (logo inside safe zone), background and monochrome layers, wired up in `app.json`. Expo Go always shows Expo's own icon and splash, so these only show in a real build.
 - Splash: moved to the `expo-splash-screen` plugin (SDK 58 removed the old setting). Android uses the transparent 7-3 mark; iPhone uses the wordmark.
 
-## Update 2 Dec 2026: new features (untested on a phone)
+## Update 2 Dec 2026: new features (owner tested before request-loop fix)
 - News & Notices screen (regional and global admins post; everyone reads, including guests); latest news card on the home screen; optional push to all members for global admins. Table news_posts; the send-push function has a new "news" type.
 - Follow a club (club page, for non-members) plus a "My Clubs" filter chip in the Match Centre (clubs you joined or follow). Table club_follows.
 - Match reminders: local notifications set on the phone the day before and 2 hours before any fixture/session marked Going; on/off switch in Settings > Notifications.
 - Deliberately not built: auto league tables (points vary too much), rulebook, weather, offline cache, rider stats.
 
-## UNTESTED: owner test checklist (two test accounts, ideally one on an iPhone)
+## Owner test checklist (baseline results: 13 passed, 1 partial; rerun affected tests after changes)
 1. Guest: clubs, fixtures, tables show; club secretary names show; forum authors show as "Member".
 2. Create an account (spare email); name, role and chosen clubs appear.
 3. Sign out, then Forgot password (needs the email template change in OWNER_TODO.md).
@@ -37,13 +37,21 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 5. Marketplace: open a listing, tap Email Seller, post a comment.
 6. Forum: post, comment, reply; delete your own comment; report another post and choose "Also block"; confirm their content disappears; unblock in Settings > Profile.
 7. Admin > Reports: Dismiss one; Remove content on a test post.
-8. Club secretary: send an announcement and a Team alert; a club member on an iPhone should receive the push (Android Expo Go can't).
+8. Club secretary: send an announcement and a Team alert; remote push delivery requires a suitable development or standalone build; Expo Go does not establish that it works.
 9. Settings > Help: send a suggestion; confirm it appears in the admin screen.
 10. Delete My Account on a throw-away test account only; confirm it's gone in Supabase > Authentication.
-11. As admin: News screen > post an item, confirm it shows on the Home screen and in News; delete it. Tick "send notification to everyone" once and confirm a phone receives it.
+11. As admin: News screen > post an item, confirm it shows on the Home screen and in News; delete it. Test all-user pushes only in a controlled test environment.
 12. As a normal member: confirm there is no "Post news" box.
 13. As a non-member: open a club page > Follow; Match Centre > "My Clubs" chip shows only that club's fixtures; unfollow.
 14. Mark yourself Going on a fixture more than 2 hours away; check Settings > Notifications > Match Reminders is on. Reminders appear 24h and 2h before; to test quickly use a fixture about 2 hours 5 minutes ahead.
+
+## Request-loop fix (2 Dec 2026; pending regression tests)
+- Claude reported approximately 265,000 Supabase requests in 24 hours. Confirmed in code: startup effect depended on clubs while updating clubs.
+- Separate auth subscription, identity-based data loading and notification listener. Avoid re-registering push tokens on every club update or token refresh. Remove duplicate signup loading.
+- Guard account-specific startup results against a changed auth identity; clear cached profile, membership and admin data on identity changes.
+- Supabase URL guard normalises a trailing /rest/v1 and validates the project base URL and required environment values.
+- Verify guest startup, sign-in, sign-up, sign-out, refresh, follow/news/reminders, and five minutes idle; compare Supabase request logs. Remote push requires a development/standalone build. No database changes in this task.
+- Owner has authorised ChatGPT to take over development from Claude. Approved backlog: SMTP/reset/confirmation; public marketplace listings with protected member-only comments/contact details and seller alerts; dismiss suggestions without deleting; secretary/global-admin member removal with reapplication; scoped local grants and league creation. CSF approval for updated marketplace privacy wording reported by owner. Implement and test in controlled changes.
 
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.

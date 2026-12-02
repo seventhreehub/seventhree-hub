@@ -89,6 +89,9 @@ function MainApp() {
   const insets = useSafeAreaInsets();
 
   const [session, setSession] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
+  const authIdentity = useRef({ userId: undefined, revision: 0 });
+  const activeUserId = session?.user?.id || null;
   const [isGuest, setIsGuest] = useState(false);
   const [authMode, setAuthMode] = useState('login');
   const [loading, setLoading] = useState(false);
@@ -399,44 +402,67 @@ function MainApp() {
     });
   }
 
+  // Subscribe once. Supabase API calls run in a separate effect, outside
+  // the auth callback, and only when the authenticated identity changes.
   useEffect(() => {
-    fetchPublicData();
-    fetchMarketplaceListings();
-    fetchClubEventsAndAvailability();
-    fetchLeagueStandings();
-    fetchNews();
-
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-      if (session) {
-        fetchUserProfile(session.user.id);
-        fetchClubEventsAndAvailability(session.user.id);
-        fetchBlockedUsers(session.user.id);
-        fetchFollowedClubs(session.user.id);
-        registerForPushNotificationsAsync(session.user.id);
-      }
-    });
-
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session);
-      if (session) {
-        setIsGuest(false);
-        fetchUserProfile(session.user.id);
-        fetchClubEventsAndAvailability(session.user.id);
-        fetchBlockedUsers(session.user.id);
-        fetchFollowedClubs(session.user.id);
-        registerForPushNotificationsAsync(session.user.id);
-      } else {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      const nextUserId = nextSession?.user?.id || null;
+      if (authIdentity.current.userId !== nextUserId) {
+        authIdentity.current = { userId: nextUserId, revision: authIdentity.current.revision + 1 };
         setUserProfile(null);
         setUserClubMemberships([]);
+        setAllProfiles([]);
+        setAllUserRoles([]);
         setEventAvailability([]);
         setClubAnnouncements([]);
         setDismissedAnnouncementIds([]);
         setBlockedUserIds([]);
         setFollowedClubIds([]);
+        setAdminSuggestions([]);
+        setAdminAuditLogs([]);
+        setAdminReports([]);
+        setSelectedAdminUser(null);
+        setEditFullName('');
+        setListingComments([]);
+        setPosts([]);
+        setOnlyMyClubs(false);
       }
+      setSession(nextSession);
+      if (nextSession) setIsGuest(false);
+      setAuthReady(true);
     });
+    return () => subscription.unsubscribe();
+  }, []);
 
+  // Load once on initial session resolution, and reload when signing in/out.
+  // Token refreshes, club updates and other renders do not restart this work.
+  useEffect(() => {
+    if (!authReady) return;
+    const revision = authIdentity.current.revision;
+    async function loadForIdentity() {
+      if (activeUserId) {
+        await fetchUserProfile(activeUserId);
+        if (authIdentity.current.revision !== revision) return;
+      }
+      await Promise.all([
+        fetchPublicData(),
+        fetchMarketplaceListings(),
+        fetchClubEventsAndAvailability(activeUserId),
+        fetchLeagueStandings(),
+        fetchNews(),
+        ...(activeUserId ? [
+          fetchBlockedUsers(activeUserId),
+          fetchFollowedClubs(activeUserId),
+          registerForPushNotificationsAsync(activeUserId),
+        ] : []),
+      ]);
+    }
+    loadForIdentity().catch((error) => console.warn('SevenThree Hub data load failed', error?.message));
+  }, [authReady, activeUserId]);
+
+  // Notification taps need the current club list and session, not a new
+  // authentication subscription or another full data load.
+  useEffect(() => {
     notificationResponseListener.current =
       Notifications.addNotificationResponseReceivedListener((response) => {
         const data = response.notification.request.content.data;
@@ -444,12 +470,10 @@ function MainApp() {
         else if (data?.news) setActiveSection('news');
         else if (data?.eventId) setActiveSection('hub');
       });
-
     return () => {
-      listener.subscription.unsubscribe();
       if (notificationResponseListener.current) notificationResponseListener.current.remove();
     };
-  }, [clubs]);
+  }, [clubs, activeUserId]);
 
   async function registerForPushNotificationsAsync(userId) {
     try {
@@ -466,7 +490,7 @@ function MainApp() {
       if (!projectId) return null;
 
       const tokenData = await Notifications.getExpoPushTokenAsync({ projectId });
-      if (tokenData.data && userId) {
+      if (tokenData.data && userId && authIdentity.current.userId === userId) {
         await supabase.from('profiles').update({ expo_push_token: tokenData.data }).eq('id', userId);
       }
       return tokenData.data;
@@ -493,10 +517,12 @@ function MainApp() {
   }
 
   async function fetchPublicData() {
+    const revision = authIdentity.current.revision;
     const { data: clubData } = await supabase.from('clubs').select('*').order('name');
+    if (authIdentity.current.revision !== revision) return;
     if (clubData) {
       setClubs(clubData);
-      if (clubData.length > 0 && !adminAssignClubId) setAdminAssignClubId(clubData[0].id);
+      if (clubData.length > 0) setAdminAssignClubId((current) => current || clubData[0].id);
     }
 
     const { data: channelData } = await supabase
@@ -504,11 +530,13 @@ function MainApp() {
       .select('*')
       .order('scope')
       .order('title');
+    if (authIdentity.current.revision !== revision) return;
     if (channelData) setChannels(channelData);
 
     // Signed-in members get names (admins also get emails) from a safe server function.
     // Guests only see club secretaries and managers.
     const { data: listData, error: listErr } = await supabase.rpc('app_list_profiles');
+    if (authIdentity.current.revision !== revision) return;
     if (!listErr && Array.isArray(listData)) {
       setAllProfiles(listData);
     } else {
@@ -521,13 +549,14 @@ function MainApp() {
           leaderProfiles.push({ id: l.user_id, full_name: l.full_name, email: null, base_roles: [] });
         }
       });
+      if (authIdentity.current.revision !== revision) return;
       setAllProfiles(leaderProfiles);
     }
 
     const { data: rolesData } = await supabase
       .from('user_roles')
       .select('id, user_id, club_id, roles, status');
-    if (rolesData) setAllUserRoles(rolesData);
+    if (authIdentity.current.revision === revision && rolesData) setAllUserRoles(rolesData);
   }
 
   async function fetchLeagueStandings() {
@@ -601,7 +630,7 @@ function MainApp() {
   async function fetchFollowedClubs(uid) {
     if (!uid) return;
     const { data } = await supabase.from('club_follows').select('club_id').eq('user_id', uid);
-    if (data) setFollowedClubIds(data.map((f) => f.club_id));
+    if (authIdentity.current.userId === uid && data) setFollowedClubIds(data.map((f) => f.club_id));
   }
 
   async function toggleFollowClub(clubId) {
@@ -749,8 +778,12 @@ function MainApp() {
   }
 
   async function fetchUserProfile(userId) {
+    const revision = authIdentity.current.revision;
+    if (authIdentity.current.userId !== userId) return;
     let { data: profile } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle();
+    if (authIdentity.current.revision !== revision) return;
     if (!profile) profile = await createProfileFromSignup(userId);
+    if (authIdentity.current.revision !== revision) return;
     if (profile) {
       setUserProfile(profile);
       setEditFullName(profile.full_name || '');
@@ -759,23 +792,27 @@ function MainApp() {
       .from('user_roles')
       .select('id, club_id, roles, status')
       .eq('user_id', userId);
-    if (rolesData) setUserClubMemberships(rolesData);
+    if (authIdentity.current.revision === revision && rolesData) setUserClubMemberships(rolesData);
   }
 
   async function fetchClubEventsAndAvailability(explicitUserId = null) {
+    const revision = authIdentity.current.revision;
     const { data: eventsData } = await supabase
       .from('club_events')
       .select('*')
       .order('event_timestamp', { ascending: true, nullsFirst: false });
+    if (authIdentity.current.revision !== revision) return;
     if (eventsData) setClubEvents(eventsData);
 
     const { data: availData } = await supabase.from('event_availability').select('*');
+    if (authIdentity.current.revision !== revision) return;
     if (availData) setEventAvailability(availData);
 
     const { data: annData } = await supabase
       .from('club_announcements')
       .select('*')
       .order('created_at', { ascending: false });
+    if (authIdentity.current.revision !== revision) return;
     if (annData) setClubAnnouncements(annData);
 
     const activeUserId = explicitUserId || session?.user?.id;
@@ -784,6 +821,7 @@ function MainApp() {
         .from('club_announcement_dismissals')
         .select('announcement_id')
         .eq('user_id', activeUserId);
+      if (authIdentity.current.revision !== revision) return;
       if (dismissalData) {
         setDismissedAnnouncementIds(dismissalData.map((d) => d.announcement_id));
       }
@@ -2033,8 +2071,7 @@ function MainApp() {
         if (error) {
           Alert.alert('Sign up failed', error.message);
         } else if (data?.session && data?.user) {
-          await fetchUserProfile(data.user.id);
-          await fetchPublicData();
+          // The identity-change effect creates the profile and loads the data.
         } else if (data?.user) {
           Alert.alert(
             'Check your email',
@@ -2100,7 +2137,7 @@ function MainApp() {
   async function fetchBlockedUsers(uid) {
     if (!uid) return;
     const { data } = await supabase.from('user_blocks').select('blocked_id').eq('blocker_id', uid);
-    if (data) setBlockedUserIds(data.map((b) => b.blocked_id));
+    if (authIdentity.current.userId === uid && data) setBlockedUserIds(data.map((b) => b.blocked_id));
   }
 
   async function blockUser(targetId) {
