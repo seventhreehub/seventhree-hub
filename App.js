@@ -194,6 +194,9 @@ function MainApp() {
   const listings = rawListings.filter((l) => !blockedUserIds.includes(l.seller_id));
   const [marketplaceFilter, setMarketplaceFilter] = useState('available');
   const [creatingListing, setCreatingListing] = useState(false);
+  const [editingListing, setEditingListing] = useState(null);
+  const [deletingListing, setDeletingListing] = useState(false);
+  const listingWriteInProgress = useRef(false);
   const [itemTitle, setItemTitle] = useState('');
   const [itemPrice, setItemPrice] = useState('');
   const [itemCondition, setItemCondition] = useState('Used - Good');
@@ -382,8 +385,8 @@ function MainApp() {
         setReplyingToPost(null);
       }
       if (sectionKey === 'marketplace') {
-        setSelectedListing(null);
-        setCreatingListing(false);
+        closeListingDetail();
+        resetListingForm();
         fetchMarketplaceListings();
       }
       if (sectionKey === 'directory') {
@@ -433,7 +436,7 @@ function MainApp() {
         setListingComments([]);
         setListingContact(null);
         setContactDraft('');
-        setItemContact('');
+        resetListingForm();
         setNewListingComment('');
         setSelectedListing(null);
         setLoadingListingDetail(false);
@@ -1681,8 +1684,43 @@ function MainApp() {
     }
   }
 
+  function resetListingForm() {
+    setCreatingListing(false);
+    setEditingListing(null);
+    setItemTitle('');
+    setItemPrice('');
+    setItemCondition('Used - Good');
+    setItemDescription('');
+    setItemContact('');
+    setItemImageUris([]);
+  }
+
+  function closeListingDetail() {
+    listingDetailRequest.current += 1;
+    setSelectedListing(null);
+    setListingContact(null);
+    setListingComments([]);
+    setContactDraft('');
+    setNewListingComment('');
+    setLoadingListingDetail(false);
+  }
+
+  function beginEditListing(listing) {
+    if (!session?.user?.id || isGuest || listing.seller_id !== session.user.id || listingWriteInProgress.current) return;
+    closeListingDetail();
+    setEditingListing(listing);
+    setItemTitle(listing.title || '');
+    setItemPrice(listing.price || '');
+    setItemCondition(listing.condition || 'Used - Good');
+    setItemDescription(listing.description || '');
+    setItemContact('');
+    setItemImageUris([...(listing.image_urls || [])]);
+    setCreatingListing(true);
+  }
+
   async function handleCreateMarketplaceListing() {
-    if (!session?.user?.id) {
+    if (listingWriteInProgress.current) return;
+    if (!session?.user?.id || isGuest) {
       Alert.alert('Session Expired', 'Please sign out and sign back in before publishing a listing.');
       return;
     }
@@ -1699,11 +1737,16 @@ function MainApp() {
     }
     const sellerId = session.user.id;
     const authRevision = authIdentity.current.revision;
+    const editTarget = editingListing;
+    if (editTarget && editTarget.seller_id !== sellerId) return;
+    listingWriteInProgress.current = true;
     setPostingListing(true);
     try {
       const uploadedUrls = [];
       for (let i = 0; i < itemImageUris.length; i++) {
-        const url = await uploadStorageImage(itemImageUris[i], i);
+        if (authIdentity.current.revision !== authRevision) return;
+        const uri = itemImageUris[i];
+        const url = editTarget?.image_urls?.includes(uri) ? uri : await uploadStorageImage(uri, i);
         if (url) {
           uploadedUrls.push(url);
         } else {
@@ -1720,26 +1763,37 @@ function MainApp() {
         ? `£${itemPrice.trim()}`
         : itemPrice.trim();
 
-      const { data: createdListing, error } = await supabase
-        .from('marketplace_listings')
-        .insert({
-          seller_id: sellerId,
-          title: itemTitle.trim(),
-          price: formattedPrice,
-          condition: itemCondition,
-          description: itemDescription.trim(),
-          image_urls: uploadedUrls,
-          is_sold: false,
-        })
-        .select()
-        .single();
+      const fields = {
+        title: itemTitle.trim(),
+        price: formattedPrice,
+        condition: itemCondition,
+        description: itemDescription.trim(),
+        image_urls: uploadedUrls,
+      };
+      const { data: createdListing, error } = editTarget
+        ? await supabase.from('marketplace_listings')
+            .update(fields).eq('id', editTarget.id).eq('seller_id', sellerId).select().single()
+        : await supabase.from('marketplace_listings')
+            .insert({ ...fields, seller_id: sellerId, is_sold: false }).select().single();
 
-      if (error) {
-        Alert.alert('Could Not Publish Listing', error.message);
+      if (authIdentity.current.revision !== authRevision) return;
+      if (error || !createdListing) {
+        Alert.alert(editTarget ? 'Could Not Save Listing' : 'Could Not Publish Listing', error?.message || 'Listing not found or permission denied.');
         return;
       }
 
-      if (authIdentity.current.revision !== authRevision) return;
+      // Editing public listing fields does not overwrite private contact details.
+      if (editTarget) {
+        await recordAuditLog('edit_listing', 'marketplace_listing', createdListing.id, 'Updated public listing details');
+        if (authIdentity.current.revision !== authRevision) return;
+        resetListingForm();
+        await fetchMarketplaceListings();
+        if (authIdentity.current.revision !== authRevision) return;
+        await openListingDetail(createdListing);
+        Alert.alert('Listing updated', 'Your changes have been saved.');
+        return;
+      }
+
       let contactError = null;
       if (contact) {
         const { error: saveError } = await supabase.from('listing_contacts').insert({
@@ -1758,13 +1812,7 @@ function MainApp() {
         `${itemTitle.trim()} (${formattedPrice})`
       );
 
-      setItemTitle('');
-      setItemPrice('');
-      setItemCondition('Used - Good');
-      setItemDescription('');
-      setItemContact('');
-      setItemImageUris([]);
-      setCreatingListing(false);
+      resetListingForm();
       await fetchMarketplaceListings();
       if (contactError) {
         await openListingDetail(createdListing);
@@ -1776,8 +1824,43 @@ function MainApp() {
     } catch (err) {
       Alert.alert('Unexpected Error', err?.message || 'Something went wrong while publishing.');
     } finally {
+      listingWriteInProgress.current = false;
       setPostingListing(false);
     }
+  }
+
+  function confirmDeleteListing(listing) {
+    const sellerId = session?.user?.id;
+    const authRevision = authIdentity.current.revision;
+    if (!sellerId || isGuest || listing.seller_id !== sellerId || listingWriteInProgress.current) return;
+    Alert.alert('Delete listing?', 'This will permanently remove the listing, its comments and optional contact details. This cannot be undone.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete listing', style: 'destructive', onPress: async () => {
+        if (authIdentity.current.revision !== authRevision || listingWriteInProgress.current) return;
+        listingWriteInProgress.current = true;
+        setDeletingListing(true);
+        try {
+          const { data, error } = await supabase.from('marketplace_listings')
+            .delete().eq('id', listing.id).eq('seller_id', sellerId).select('id').single();
+          if (authIdentity.current.revision !== authRevision) return;
+          if (error || !data) {
+            Alert.alert('Could not delete listing', error?.message || 'Listing not found or permission denied.');
+            return;
+          }
+          await recordAuditLog('delete_listing', 'marketplace_listing', listing.id, 'Seller deleted listing');
+          if (authIdentity.current.revision !== authRevision) return;
+          closeListingDetail();
+          resetListingForm();
+          await fetchMarketplaceListings();
+          if (authIdentity.current.revision === authRevision) Alert.alert('Listing deleted', 'Your listing has been removed.');
+        } catch (error) {
+          if (authIdentity.current.revision === authRevision) Alert.alert('Could not delete listing', error?.message || 'Please try again.');
+        } finally {
+          listingWriteInProgress.current = false;
+          setDeletingListing(false);
+        }
+      }},
+    ]);
   }
 
   async function toggleListingSoldStatus(listingObj) {
@@ -1793,6 +1876,7 @@ function MainApp() {
   }
 
   async function openListingDetail(listingObj) {
+    resetListingForm();
     const request = ++listingDetailRequest.current;
     const authRevision = authIdentity.current.revision;
     setSelectedListing(listingObj);
@@ -4800,9 +4884,15 @@ function MainApp() {
                         onAction: handleSignOut,
                       });
                     } else {
-                      setCreatingListing(!creatingListing);
+                      if (listingWriteInProgress.current) return;
+                      if (creatingListing) resetListingForm();
+                      else {
+                        resetListingForm();
+                        setCreatingListing(true);
+                      }
                     }
                   }}
+                  disabled={postingListing}
                 >
                   <Text style={styles.smallOrangeBtnText}>
                     {creatingListing ? 'Cancel' : '+ Sell Item'}
@@ -4812,7 +4902,7 @@ function MainApp() {
 
               {creatingListing && (
                 <View style={[styles.card, styles.cardHighlight]}>
-                  <Text style={styles.cardTag}>LIST AN ITEM FOR SALE</Text>
+                  <Text style={styles.cardTag}>{editingListing ? 'EDIT YOUR LISTING' : 'LIST AN ITEM FOR SALE'}</Text>
                   <Text style={styles.label}>Item Title</Text>
                   <TextInput
                     style={styles.input}
@@ -4851,17 +4941,23 @@ function MainApp() {
                     onChangeText={setItemDescription}
                   />
                   <Text style={styles.cardSub}>Your listing and photos are public. Do not include contact details in the title, price, description or photos.</Text>
-                  <Text style={styles.label}>Contact details (optional, members only)</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Phone, email or preferred contact method"
-                    placeholderTextColor={BRAND.muted}
-                    value={itemContact}
-                    onChangeText={setItemContact}
-                    maxLength={300}
-                    autoCapitalize="none"
-                  />
-                  <Text style={styles.cardSub}>Only signed-in members can see this box. You can leave it blank and use the comments instead.</Text>
+                  {!editingListing ? (
+                    <>
+                      <Text style={styles.label}>Contact details (optional, members only)</Text>
+                      <TextInput
+                        style={styles.input}
+                        placeholder="Phone, email or preferred contact method"
+                        placeholderTextColor={BRAND.muted}
+                        value={itemContact}
+                        onChangeText={setItemContact}
+                        maxLength={300}
+                        autoCapitalize="none"
+                      />
+                      <Text style={styles.cardSub}>Only signed-in members can see this box. You can leave it blank and use the comments instead.</Text>
+                    </>
+                  ) : (
+                    <Text style={styles.cardSub}>Your private contact details are unchanged. You can edit or remove them on the listing detail screen.</Text>
+                  )}
                   <TouchableOpacity style={styles.photoAttachBtn} onPress={pickMultipleMarketplacePhotos}>
                     <Text style={styles.photoAttachText}>
                       📷 Add Photos ({itemImageUris.length}/6 selected)
@@ -4890,7 +4986,7 @@ function MainApp() {
                     {postingListing ? (
                       <ActivityIndicator color={BRAND.white} />
                     ) : (
-                      <Text style={styles.primaryBtnText}>Publish Listing</Text>
+                      <Text style={styles.primaryBtnText}>{editingListing ? 'Save Changes' : 'Publish Listing'}</Text>
                     )}
                   </TouchableOpacity>
                 </View>
@@ -4992,7 +5088,7 @@ function MainApp() {
           {activeSection === 'marketplace' && selectedListing && (
             <View>
               <View style={styles.rowBetween}>
-                <TouchableOpacity style={styles.backBtn} onPress={() => { listingDetailRequest.current += 1; setSelectedListing(null); setListingContact(null); setListingComments([]); setContactDraft(''); setNewListingComment(''); }}>
+                <TouchableOpacity style={styles.backBtn} onPress={closeListingDetail}>
                   <Text style={styles.backBtnText}>← Back to CS Marketplace</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
@@ -5070,8 +5166,14 @@ function MainApp() {
                                 placeholderTextColor={BRAND.muted}
                                 editable={!loadingListingDetail && !savingListingContact}
                               />
-                              <TouchableOpacity style={styles.manageClubBtn} onPress={saveListingContact} disabled={loadingListingDetail || savingListingContact}>
+                              <TouchableOpacity style={styles.manageClubBtn} onPress={saveListingContact} disabled={loadingListingDetail || savingListingContact || deletingListing}>
                                 <Text style={styles.manageClubBtnText}>{savingListingContact ? 'Saving...' : 'Save contact details'}</Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity style={styles.primaryBtn} onPress={() => beginEditListing(selectedListing)} disabled={savingListingContact || deletingListing || postingListing}>
+                                <Text style={styles.primaryBtnText}>Edit Listing</Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity style={[styles.manageClubBtn, { borderColor: '#DC2626', marginTop: 8 }]} onPress={() => confirmDeleteListing(selectedListing)} disabled={savingListingContact || deletingListing || postingListing}>
+                                <Text style={[styles.manageClubBtnText, { color: '#EF4444' }]}>{deletingListing ? 'Deleting...' : 'Delete Listing'}</Text>
                               </TouchableOpacity>
                             </>
                           )}
@@ -5096,6 +5198,7 @@ function MainApp() {
                         <TouchableOpacity
                           style={[styles.primaryBtn, selectedListing.is_sold && { backgroundColor: '#15803D' }]}
                           onPress={() => toggleListingSoldStatus(selectedListing)}
+                          disabled={deletingListing || postingListing}
                         >
                           <Text style={styles.primaryBtnText}>
                             {selectedListing.is_sold ? '↺ Relist as Available' : '✓ Mark as Sold'}

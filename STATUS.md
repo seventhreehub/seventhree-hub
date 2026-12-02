@@ -64,12 +64,17 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - SMTP/password recovery/confirmation temporarily blocked by Google account verification; retain as pre-launch gates.
 - Owner requests: full fixture editing (teams, leagues, dates, times, addresses), collapsed Match Centre months by default, searchable club/league and other selection controls, targeted News & Notices (individuals, clubs, roles). All are queued; see Drive development roadmap.
 
-## Marketplace app privacy update (2 Dec 2026; untested)
+## Marketplace app privacy update (2 Dec 2026; owner regression tests passed)
 - Removed Email Seller UI and obsolete RPC; signed-in members alone request comments and listing_contacts. Guest prompt directs people to sign in or register. Seller can optionally provide or update a separate protected contact field, or clear it; public listing form warns against contact information in public text/images.
 - Updated in-app and published privacy wording following owner-reported CSF approval.
-- No database or edge function changes in this commit. Live backend already contains private tables; still need controlled permission and phone tests. Existing public-text contact detection is imperfect; public photos/text must not contain contact details. Review backend contact validation/ownership before release.
+- Owner confirmed all eight Marketplace phone tests passed after pulling the correct commit. Guest/member separation, listing creation, optional contact editing/removal and commenting verified in Expo Go. The initial three-pass test used an old build and is superseded. Checks run 46892769473: Expo Doctor 20/20, SDK dependencies up to date, both bundles exported. No database or edge function changes; further backend hardening remains outstanding. Existing public-text contact detection is imperfect; public photos/text must not contain contact details. Review backend contact validation/ownership before release.
 - Seller comment notification server support exists but app invocation deferred until replay protection and private notification-content review. Expo Go cannot prove remote push delivery.
 - SMTP remains blocked; no email confirmation change.
+
+## Seller listing management (2 Dec 2026; pending regression tests)
+- Owner requested edit/delete controls. Sellers can edit their own listing title, price, condition, description and photos; optional contact details remain separately editable. Existing comments, sold status and listing identity are preserved on edit.
+- Explicit confirmation before deletion; owner-only app controls and seller_id-filtered database queries. Listing deletion cascades to comments and private contact row under existing foreign keys. No direct data deletion performed by ChatGPT. Removed photos are no longer shown by the listing but stored image files are not purged; storage cleanup remains outstanding.
+- Test editing/cancel, photo retention/add/remove, private contact retention, marking sold/relisting, deletion confirmation/cancel, guest and other-member restrictions. No schema or function changes.
 
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
