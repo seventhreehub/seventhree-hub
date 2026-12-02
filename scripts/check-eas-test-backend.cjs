@@ -18,16 +18,19 @@ function isPublicKey(key, ref) {
 
 if (process.env.EAS_BUILD_PROFILE === 'phase3-test') {
   const ref = process.env.SEVENTHREE_TEST_SUPABASE_REF?.trim() || '';
-  const url = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim().replace(/\/$/, '');
-  const key = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY?.trim() || '';
+  const url = process.env.EXPO_PUBLIC_PHASE3_SUPABASE_URL?.trim().replace(/\/$/, '');
+  const key = process.env.EXPO_PUBLIC_PHASE3_SUPABASE_ANON_KEY?.trim() || '';
   const googleServicesFile = process.env.GOOGLE_SERVICES_JSON?.trim();
   const hasAndroidConfig = googleServicesFile && existsSync(googleServicesFile);
 
-  if (!/^[a-z0-9]{20}$/.test(ref) || ref === PRODUCTION_PROJECT_REF) {
+  if (process.env.EXPO_PUBLIC_PHASE3_TEST !== '1') {
+    console.error('Enable the isolated app configuration for this Phase 3 build.');
+    process.exitCode = 1;
+  } else if (!/^[a-z0-9]{20}$/.test(ref) || ref === PRODUCTION_PROJECT_REF) {
     console.error('Set SEVENTHREE_TEST_SUPABASE_REF to the isolated Supabase project reference.');
     process.exitCode = 1;
   } else if (url !== `https://${ref}.supabase.co`) {
-    console.error('Set EXPO_PUBLIC_SUPABASE_URL to the HTTPS base URL of the isolated project.');
+    console.error('Set EXPO_PUBLIC_PHASE3_SUPABASE_URL to the HTTPS base URL of the isolated project.');
     process.exitCode = 1;
   } else if (!isPublicKey(key, ref)) {
     console.error('Use the isolated project’s publishable or legacy anon key.');

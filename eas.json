@@ -16,7 +16,11 @@
     },
     "phase3-test": {
       "extends": "preview",
-      "environment": "preview"
+      "environment": "preview",
+      "env": {
+        "EXPO_PUBLIC_PHASE3_TEST": "1",
+        "SEVENTHREE_TEST_SUPABASE_REF": "djinsuxoqmbuxorfiqzd"
+      }
     }
   },
   "submit": {

@@ -211,6 +211,13 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - The hosted smoke test signed in eight synthetic users, checked guest and role boundaries, and sent four simultaneous requests for one announcement. One claim succeeded and three were suppressed. Verified away-club availability, same-team response visibility, exact negative standings points, precision constraints, and deletion of a disposable account. The only-admin deletion guard held. There were zero registered devices and zero pushes. Reset smoke-test alerts, replies and standings and retained seven synthetic accounts for phone testing.
 - [GitHub Checks 46973689724](https://github.com/seventhreehub/seventhree-hub/actions/runs/46973689724) passed for native-build preparation commit `423b8b3`. Expo authentication and Apple signing still gate the installable iPhone build. Native push delivery and external SMTP verification remain open. Stable main is `267738f`.
 
+## Expo access and phone-build configuration — 2 December 2026
+
+- The scoped Expo token authenticated against `@seventhree-hub/seventhree-hub`. EAS reported the Free plan, 0 of 15 included iOS builds used and a £0 estimated bill. No build was submitted.
+- Configured dedicated Phase 3 variables in EAS preview and verified that they match the isolated Supabase project. The profile selects these variables and runs the isolated project check. Other profiles continue to use the existing app configuration.
+- The Phase 3 iOS JavaScript bundle exported successfully. Checks also verified that regular startup uses the existing variables and that the Phase 3 profile fails on missing or incorrect staging configuration.
+- Expo returned zero linked Apple teams and zero iOS signing records for this project. An active Apple Developer team, signing credentials, a registered test iPhone and an APNs key are needed for the native test round. Payment and software distribution remain pending verification of the £0 route.
+
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
 - Removing a reported listing doesn't delete its photos from storage.

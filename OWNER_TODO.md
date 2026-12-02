@@ -19,7 +19,7 @@ Record pass, fail or skipped for each row, with device, build and branch commit.
 
 ## Internal build setup
 
-The `phase3-test` EAS profile creates an internal standalone build with its JavaScript bundled, so the phone can open it away from a computer. Configure the EAS `preview` environment with `SEVENTHREE_TEST_SUPABASE_REF`, `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` for the isolated project. The build check rejects the live project, a mismatched URL or an administrative key.
+The `phase3-test` EAS profile creates an internal standalone build with its JavaScript bundled, so the phone can open it away from a computer. The profile sets the isolated project reference and uses `EXPO_PUBLIC_PHASE3_SUPABASE_URL` and `EXPO_PUBLIC_PHASE3_SUPABASE_ANON_KEY` in the EAS `preview` environment. The build check rejects the live project, a mismatched URL or an administrative key.
 
 - iPhone installation requires access to the existing Expo project, Apple signing and a device registered for internal distribution.
 - Android push requires `GOOGLE_SERVICES_JSON` as an EAS file variable and separate FCM v1 credentials in Expo.
