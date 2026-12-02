@@ -619,9 +619,11 @@ function MainApp() {
           fetchMatchFollows(activeUserId),
         ] : []),
       ]);
+      if(authIdentity.current.revision!==revision)return;
+      setHomeDataLoading(false);
+      if(activeUserId)await registerForPushNotificationsAsync(activeUserId);
     }
     loadForIdentity().catch((error) => console.warn('SevenThree Hub data load failed', error?.message)).finally(()=>{if(authIdentity.current.revision===revision)setHomeDataLoading(false);});
-    if(activeUserId)registerForPushNotificationsAsync(activeUserId);
   }, [authReady, activeUserId]);
 
   // Notification taps need the current club list and session, not a new
