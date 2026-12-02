@@ -198,6 +198,7 @@ function MainApp() {
   const [clubLogoPaths,setClubLogoPaths]=useState({});
   const [logoBusy,setLogoBusy]=useState(false);
   const logoBusyRef=useRef(false);
+  const logoRequest=useRef(0);
   const {glassEnabled,hapticsEnabled,reduceTransparency,setGlassEnabled,setHapticsEnabled}=useGlassPreferences();
   useEffect(()=>{
     let mounted=true;
@@ -691,9 +692,10 @@ function MainApp() {
 
   async function fetchPublicData() {
     const revision = authIdentity.current.revision;
+    const logoRead=++logoRequest.current;
     const [{data:clubData},{data:logoData,error:logoError}]=await Promise.all([supabase.from('clubs').select('*').order('name'),supabase.from('club_logos').select('club_id,object_path')]);
     if (authIdentity.current.revision !== revision) return;
-    if(!logoError&&logoData)setClubLogoPaths(Object.fromEntries(logoData.map(row=>[row.club_id,row.object_path])));
+    if(!logoError&&logoData&&logoRead===logoRequest.current)setClubLogoPaths(Object.fromEntries(logoData.map(row=>[row.club_id,row.object_path])));
     if (clubData) {
       setClubs(clubData);
       if (clubData.length > 0) setAdminAssignClubId((current) => current || clubData[0].id);
@@ -1389,6 +1391,7 @@ function MainApp() {
         if(write.error||write.data?.object_path!==nextPath)throw write.error||new Error('The logo changed or could not be published. Refresh and try again.');
       }
       if(!sameIdentity())return;
+      logoRequest.current+=1;
       setClubLogoPaths(prev=>{const updated={...prev};if(nextPath)updated[club.id]=nextPath;else delete updated[club.id];return updated;});
       let cleanupFailed=false;
       if(oldPath){const cleanup=await supabase.storage.from('club-logos').remove([oldPath]);cleanupFailed=!!cleanup.error;}
@@ -4088,7 +4091,7 @@ function MainApp() {
                       borderRadius: 6,
                       borderWidth: 1,
                       borderColor: BRAND.orange,
-                      backgroundColor: acceptedTerms ? BRAND.orange : 'transparent',
+                      backgroundColor: acceptedTerms ? BRAND.solidOrange : 'transparent',
                       alignItems: 'center',
                       justifyContent: 'center',
                       marginRight: 10,
@@ -4627,6 +4630,7 @@ function MainApp() {
                   {activeViewingMatch.title}
                 </Text>
                 <Text style={styles.cardSub}>{activeViewingMatch.event_date}</Text>
+                {getParticipatingClubs(activeViewingMatch).length>0&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:10,marginTop:12}}>{getParticipatingClubs(activeViewingMatch).map(c=><View key={c.id} style={{flexDirection:'row',alignItems:'center',gap:7,maxWidth:'100%',paddingRight:5}}><ClubBadge name={c.name} logoUrl={clubLogoUrl(c.id)} size={34}/><Text style={[styles.membershipClub,{flexShrink:1}]}>{c.name}</Text></View>)}</View>}
                 {!isGuest&&session?.user&&(
                   <View style={[styles.secretaryBox,{marginTop:12,gap:8}]}>
                     <View style={styles.rowBetween}>
@@ -6508,7 +6512,7 @@ function MainApp() {
                     <TouchableOpacity
                       key={tab}
                       disabled={suggestionLoading || !!dismissingSuggestion}
-                      style={[styles.chip, suggestionTab === tab && { borderColor: BRAND.orange, backgroundColor: BRAND.orange }]}
+                      style={[styles.chip, suggestionTab === tab && { borderColor: BRAND.solidOrange, backgroundColor: BRAND.solidOrange }]}
                       onPress={() => fetchAdminSuggestions(tab, 0)}
                     >
                       <Text style={[styles.chipText, suggestionTab === tab && { color: BRAND.onSolid }]}>
