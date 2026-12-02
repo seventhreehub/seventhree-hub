@@ -475,6 +475,7 @@ function MainApp() {
         fetchClubEventsAndAvailability();
       }
       if (sectionKey === 'settings') setSettingsSubPage('menu');
+      if (sectionKey === 'news') fetchNews();
       if (sectionKey === 'moderation') fetchAdminReports();
       if (sectionKey === 'admin') {
         setSelectedAdminUser(null);
@@ -576,7 +577,7 @@ function MainApp() {
       Notifications.addNotificationResponseReceivedListener((response) => {
         const data = response.notification.request.content.data;
         if (data?.clubId) jumpToClubHubById(data.clubId);
-        else if (data?.news) setActiveSection('news');
+        else if (data?.news) {setActiveSection('news');fetchNews();}
         else if (data?.eventId) setActiveSection('hub');
         else if (data?.listingId && activeUserId) openMarketplaceNotification(data.listingId);
       });
@@ -675,7 +676,8 @@ function MainApp() {
   }
 
   async function handleCreateLeague() {
-    if (!isGlobalAdmin || isGuest || !session?.user?.id || savingLeague) return;
+    if(isGuest||!session?.user?.id||savingLeague)return;
+    if(!isGlobalAdmin&&!ownGrants.some(g=>g.permission==='manage_standings'&&(g.scope_type==='global'||(g.scope_type==='region'&&g.scope_value===leagueRegionDraft))))return Alert.alert('Permission denied','Choose an administrative region within your standings grant.');
     const name = leagueNameDraft.trim();
     if (name.length < 2 || name.length > 80) return Alert.alert('Invalid league name', 'Enter between 2 and 80 characters.');
     if (leagueCatalog.some(l => l.name.toLowerCase() === name.toLowerCase())) return Alert.alert('League already exists', 'Choose the existing league.');
@@ -1105,7 +1107,6 @@ function MainApp() {
     const league=leagueCatalog.find(l=>l.name===leagueName);
     return ownGrants.some(g=>g.permission===permission&&(g.scope_type==='global'||(g.scope_type==='club'&&!!clubId&&g.scope_value===clubId)||(g.scope_type==='league'&&!!league&&g.scope_value===league.id)||(g.scope_type==='region'&&!!g.scope_value&&(g.scope_value===club?.region||g.scope_value===league?.region))));
   }
-  const isRegionalAdmin=isGlobalAdmin;
   const canModerate=hasGrant('moderate_content');
   const canPostNews=hasGrant('post_news');
   const canManageSelectedStandings=!!selectedStandingsLeague&&hasGrant('manage_standings',null,selectedStandingsLeague);
@@ -1132,7 +1133,7 @@ function MainApp() {
     if (isGuest || !session?.user?.id || !ann) return false;
     if (ann.author_id === session.user.id) return true;
     if (isGlobalAdmin) return true;
-    return canManageClub(ann.club_id);
+    return canManageClub(ann.club_id)||hasGrant('send_notifications',ann.club_id);
   }
 
   function canEditFixtureDetails(matchObj) {
@@ -1220,6 +1221,7 @@ function MainApp() {
   }
 
   function openManageClubPanel(clubObj) {
+    if(!canOpenClubAdmin(clubObj.id))return;
     setManagingClub(clubObj);
     setEditSecretaryContact(clubObj.secretary_contact || '');
     setAnnTitle('');
@@ -1236,7 +1238,7 @@ function MainApp() {
   }
 
   async function handleSaveSecretaryContact() {
-    if (!managingClub) return;
+    if (!managingClub||!(isClubSecretary(managingClub.id)||hasGrant('manage_clubs',managingClub.id))) return;
     setSavingContact(true);
     const cleanContact = editSecretaryContact.trim() || null;
     const { error } = await supabase
@@ -1264,7 +1266,7 @@ function MainApp() {
   }
 
   async function handleSendClubAnnouncement() {
-    if (!managingClub || !session?.user) return;
+    if (!managingClub || !session?.user || !canSendClubNotifications(managingClub.id)) return;
     if (!annTitle.trim() || !annBody.trim()) {
       Alert.alert('Missing details', 'Please enter both an announcement headline and message.');
       return;
@@ -1638,7 +1640,7 @@ function MainApp() {
 
   async function handleSaveMatchReport() {
     const activeMatch = clubEvents.find((e) => e.id === viewingMatchId);
-    if (!activeMatch || !session?.user) return;
+    if (!activeMatch || !session?.user || !canEditMatchOrLiveScore(activeMatch)) return;
     setSavingMatchReport(true);
 
     const existingUrls = activeMatch.scoresheet_urls || [];
@@ -1687,7 +1689,7 @@ function MainApp() {
 
   async function removeExistingScoresheet(urlToRemove) {
     const activeMatch = clubEvents.find((e) => e.id === viewingMatchId);
-    if (!activeMatch) return;
+    if (!activeMatch||!canEditMatchOrLiveScore(activeMatch)) return;
     const filtered = (activeMatch.scoresheet_urls || []).filter((u) => u !== urlToRemove);
     const { error } = await supabase
       .from('club_events')
@@ -1733,6 +1735,7 @@ function MainApp() {
 
   // --- LEAGUE STANDINGS ADMIN HANDLERS (P & Pts + Season) ---
   async function handleSaveStandingRow() {
+    if(!canManageSelectedStandings||!session?.user?.id||isGuest)return;
     if (!stTeamName.trim()) {
       Alert.alert('Missing team', 'Please enter a team / club name.');
       return;
@@ -1765,6 +1768,7 @@ function MainApp() {
   }
 
   async function adjustStandingRow(rowObj, ptsDelta, playedDelta = 0) {
+    if(!session?.user?.id||isGuest||!hasGrant('manage_standings',null,rowObj.league_name))return;
     const newPts = (rowObj.league_points || 0) + ptsDelta;
     const newPlayed = Math.max(0, (rowObj.played || 0) + playedDelta);
     const { error } = await supabase
@@ -1779,6 +1783,8 @@ function MainApp() {
   }
 
   async function deleteStandingRow(rowId) {
+    const row=standingsRows.find(r=>r.id===rowId);
+    if(!row||!session?.user?.id||isGuest||!hasGrant('manage_standings',null,row.league_name))return;
     const { error } = await supabase.from('league_standings').delete().eq('id', rowId);
     if (error) {
       Alert.alert('Remove Failed', error.message);
@@ -2833,6 +2839,7 @@ function MainApp() {
         fetchMarketplaceListings(),
         fetchClubEventsAndAvailability(),
         fetchLeagueStandings(),
+        fetchNews(),
       ]);
       if (session?.user?.id) await fetchUserProfile(session.user.id);
     } catch (_err) {}
@@ -2935,10 +2942,12 @@ function MainApp() {
     return yearMatch && categoryMatch;
   });
 
-  const selectableHostClubs =
-    isGlobalAdmin || isRegionalAdmin
-      ? clubs
-      : clubs.filter((c) => canManageClub(c.id));
+  const pastMonthGroups=filteredPastMatches.reduce((groups,m)=>{
+    const monthLabel=new Date(m.event_timestamp).toLocaleDateString('en-GB',{month:'long',year:'numeric'});
+    const group=groups.find(g=>g.monthLabel===monthLabel);
+    if(group)group.matches.push(m);else groups.push({monthLabel,matches:[m]});
+    return groups;
+  },[]);
 
   const combinedRoles = [
     ...new Set([
@@ -3478,6 +3487,7 @@ function MainApp() {
   }
 
   function renderManageClubView() {
+    if(!canOpenClubAdmin(managingClub.id))return <View style={styles.card}><Text style={styles.cardSub}>You no longer have access to this club admin screen.</Text><TouchableOpacity onPress={()=>setManagingClub(null)}><Text style={styles.backBtnText}>Back to club</Text></TouchableOpacity></View>;
     const linkedClubEvents = clubEvents.filter((ev) => eventInvolvesClub(ev, managingClub.id));
     const sentClubAnnouncements = clubAnnouncements.filter((a) => a.club_id === managingClub.id);
 
@@ -3840,21 +3850,8 @@ function MainApp() {
                 </View>
 
                 <Text style={styles.label}>Club(s) / Squads (Optional)</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
-                  {clubs.map((club) => (
-                    <TouchableOpacity
-                      key={club.id}
-                      style={[styles.chip, selectedClubIds.includes(club.id) && styles.chipSelected]}
-                      onPress={() =>
-                        setSelectedClubIds((prev) =>
-                          prev.includes(club.id) ? prev.filter((x) => x !== club.id) : [...prev, club.id]
-                        )
-                      }
-                    >
-                      <Text style={styles.chipText}>{club.name}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
+                <SearchPicker label="Clubs / squads" options={clubs.map(c=>({id:c.id,label:c.name}))} selected={selectedClubIds} multiple
+                  onSelect={id=>setSelectedClubIds(prev=>prev.includes(id)?prev.filter(x=>x!==id):[...prev,id])} />
               </>
             )}
 
@@ -4020,17 +4017,7 @@ function MainApp() {
               {canPostNews && !isGuest && (
                 <View style={styles.card}>
                   <Text style={styles.cardTag}>POST NEWS</Text>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 8 }}>
-                    {NEWS_CATEGORIES.map((cat) => (
-                      <TouchableOpacity
-                        key={cat}
-                        style={[styles.chip, newsCategory === cat && styles.chipSelected]}
-                        onPress={() => setNewsCategory(cat)}
-                      >
-                        <Text style={styles.chipText}>{cat}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </ScrollView>
+                  <SearchPicker label="Category" selected={newsCategory} options={NEWS_CATEGORIES.map(c=>({id:c,label:c}))} onSelect={setNewsCategory} />
                   <TextInput
                     style={[styles.input, { marginTop: 8 }]}
                     placeholder="Headline"
@@ -4374,17 +4361,7 @@ function MainApp() {
                 )
               ) : (
                 <View>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
-                    {archiveYears.map((yr) => (
-                      <TouchableOpacity
-                        key={yr}
-                        style={[styles.chip, effectiveArchiveYear === yr && styles.chipSelected]}
-                        onPress={() => setSelectedArchiveYear(yr)}
-                      >
-                        <Text style={styles.chipText}>{yr} Season</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </ScrollView>
+                  <SearchPicker label="Season" selected={String(effectiveArchiveYear)} options={archiveYears.map(y=>({id:String(y),label:y+' Season'}))} onSelect={y=>setSelectedArchiveYear(Number(y))} />
 
                   {filteredPastMatches.length === 0 ? (
                     <View style={styles.card}>
@@ -4394,7 +4371,17 @@ function MainApp() {
                       </Text>
                     </View>
                   ) : (
-                    filteredPastMatches.map((m) => {
+                    pastMonthGroups.map(group=>(
+                      <View key={group.monthLabel} style={{marginBottom:14}}>
+                        <TouchableOpacity style={styles.card} accessibilityRole="button"
+                          accessibilityState={{expanded:!!expandedMonths['past:'+group.monthLabel]}}
+                          onPress={()=>setExpandedMonths(prev=>({...prev,['past:'+group.monthLabel]:!prev['past:'+group.monthLabel]}))}>
+                          <View style={styles.rowBetween}>
+                            <Text style={styles.cardTitle}>{group.monthLabel}</Text>
+                            <Text style={styles.cardSub}>{group.matches.length} matches {expandedMonths['past:'+group.monthLabel]?'▾':'▸'}</Text>
+                          </View>
+                        </TouchableOpacity>
+                        {expandedMonths['past:'+group.monthLabel]&&group.matches.map(m=>{
                       const hasReport = Boolean(m.match_report || (m.scoresheet_urls || []).length > 0);
                       return (
                         <TouchableOpacity
@@ -4445,7 +4432,9 @@ function MainApp() {
                           </View>
                         </TouchableOpacity>
                       );
-                    })
+                        })}
+                      </View>
+                    ))
                   )}
                 </View>
               )}
@@ -4854,7 +4843,7 @@ function MainApp() {
                 ))}
               </View>
 
-              {isGlobalAdmin && !isGuest && (
+              {!isGuest && (isGlobalAdmin||ownGrants.some(g=>g.permission==='manage_standings'&&['global','region'].includes(g.scope_type))) && (
                 <View style={styles.card}>
                   <TouchableOpacity style={styles.manageClubBtn} onPress={() => setCreatingLeague(!creatingLeague)} disabled={savingLeague}>
                     <Text style={styles.manageClubBtnText}>{creatingLeague ? 'Cancel league creation' : '+ Create League / Competition'}</Text>
@@ -5254,17 +5243,7 @@ function MainApp() {
                     onChangeText={setItemPrice}
                   />
                   <Text style={styles.label}>Condition</Text>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
-                    {ITEM_CONDITIONS.map((cond) => (
-                      <TouchableOpacity
-                        key={cond}
-                        style={[styles.chip, itemCondition === cond && styles.chipSelected]}
-                        onPress={() => setItemCondition(cond)}
-                      >
-                        <Text style={styles.chipText}>{cond}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </ScrollView>
+                  <SearchPicker label="Condition" selected={itemCondition} options={ITEM_CONDITIONS.map(c=>({id:c,label:c}))} onSelect={setItemCondition} />
                   <Text style={styles.label}>Description</Text>
                   <TextInput
                     style={[styles.input, { minHeight: 80, textAlignVertical: 'top' }]}

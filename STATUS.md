@@ -111,6 +111,10 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - send-push source updated with stable league grant IDs and approved global admin rows; no scorekeeper/creator-only event push authority. Deploy and verify source before testing.
 - Major batch C detailed checks 46900369126: Expo Doctor 20/20, dependencies compatible, Android and iOS bundles exported.
 
+## Major batch E: final UI and access checks (pending tests)
+- Past matches now also grouped in collapsed months; searchable sign-up club picker, archive season, news category, marketplace condition. Photo carousels retained; short role chips retained where useful. News refresh and navigation reload; guarded standings/score actions and club admin access. League creation enabled for global/region standings grants, server rules still authoritative.
+- Major consolidated phone regression tests outstanding; native push delivery, SMTP/confirmation, wider security review and all-role access tests remain release gates. No test membership/grant/league/news records created by ChatGPT in this commit.
+
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
 - Removing a reported listing doesn't delete its photos from storage.
