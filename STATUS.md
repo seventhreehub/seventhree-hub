@@ -1,4 +1,4 @@
-# STATUS (last updated 1 Dec 2026 by ChatGPT)
+# STATUS (last updated 2 Dec 2026 by ChatGPT)
 
 ## Current position
 - Phase 0 changes (privacy, safety, push, account deletion) are live on Supabase and in GitHub.
@@ -28,7 +28,6 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - Follow a club (club page, for non-members) plus a "My Clubs" filter chip in the Match Centre (clubs you joined or follow). Table club_follows.
 - Match reminders: local notifications set on the phone the day before and 2 hours before any fixture/session marked Going; on/off switch in Settings > Notifications.
 - Deliberately not built: auto league tables (points vary too much), rulebook, weather, offline cache, rider stats.
-- Record files not yet in the repo (already live on Supabase): `supabase/migrations/20261201000000_news_and_follows.sql` and the updated `supabase/functions/send-push/index.ts`. Danny will supply them as a zip after 4:03pm.
 
 ## UNTESTED: owner test checklist (two test accounts, ideally one on an iPhone)
 1. Guest: clubs, fixtures, tables show; club secretary names show; forum authors show as "Member".
