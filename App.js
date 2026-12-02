@@ -153,6 +153,10 @@ function MainApp() {
   const [newsBody, setNewsBody] = useState('');
   const [newsCategory, setNewsCategory] = useState('General');
   const [newsPushAll, setNewsPushAll] = useState(false);
+  const [newsAudience,setNewsAudience]=useState('public');
+  const [newsTargets,setNewsTargets]=useState([]);
+  const newsRequest=useRef(0);
+  const newsWriteBusy=useRef(false);
   const [postingNews, setPostingNews] = useState(false);
   const [followedClubIds, setFollowedClubIds] = useState([]);
   const [onlyMyClubs, setOnlyMyClubs] = useState(false);
@@ -503,6 +507,9 @@ function MainApp() {
         setAdminSuggestions([]);
         setAdminGrants([]);
         setGrantValue('');
+        newsRequest.current+=1;
+        setNewsPosts([]);
+        setNewsTitle('');setNewsBody('');setNewsAudience('public');setNewsTargets([]);setNewsPushAll(false);
         setSuggestionTab('open');
         setSuggestionPage(0);
         setSuggestionCount(0);
@@ -823,40 +830,47 @@ function MainApp() {
 
   // ---- News & Notices ----
   async function fetchNews() {
-    const { data } = await supabase
-      .from('news_posts')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(50);
-    if (data) setNewsPosts(data);
+    const revision=authIdentity.current.revision;
+    const request=++newsRequest.current;
+    const {data,error}=await supabase.from('news_posts')
+      .select('id,author_id,category,title,body,created_at,audience_type')
+      .order('created_at',{ascending:false}).limit(50);
+    if(authIdentity.current.revision===revision&&newsRequest.current===request)setNewsPosts(error?[]:data||[]);
   }
 
   async function handlePostNews() {
-    if (!session?.user?.id) return;
-    if (!newsTitle.trim() || !newsBody.trim()) {
-      Alert.alert('Missing details', 'Please add a headline and some text.');
-      return;
-    }
+    if(!session?.user?.id||!canPostNews||isGuest||newsWriteBusy.current)return;
+    if(!newsTitle.trim()||!newsBody.trim())return Alert.alert('Missing details','Please add a headline and some text.');
+    if(['users','clubs','roles'].includes(newsAudience)&&!newsTargets.length)return Alert.alert('Select audience','Select at least one recipient or group.');
+    if(newsTargets.length>200)return Alert.alert('Too many recipients','Select no more than 200 users or clubs per notice.');
+    const revision=authIdentity.current.revision;
+    const push=newsPushAll&&(isGlobalAdmin||hasGrant('send_notifications'));
+    newsWriteBusy.current=true;
     setPostingNews(true);
-    const { error } = await supabase.from('news_posts').insert({
-      author_id: session.user.id,
-      category: newsCategory,
-      title: newsTitle.trim(),
-      body: newsBody.trim(),
-    });
-    if (error) {
-      setPostingNews(false);
-      Alert.alert('Could not post', error.message);
-      return;
-    }
-    await recordAuditLog('post_news', 'news_post', null, newsTitle.trim());
-    if (newsPushAll && isGlobalAdmin) await requestServerPush({ kind: 'news' });
-    setNewsTitle('');
-    setNewsBody('');
-    setNewsCategory('General');
-    setNewsPushAll(false);
-    setPostingNews(false);
-    await fetchNews();
+    try{
+      const {data,error}=await supabase.from('news_posts').insert({
+        author_id:session.user.id,category:newsCategory,title:newsTitle.trim(),body:newsBody.trim(),
+        audience_type:newsAudience,
+        audience_user_ids:newsAudience==='users'?newsTargets:[],
+        audience_club_ids:newsAudience==='clubs'?newsTargets:[],
+        audience_roles:newsAudience==='roles'?newsTargets:[],
+      }).select('id').single();
+      if(authIdentity.current.revision!==revision)return;
+      if(error||!data)return Alert.alert('Could not post',error?.message||'Please try again.');
+      await recordAuditLog('post_news','news_post',data.id,'Audience: '+newsAudience);
+      if(authIdentity.current.revision!==revision)return;
+      let pushError=false;
+      if(push){
+        const result=await supabase.functions.invoke('send-push',{body:{kind:'news',news_id:data.id}});
+        pushError=!!result.error;
+      }
+      if(authIdentity.current.revision!==revision)return;
+      setNewsTitle('');setNewsBody('');setNewsCategory('General');setNewsPushAll(false);setNewsAudience('public');setNewsTargets([]);
+      await fetchNews();
+      if(pushError)Alert.alert('News published','The notice is published, but the push request failed. Do not repost the notice just to retry.');
+    }catch(error){
+      if(authIdentity.current.revision===revision)Alert.alert('News request failed',error?.message||'Refresh the feed before trying again.');
+    }finally{newsWriteBusy.current=false;setPostingNews(false);}
   }
 
   function handleDeleteNews(post) {
@@ -4034,11 +4048,22 @@ function MainApp() {
                     value={newsBody}
                     onChangeText={setNewsBody}
                   />
-                  {isGlobalAdmin && (
+                  <SearchPicker label="Audience" selected={newsAudience}
+                    options={[{id:'public',label:'Everyone (public)'},{id:'members',label:'Registered members'},{id:'clubs',label:'Selected clubs'},{id:'roles',label:'Selected roles'},{id:'users',label:'Individual users'}]}
+                    onSelect={id=>{setNewsAudience(id);setNewsTargets([]);}} />
+                  {['clubs','roles','users'].includes(newsAudience)&&(
+                    <SearchPicker key={newsAudience} label="Recipients" multiple selected={newsTargets}
+                      options={newsAudience==='clubs'?clubs.map(c=>({id:c.id,label:c.name})):
+                        newsAudience==='roles'?[{id:'rider',label:'Riders'},{id:'club_secretary',label:'Club secretaries'},{id:'manager',label:'Managers'},{id:'volunteer',label:'Volunteers'},{id:'spectator',label:'Spectators'}]:
+                        allProfiles.map(p=>({id:p.id,label:p.full_name||'Unnamed member'}))}
+                      onSelect={id=>setNewsTargets(prev=>prev.includes(id)?prev.filter(v=>v!==id):[...prev,id])} />
+                  )}
+                  <Text style={styles.cardSub}>{newsAudience==='public'?'Visible to guests and members.':'Restricted to the selected audience, the author and global administrators.'}</Text>
+                  {(isGlobalAdmin||hasGrant('send_notifications')) && (
                     <View style={styles.settingSwitchRow}>
                       <View style={{ flex: 1, paddingRight: 10 }}>
-                        <Text style={styles.membershipClub}>Send a notification to everyone</Text>
-                        <Text style={styles.cardSub}>Use sparingly: it alerts every member who has notifications on.</Text>
+                        <Text style={styles.membershipClub}>Send audience notification</Text>
+                        <Text style={styles.cardSub}>Alerts only eligible recipients with notifications enabled.</Text>
                       </View>
                       <Switch
                         value={newsPushAll}
@@ -4077,6 +4102,7 @@ function MainApp() {
                         </TouchableOpacity>
                       )}
                     </View>
+                    {post.audience_type&&post.audience_type!=='public'&&<Text style={styles.cardSub}>Restricted notice · {post.audience_type}</Text>}
                     <Text style={styles.cardTitle}>{post.title}</Text>
                     <Text style={[styles.postBody, { marginTop: 6 }]}>{post.body}</Text>
                   </View>

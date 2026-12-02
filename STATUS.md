@@ -105,6 +105,12 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 ## Major batch C: scoped Local Admin controls (pending tests)
 - Recovered applied 20261202140821_scoped_admin_and_fixture_guards migration into source. Added grant/revoke controls, stable league IDs, per-feature club controls, scoped fixture/standings actions, moderation view, global-only news/moderation grants, and no legacy blanket regional access. No live grants assigned by ChatGPT. Existing server permissions and app role boundaries need regression tests. No member emails in Local Admin view. Scope choices restricted to supported feature scopes. League creation global admin only at present. Targeted news remains to add.
 
+## Major batch D: targeted News & Notices (pending tests)
+- Applied 20261202141550_targeted_news_visibility_and_push. Existing news public; new posts target public, all registered members, selected approved clubs, selected roles or selected users. Author/global admin review access retained. Database RLS enforces private visibility; push tokens resolved by server-only RPC, one claim per post. Verified anon/authenticated cannot execute token lookup or insert claim; service role can. Audience criteria based on current membership/roles, not a fixed recipient snapshot. Multiple selections within one audience type; no combined club+role intersections.
+- App composer adds searchable audience/recipient pickers; private posts cleared on identity change and guarded by request revision. Push requires global send_notifications plus post_news (global admin implicit); push request exact news ID, generic lock-screen content. Existing public news retained. Push delivery and cross-account visibility require tests. No real notices or test pushes posted by ChatGPT.
+- send-push source updated with stable league grant IDs and approved global admin rows; no scorekeeper/creator-only event push authority. Deploy and verify source before testing.
+- Major batch C detailed checks 46900369126: Expo Doctor 20/20, dependencies compatible, Android and iOS bundles exported.
+
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
 - Removing a reported listing doesn't delete its photos from storage.

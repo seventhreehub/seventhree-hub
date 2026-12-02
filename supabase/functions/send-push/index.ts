@@ -55,7 +55,7 @@ Deno.serve(async (req) => {
   const rows = myRows ?? [];
   const grants = myGrants ?? [];
   const baseRoles: string[] = prof?.base_roles ?? [];
-  const isAdmin = baseRoles.includes('admin') || rows.some((r) => (r.roles ?? []).includes('admin'));
+  const isAdmin = baseRoles.includes('admin') || rows.some((r) => r.status === 'approved' && (r.roles ?? []).includes('admin'));
   const leadsClub = (clubId: string) =>
     rows.some(
       (r) =>
@@ -71,7 +71,10 @@ Deno.serve(async (req) => {
     if (mine.length === 0) return false;
     if (mine.some((g) => g.scope_type === 'global')) return true;
     if (clubId && mine.some((g) => g.scope_type === 'club' && g.scope_value === clubId)) return true;
-    if (league && mine.some((g) => g.scope_type === 'league' && g.scope_value === league)) return true;
+    if (league) {
+      const {data:l}=await db.from('leagues').select('id').eq('name',league).maybeSingle();
+      if(l&&mine.some(g=>g.scope_type==='league'&&g.scope_value===l.id))return true;
+    }
     const regions = mine.filter((g) => g.scope_type === 'region').map((g) => g.scope_value);
     if (regions.length > 0) {
       if (clubId) {
@@ -159,8 +162,6 @@ Deno.serve(async (req) => {
 
     const allowed =
       leadsClub(clubId) ||
-      ev.created_by === caller ||
-      (ev.scorekeeper_ids ?? []).includes(caller) ||
       (await hasPerm('send_notifications', clubId, null)) ||
       (await hasPerm('manage_fixtures', ev.club_id, ev.competition));
     if (!allowed) return json({ error: 'Not allowed' }, 403);
@@ -177,36 +178,28 @@ Deno.serve(async (req) => {
     message = clip(`${ev.title} (${ev.event_date}) — Tap to confirm Going / Not Going.`, 200);
     data = { clubId, eventId };
   } else if (kind === 'news') {
-    // Only a global admin can push news to everyone, and only the post they just made
-    if (!isAdmin) return json({ error: 'Not allowed' }, 403);
-    const since = new Date(Date.now() - 15 * 60 * 1000).toISOString();
-    const { data: post } = await db
-      .from('news_posts')
-      .select('title, category')
-      .eq('author_id', caller)
-      .gte('created_at', since)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (!post) return json({ error: 'No recent news post found.' }, 404);
-
-    // Everyone who has a token and has not switched announcements off (page through the table)
-    const all: string[] = [];
-    for (let from = 0; from < 20000; from += 1000) {
-      const { data: page } = await db
-        .from('profiles')
-        .select('expo_push_token')
-        .not('expo_push_token', 'is', null)
-        .or('notify_announcements.is.null,notify_announcements.eq.true')
-        .range(from, from + 999);
-      if (!page || page.length === 0) break;
-      all.push(...page.map((p) => p.expo_push_token).filter(isToken));
-      if (page.length < 1000) break;
+    if (!(await hasPerm('post_news')) || !(await hasPerm('send_notifications'))) return json({error:'Not allowed'},403);
+    const newsId=String(body.news_id??'');
+    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(newsId))return json({error:'Valid news ID required'},400);
+    const since=new Date(Date.now()-15*60*1000).toISOString();
+    const {data:post,error:postError}=await db.from('news_posts').select('id')
+      .eq('id',newsId).eq('author_id',caller).gte('created_at',since).maybeSingle();
+    if(postError||!post)return json({error:'No authorised recent news post found'},404);
+    // Server-only recipient lookup, paginated; do not leak title or body to lock screens.
+    const all:string[]=[];
+    for(let from=0;from<20000;from+=1000){
+      const {data:page,error}=await db.rpc('news_push_tokens',{p_news_id:post.id}).range(from,from+999);
+      if(error)return json({error:'Could not resolve audience'},503);
+      all.push(...(page??[]).map((r:{token:string})=>r.token).filter(isToken));
+      if(!page||page.length<1000)break;
     }
-    tokens = all;
-    title = `SevenThree Hub News: ${post.category}`;
-    message = clip(post.title, 200);
-    data = { news: true };
+    const {error:claimError}=await db.from('news_push_claims').insert({news_id:post.id});
+    if(claimError?.code==='23505')return json({ok:true,duplicate:true,recipients:0,sent:0});
+    if(claimError)return json({error:'Could not claim notification'},503);
+    tokens=all;
+    title='SevenThree Hub News & Notices';
+    message='A new notice is available in the app.';
+    data={news:true};
   } else if (kind === 'listing_comment') {
     // Only the author of a specific recent comment may request one alert.
     const commentId = String(body.comment_id ?? '');
