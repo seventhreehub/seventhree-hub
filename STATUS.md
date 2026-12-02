@@ -23,6 +23,13 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - Android icons: new foreground (logo inside safe zone), background and monochrome layers, wired up in `app.json`. Expo Go always shows Expo's own icon and splash, so these only show in a real build.
 - Splash: moved to the `expo-splash-screen` plugin (SDK 58 removed the old setting). Android uses the transparent 7-3 mark; iPhone uses the wordmark.
 
+## Update 2 Dec 2026: new features (untested on a phone)
+- News & Notices screen (regional and global admins post; everyone reads, including guests); latest news card on the home screen; optional push to all members for global admins. Table news_posts; the send-push function has a new "news" type.
+- Follow a club (club page, for non-members) plus a "My Clubs" filter chip in the Match Centre (clubs you joined or follow). Table club_follows.
+- Match reminders: local notifications set on the phone the day before and 2 hours before any fixture/session marked Going; on/off switch in Settings > Notifications.
+- Deliberately not built: auto league tables (points vary too much), rulebook, weather, offline cache, rider stats.
+- Record files not yet in the repo (already live on Supabase): `supabase/migrations/20261201000000_news_and_follows.sql` and the updated `supabase/functions/send-push/index.ts`. Danny will supply them as a zip after 4:03pm.
+
 ## UNTESTED: owner test checklist (two test accounts, ideally one on an iPhone)
 1. Guest: clubs, fixtures, tables show; club secretary names show; forum authors show as "Member".
 2. Create an account (spare email); name, role and chosen clubs appear.
@@ -43,3 +50,7 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - Supabase advisor: the two "public" views are intentionally security-definer; `is_admin`, `has_club_role`, `is_approved_club_member` must stay callable because database rules use them.
 - Announcements re-send if the button is pressed twice within 15 minutes.
 - Not started: splitting up App.js (Phase 1) and new features (Phase 2).
+11. As admin: News screen > post an item, confirm it shows on the Home screen and in News; delete it. Tick "send notification to everyone" once and confirm a phone receives it.
+12. As a normal member: confirm there is no "Post news" box.
+13. As a non-member: open a club page > Follow; Match Centre > "My Clubs" chip shows only that club's fixtures; unfollow.
+14. Mark yourself Going on a fixture more than 2 hours away; check Settings > Notifications > Match Reminders is on. Reminders appear 24h and 2h before; to test quickly use a fixture about 2 hours 5 minutes ahead.
