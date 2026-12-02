@@ -142,6 +142,11 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - New reusable month disclosure and sports-style fixture/result cards, with animated disclosure indicator (respect reduced motion), actual match dates, clubs, results, report/share actions retained. Multi-club fixture title and names preserved. Login brand panel, improved standings rank/table presentation, marketplace no-photo fallback and image count.
 - No database or dependency changes. Native Liquid Glass, actual backdrop blur, haptics, loading skeletons and light appearance not yet implemented. Full Expo export and device smoke testing required.
 
+## Phase 2C — personalised dashboard fixture
+- Owner likes Phase 2 redesign. Home fixture is now strictly personalised for signed-in users: earliest dated upcoming match involving an approved membership or followed club, or personally marked Going. No unrelated fallback. Guests keep a public next fixture preview; no relevant fixture shows an appropriate empty state. New users without interests can open Club Directory from the tile. Pull-to-refresh also reloads followed clubs with auth-revision protection.
+- Eight pure selector assertions passed (earliest relevant, away/participating club, follows, Going, no matches/interests, guest public preview, past/training/invalid dates excluded). No database or dependency changes. Phone test pending.
+- Phase 2B Checks 46922225336: both Android/iOS exports passed; Expo Doctor 19/20 and SDK compatibility check failed for newly recommended Expo ~58.1.1 and notifications ~58.1.11 patch versions. Dependency updates remain outstanding. Do not interpret overall workflow success as all checks passing.
+
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
 - Removing a reported listing doesn't delete its photos from storage.

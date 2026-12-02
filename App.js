@@ -49,6 +49,7 @@ import {
   formatEventDateTime,
 } from './constants';
 import LegalText from './LegalText';
+import { selectHomeFixture } from './fixtureSelection';
 import { HomeDashboard, BottomDock, HubIcon, FixtureCard, MonthHeader, AuthBrand } from './HubUI';
 import { PRIVACY_SECTIONS, TERMS_SECTIONS } from './legal';
 
@@ -927,8 +928,9 @@ function MainApp() {
   // ---- Following clubs ----
   async function fetchFollowedClubs(uid) {
     if (!uid) return;
+    const revision=authIdentity.current.revision;
     const { data } = await supabase.from('club_follows').select('club_id').eq('user_id', uid);
-    if (authIdentity.current.userId === uid && data) setFollowedClubIds(data.map((f) => f.club_id));
+    if (authIdentity.current.userId === uid && authIdentity.current.revision===revision && data) setFollowedClubIds(data.map((f) => f.club_id));
   }
 
   async function toggleFollowClub(clubId) {
@@ -2887,7 +2889,7 @@ function MainApp() {
         fetchLeagueStandings(),
         fetchNews(),
       ]);
-      if (session?.user?.id) await fetchUserProfile(session.user.id);
+      if (session?.user?.id) await Promise.all([fetchUserProfile(session.user.id),fetchFollowedClubs(session.user.id)]);
     } catch (_err) {}
     setRefreshing(false);
   }
@@ -3074,10 +3076,12 @@ function MainApp() {
     drawerMenuItems.push({ key: 'admin', label: 'Global Admin', icon: 'admin' });
   } else if(canModerate&&!isGuest) drawerMenuItems.push({key:'moderation',label:'Moderation',icon:'admin'});
 
-  const homeUpcoming=allMatchEvents.filter(m=>m.event_timestamp&&new Date(m.event_timestamp).getTime()>=nowMs)
-    .sort((a,b)=>new Date(a.event_timestamp).getTime()-new Date(b.event_timestamp).getTime());
-  const homePersonalMatch=homeUpcoming.find(m=>myFixtureClubIds.some(id=>eventInvolvesClub(m,id)));
-  const homeMatch=homePersonalMatch||homeUpcoming[0]||null;
+  // Signed-in members see only fixtures relevant to their approved or followed
+  // clubs, or a match they have marked Going. Guests retain a public preview.
+  const homeGoingIds=session?.user?.id&&!isGuest?eventAvailability.filter(a=>a.user_id===session.user.id&&a.status==='going').map(a=>a.event_id):[];
+  const homeClubIds=session?.user?.id&&!isGuest?myFixtureClubIds:[];
+  const homeMatch=selectHomeFixture(clubEvents,homeClubIds,homeGoingIds,isGuest,nowMs);
+  const homeHasInterests=homeClubIds.some(Boolean)||homeGoingIds.length>0;
   const homeMatchNames=homeMatch?getParticipatingClubNames(homeMatch):[];
   const homeUpdateCount=isGuest?0:pendingJoinRequests.length+myClubAnnouncements.length+myNotifiedEvents.length;
   const dockSection=activeSection==='directory'?'my_clubs':activeSection;
@@ -4065,7 +4069,7 @@ function MainApp() {
             <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={BRAND.orange} />
           }
         >
-          {activeSection==='home'&&<HomeDashboard guest={isGuest} name={userProfile?.full_name} match={homeMatch} matchNames={homeMatchNames} personalMatch={!!homePersonalMatch} latestNews={newsPosts.slice(0,2)} updateCount={homeUpdateCount} navigate={navigateToSection} openMatch={openHomeMatch} />}
+          {activeSection==='home'&&<HomeDashboard guest={isGuest} name={userProfile?.full_name} match={homeMatch} matchNames={homeMatchNames} hasInterests={homeHasInterests} latestNews={newsPosts.slice(0,2)} updateCount={homeUpdateCount} navigate={navigateToSection} openMatch={openHomeMatch} />}
           {/* SECTION 1: MATCH CENTRE & RESULTS */}
           {activeSection === 'news' && (
             <View>

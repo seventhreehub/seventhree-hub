@@ -49,7 +49,7 @@ function ClubMark({name,index}){
   const initials=(name||'Club').split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase();
   return <View style={s.team}><View style={[s.clubMark,index%2===1&&{backgroundColor:'#2D353D',borderColor:'#4E5C69'}]}><Text style={s.clubInitials}>{initials}</Text></View><Text style={s.teamName} numberOfLines={2}>{name}</Text></View>;
 }
-export function HomeDashboard({guest,name,match,matchNames,personalMatch,latestNews,updateCount,navigate,openMatch}){
+export function HomeDashboard({guest,name,match,matchNames,hasInterests,latestNews,updateCount,navigate,openMatch}){
   const date=match?.event_timestamp?new Date(match.event_timestamp):null;
   const dateValid=date&&Number.isFinite(date.getTime());
   const time=dateValid?date.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):'TBC';
@@ -61,12 +61,12 @@ export function HomeDashboard({guest,name,match,matchNames,personalMatch,latestN
       <Text style={s.body}>Here's what's happening in the sport.</Text>
     </View>
     {updateCount>0&&<Pressable accessibilityRole="button" onPress={()=>navigate('hub')} style={({pressed})=>[s.attention,{opacity:pressed?0.7:1}]}><HubIcon name="alert" color={BRAND.accent}/><View style={{flex:1}}><Text style={s.shortTitle}>{updateCount} club update{updateCount===1?'':'s'}</Text><Text style={s.caption}>Announcements, approvals and availability</Text></View><HubIcon name="arrow" color={BRAND.accent}/></Pressable>}
-    <Pressable accessibilityRole="button" accessibilityLabel={match?'Open next fixture: '+match.title:'Browse fixtures'} onPress={match?openMatch:()=>navigate('hub')} style={({pressed})=>[s.feature,{opacity:pressed?0.78:1}]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={match?'Open next fixture: '+match.title:!guest&&!hasInterests?'Find clubs to follow':'Browse fixtures'} onPress={match?openMatch:()=>navigate(!guest&&!hasInterests?'directory':'hub')} style={({pressed})=>[s.feature,{opacity:pressed?0.78:1}]}>
       <View pointerEvents="none" style={s.featureGlow}/>
-      <View style={s.between}><Text style={s.eyebrow}>{personalMatch?'YOUR NEXT FIXTURE':'NEXT FIXTURE'}</Text><HubIcon name="arrow" color={BRAND.accent}/></View>
+      <View style={s.between}><Text style={s.eyebrow}>{guest?'NEXT FIXTURE':'YOUR NEXT FIXTURE'}</Text><HubIcon name="arrow" color={BRAND.accent}/></View>
       {match?<><Text style={s.caption}>{match.competition||'Cycle Speedway fixture'}</Text>
       {matchNames.length===2?<View style={s.matchLine}><ClubMark name={matchNames[0]} index={0}/><View style={s.matchClock}><Text style={s.time}>{time}</Text><Text style={s.caption}>{day}</Text></View><ClubMark name={matchNames[1]} index={1}/></View>:<View style={{paddingVertical:15}}><Text style={s.headline}>{match.title||'Upcoming fixture'}</Text><Text style={s.body}>{day} · {time}</Text>{matchNames.length>0&&<Text style={s.caption}>{matchNames.join(' / ')}</Text>}</View>}
-      {match.venue&&<View style={[s.between,{justifyContent:'flex-start',gap:8,borderTopWidth:1,borderTopColor:'#694537',paddingTop:12}]}><HubIcon name="pin" color={BRAND.accent} size={18}/><Text style={[s.caption,{flex:1}]}>{match.venue}</Text></View>}</>:<View style={{paddingVertical:14}}><Text style={s.headline}>The next race is on its way.</Text><Text style={s.body}>Browse the Match Centre for fixtures and results.</Text></View>}
+      {match.venue&&<View style={[s.between,{justifyContent:'flex-start',gap:8,borderTopWidth:1,borderTopColor:'#694537',paddingTop:12}]}><HubIcon name="pin" color={BRAND.accent} size={18}/><Text style={[s.caption,{flex:1}]}>{match.venue}</Text></View>}</>:<View style={{paddingVertical:14}}><Text style={s.headline}>{guest?'The next race is on its way.':hasInterests?'No upcoming fixtures for you yet.':'Make the Hub yours.'}</Text><Text style={s.body}>{guest?'Browse the Match Centre for fixtures and results.':hasInterests?'Fixtures for your clubs and followed clubs will appear here. Browse the Match Centre for all racing.':'Join a club or follow clubs in the directory to see your next fixture here.'}</Text></View>}
     </Pressable>
     <View style={s.shortcuts}>{SHORTCUTS.map(item=><Pressable accessibilityRole="button" key={item.key} onPress={()=>navigate(item.key)} style={({pressed})=>[s.shortcut,{opacity:pressed?0.75:1}]}>
       <View style={s.shortIcon}><HubIcon name={item.icon} color={BRAND.accent} size={24}/></View><Text style={s.shortTitle}>{item.label}</Text><Text style={s.caption}>{item.sub}</Text>
