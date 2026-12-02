@@ -157,6 +157,10 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - Local device settings for glass and haptics; respects system reduced motion/transparency. Subtle selection haptics for dock, dashboard shortcuts/fixture and month toggles. Dashboard initial data loading skeleton; notification permission request no longer blocks data load.
 - Expo and notifications patch updates plus glass/blur/haptics dependencies staged on isolated branch; lockfile must be generated and checked before merge. No backend changes. Native device verification required.
 
+## Phase 2E validation handoff
+
+- Continuation: verified SDK 58 docs for expo-glass-effect ~58.0.6, expo-blur ~58.0.6 and expo-haptics ~58.0.8. Both GitHub workflow lookup methods still return no runs on this branch; local npm registry DNS fails. Main remains on daeeae1. Owner-assisted dependency lock generation needed: select phase2-glass-dependencies in GitHub Desktop, open project CMD, run `npm install --package-lock-only --ignore-scripts --no-audit --no-fund && npm ci && npx expo-doctor && npx expo install --check`. Commit only the resulting package-lock.json on the candidate branch and push. Do not merge until validation. No package install or native build verified yet.
+
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
 - Removing a reported listing doesn't delete its photos from storage.
