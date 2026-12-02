@@ -29,8 +29,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import { supabase } from './supabase';
 import {
-  BRAND,
-  styles,
+  useTheme,
+  ThemeProvider,
   SCREEN_WIDTH,
   DRAWER_WIDTH,
   SUPPORT_EMAIL,
@@ -50,12 +50,13 @@ import {
 } from './constants';
 import LegalText from './LegalText';
 import { selectHomeFixture } from './fixtureSelection';
-import { HomeDashboard, BottomDock, HubIcon, FixtureCard, MonthHeader, AuthBrand, DashboardSkeleton } from './HubUI';
+import { HomeDashboard, BottomDock, HubIcon, FixtureCard, MonthHeader, AuthBrand, DashboardSkeleton, SectionSkeleton, AppearancePicker, ClubBadge } from './HubUI';
 import { BlurTargetView } from 'expo-blur';
 import { selectHaptic, useGlassPreferences } from './GlassSurface';
 import { PRIVACY_SECTIONS, TERMS_SECTIONS } from './legal';
 
 function SearchPicker({ label, options, selected, onSelect, multiple = false }) {
+  const {BRAND,styles,mode}=useTheme();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const ids = multiple ? selected : [selected];
@@ -69,7 +70,7 @@ function SearchPicker({ label, options, selected, onSelect, multiple = false }) 
       </TouchableOpacity>
       {open && (
         <View style={styles.adminMemberBox}>
-          <TextInput style={styles.input} placeholder="Search..." placeholderTextColor={BRAND.muted}
+          <TextInput keyboardAppearance={mode} style={styles.input} placeholder="Search..." placeholderTextColor={BRAND.muted}
             value={search} onChangeText={setSearch} autoCapitalize="none" />
           <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={{ maxHeight: 240 }}>
             {matches.length === 0 && <Text style={styles.cardSub}>No matching options.</Text>}
@@ -136,6 +137,7 @@ Notifications.setNotificationHandler({
 });
 
 function MainApp() {
+  const {BRAND,styles,mode}=useTheme();
   const insets = useSafeAreaInsets();
 
   const [session, setSession] = useState(null);
@@ -193,6 +195,10 @@ function MainApp() {
   const blurTarget=useRef(null);
   const [dockHeight,setDockHeight]=useState(82);
   const [homeDataLoading,setHomeDataLoading]=useState(true);
+  const [clubLogoPaths,setClubLogoPaths]=useState({});
+  const [logoBusy,setLogoBusy]=useState(false);
+  const logoBusyRef=useRef(false);
+  const logoRequest=useRef(0);
   const {glassEnabled,hapticsEnabled,reduceTransparency,setGlassEnabled,setHapticsEnabled}=useGlassPreferences();
   useEffect(()=>{
     let mounted=true;
@@ -686,8 +692,10 @@ function MainApp() {
 
   async function fetchPublicData() {
     const revision = authIdentity.current.revision;
-    const { data: clubData } = await supabase.from('clubs').select('*').order('name');
+    const logoRead=++logoRequest.current;
+    const [{data:clubData},{data:logoData,error:logoError}]=await Promise.all([supabase.from('clubs').select('*').order('name'),supabase.from('club_logos').select('club_id,object_path')]);
     if (authIdentity.current.revision !== revision) return;
+    if(!logoError&&logoData&&logoRead===logoRequest.current)setClubLogoPaths(Object.fromEntries(logoData.map(row=>[row.club_id,row.object_path])));
     if (clubData) {
       setClubs(clubData);
       if (clubData.length > 0) setAdminAssignClubId((current) => current || clubData[0].id);
@@ -1318,15 +1326,79 @@ function MainApp() {
     return (ev.participating_club_ids || []).includes(clubId);
   }
 
-  function getParticipatingClubNames(ev) {
-    const ids = [
-      ...(ev.club_id ? [ev.club_id] : []),
-      ...(ev.participating_club_ids || []),
-    ];
-    const uniqueIds = [...new Set(ids)];
-    return uniqueIds
-      .map((id) => clubs.find((c) => c.id === id)?.name)
-      .filter(Boolean);
+  function getParticipatingClubs(ev){
+    const ids=[...new Set([...(ev.club_id?[ev.club_id]:[]),...(ev.participating_club_ids||[])])];
+    return ids.map(id=>clubs.find(c=>c.id===id)).filter(Boolean);
+  }
+  function getParticipatingClubNames(ev){return getParticipatingClubs(ev).map(c=>c.name);}
+  function clubLogoUrl(clubId){
+    const path=clubLogoPaths[clubId];
+    if(!path||!path.startsWith(clubId+'/'))return null;
+    return supabase.storage.from('club-logos').getPublicUrl(path).data?.publicUrl||null;
+  }
+  function getParticipatingClubLogos(ev){return getParticipatingClubs(ev).map(c=>clubLogoUrl(c.id));}
+  function standingClubId(row){
+    if(row.club_id)return row.club_id;
+    const exact=clubs.filter(c=>c.name.trim().toLowerCase()===(row.team_name||'').trim().toLowerCase());
+    return exact.length===1?exact[0].id:null;
+  }
+  function confirmClubLogo(club,remove=false){
+    if(!isGlobalAdmin||isGuest||!activeUserId||logoBusyRef.current)return;
+    Alert.alert(remove?'Remove club logo?':'Publish club logo?',remove?'The club will use initials until another logo is uploaded.':'Only upload approved club artwork that you have permission to publish. Use a PNG, JPEG or WebP under 512 KB. The image will be public.',[
+      {text:'Cancel',style:'cancel'},
+      {text:remove?'Remove':'Choose image',style:remove?'destructive':'default',onPress:()=>saveClubLogo(club,remove)},
+    ]);
+  }
+  async function saveClubLogo(club,remove){
+    if(!isGlobalAdmin||isGuest||!activeUserId||logoBusyRef.current||authIdentity.current.userId!==activeUserId)return;
+    logoBusyRef.current=true;setLogoBusy(true);
+    const revision=authIdentity.current.revision;
+    const sameIdentity=()=>authIdentity.current.revision===revision;
+    let oldPath=null;
+    try{
+      const current=await supabase.from('club_logos').select('object_path').eq('club_id',club.id).maybeSingle();
+      if(current.error)throw current.error;
+      if(!sameIdentity())return;
+      oldPath=current.data?.object_path||null;
+      let nextPath=null;
+      if(remove){
+        if(!oldPath){Alert.alert('No logo','This club has no published logo.');return;}
+        const deleted=await supabase.from('club_logos').delete().eq('club_id',club.id).eq('object_path',oldPath).select('club_id').maybeSingle();
+        if(deleted.error||!deleted.data)throw deleted.error||new Error('The logo changed. Refresh and try again.');
+      }else{
+        const permission=await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if(!sameIdentity())return;
+        if(permission.status!=='granted'){Alert.alert('Photo access needed','Allow access to select the club logo.');return;}
+        const result=await ImagePicker.launchImageLibraryAsync({mediaTypes:['images'],allowsEditing:false,quality:1});
+        if(!sameIdentity()||result.canceled||!result.assets?.length)return;
+        const asset=result.assets[0];
+        if(asset.fileSize>524288)throw new Error('Choose a logo smaller than 512 KB.');
+        const response=await fetch(asset.uri);const buffer=await response.arrayBuffer();
+        if(!sameIdentity())return;
+        if(buffer.byteLength<12||buffer.byteLength>524288)throw new Error('Choose a valid logo smaller than 512 KB.');
+        const b=new Uint8Array(buffer);
+        const png=b[0]===137&&b[1]===80&&b[2]===78&&b[3]===71&&b[4]===13&&b[5]===10&&b[6]===26&&b[7]===10;
+        const jpg=b[0]===255&&b[1]===216&&b[2]===255;
+        const webp=b[0]===82&&b[1]===73&&b[2]===70&&b[3]===70&&b[8]===87&&b[9]===69&&b[10]===66&&b[11]===80;
+        if(!png&&!jpg&&!webp)throw new Error('Select a PNG, JPEG or WebP logo.');
+        const ext=png?'png':jpg?'jpg':'webp';
+        const nonce=Math.random().toString(36).slice(2,10).padEnd(8,'0');
+        nextPath=club.id+'/'+Date.now()+'-'+nonce+'.'+ext;
+        const uploaded=await supabase.storage.from('club-logos').upload(nextPath,buffer,{contentType:png?'image/png':jpg?'image/jpeg':'image/webp',cacheControl:'300',upsert:false});
+        if(uploaded.error)throw uploaded.error;
+        if(!sameIdentity())return;
+        const write=oldPath?await supabase.from('club_logos').update({object_path:nextPath}).eq('club_id',club.id).eq('object_path',oldPath).select('object_path').maybeSingle():await supabase.from('club_logos').insert({club_id:club.id,object_path:nextPath}).select('object_path').maybeSingle();
+        if(write.error||write.data?.object_path!==nextPath)throw write.error||new Error('The logo changed or could not be published. Refresh and try again.');
+      }
+      if(!sameIdentity())return;
+      logoRequest.current+=1;
+      setClubLogoPaths(prev=>{const updated={...prev};if(nextPath)updated[club.id]=nextPath;else delete updated[club.id];return updated;});
+      let cleanupFailed=false;
+      if(oldPath){const cleanup=await supabase.storage.from('club-logos').remove([oldPath]);cleanupFailed=!!cleanup.error;}
+      if(sameIdentity())Alert.alert(remove?'Logo removed':'Logo published',cleanupFailed?'The club was updated, but the previous image may need storage cleanup.':'Club badge updated across the Hub.');
+    }catch(error){
+      if(sameIdentity())Alert.alert('Logo update failed',error?.message||'Please refresh and try again.');
+    }finally{logoBusyRef.current=false;setLogoBusy(false);}
   }
 
   function openManageClubPanel(clubObj) {
@@ -3141,6 +3213,8 @@ function MainApp() {
   const homeMatchNames=homeMatch?getParticipatingClubNames(homeMatch):[];
   const homeUpdateCount=isGuest?0:pendingJoinRequests.length+myClubAnnouncements.length+myNotifiedEvents.length;
   const dockSection=activeSection==='directory'?'my_clubs':activeSection;
+  const sectionLoadingTitle={hub:'Matches',news:'News',standings:'Standings',directory:'Club Directory',my_clubs:'My Clubs',marketplace:'Marketplace',forums:'Discussions'}[activeSection];
+  const sectionLoading=homeDataLoading&&!!sectionLoadingTitle;
   function openHomeMatch(){
     if(!homeMatch)return;
     setActiveSection('hub');
@@ -3232,7 +3306,7 @@ function MainApp() {
             <Text style={styles.label}>League / Competition (Alphabetical)</Text>
             <SearchPicker label="Competition" options={[...new Set([...leagueOptions, selectedCompetition])].filter(Boolean).map(name => ({ id: name, label: name }))}
               selected={customCompetition ? '' : selectedCompetition} onSelect={name => { setSelectedCompetition(name); setCustomCompetition(''); }} />
-            <TextInput
+            <TextInput keyboardAppearance={mode}
               style={[styles.input, { marginTop: 6 }]}
               placeholder="Or type custom league / competition..."
               placeholderTextColor={BRAND.muted}
@@ -3245,7 +3319,7 @@ function MainApp() {
         <Text style={styles.label}>
           {effectiveType === 'training' ? 'Session Title' : 'Fixture / Event Title'}
         </Text>
-        <TextInput
+        <TextInput keyboardAppearance={mode}
           style={styles.input}
           placeholder={
             effectiveType === 'training'
@@ -3288,7 +3362,7 @@ function MainApp() {
               value={eventDateTime}
               mode="date"
               display={Platform.OS === 'ios' ? 'inline' : 'calendar'}
-              themeVariant="dark"
+              themeVariant={mode}
               accentColor={BRAND.orange}
               onChange={onChangeNativeDate}
             />
@@ -3310,7 +3384,7 @@ function MainApp() {
               mode="time"
               is24Hour
               display="spinner"
-              themeVariant="dark"
+              themeVariant={mode}
               accentColor={BRAND.orange}
               onChange={onChangeNativeTime}
             />
@@ -3327,7 +3401,7 @@ function MainApp() {
 
         <Text style={styles.label}>Venue Address Search (Links to Native Maps)</Text>
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          <TextInput
+          <TextInput keyboardAppearance={mode}
             style={[styles.input, { flex: 1 }]}
             placeholder={primaryClubObj?.track_address || 'Enter postcode or track address...'}
             placeholderTextColor={BRAND.muted}
@@ -3416,7 +3490,7 @@ function MainApp() {
         </TouchableOpacity>
 
         <View style={styles.rowBetween}>
-          <Text style={styles.sectionTitle}>{viewingClub.name}</Text>
+          <View style={{flex:1,flexDirection:'row',alignItems:'center',gap:11,marginBottom:12}}><ClubBadge name={viewingClub.name} logoUrl={clubLogoUrl(viewingClub.id)} size={58}/><Text style={[styles.sectionTitle,{marginBottom:0,flex:1}]}>{viewingClub.name}</Text></View>
           {canOpenClubAdmin(viewingClub.id) && (
             <TouchableOpacity
               style={styles.smallOrangeBtn}
@@ -3428,6 +3502,7 @@ function MainApp() {
         </View>
 
         <View style={styles.card}>
+          {isGlobalAdmin&&!isGuest&&<View style={{marginBottom:15}}><Text style={styles.cardTag}>CLUB BRANDING</Text><Text style={styles.cardSub}>Approved public club logo (PNG, JPEG or WebP, up to 512 KB).</Text><View style={{flexDirection:'row',flexWrap:'wrap',gap:8,marginTop:10}}><TouchableOpacity disabled={logoBusy} style={styles.smallOrangeBtn} onPress={()=>confirmClubLogo(viewingClub)}><Text style={styles.smallOrangeBtnText}>{logoBusy?'Working…':clubLogoPaths[viewingClub.id]?'Replace logo':'Upload logo'}</Text></TouchableOpacity>{!!clubLogoPaths[viewingClub.id]&&<TouchableOpacity disabled={logoBusy} style={styles.chip} onPress={()=>confirmClubLogo(viewingClub,true)}><Text style={styles.chipText}>Remove logo</Text></TouchableOpacity>}</View></View>}
           <Text style={styles.cardTag}>{viewingClub.region.toUpperCase()} • TRACK VENUE</Text>
           <TouchableOpacity onPress={() => openExternalMapDirections(viewingClub.track_address)}>
             <Text style={styles.contactLinkText}>📍 {viewingClub.track_address} (Open in Maps →)</Text>
@@ -3638,7 +3713,7 @@ function MainApp() {
           </View>
 
           <Text style={styles.label}>Headline</Text>
-          <TextInput
+          <TextInput keyboardAppearance={mode}
             style={styles.input}
             placeholder="e.g. Track Working Party This Saturday"
             placeholderTextColor={BRAND.muted}
@@ -3647,7 +3722,7 @@ function MainApp() {
           />
 
           <Text style={styles.label}>Message</Text>
-          <TextInput
+          <TextInput keyboardAppearance={mode}
             style={[styles.input, { minHeight: 70, textAlignVertical: 'top' }]}
             placeholder="Write your announcement..."
             placeholderTextColor={BRAND.muted}
@@ -3682,7 +3757,7 @@ function MainApp() {
                   </Text>
                   {canDeleteAnnouncement(ann) && (
                     <TouchableOpacity
-                      style={[styles.smallOrangeBtn, { backgroundColor: '#7F1D1D' }]}
+                      style={[styles.smallOrangeBtn, { backgroundColor: BRAND.solidRed }]}
                       onPress={() => confirmDeleteAnnouncement(ann)}
                     >
                       <Text style={styles.smallOrangeBtnText}>🗑 Delete</Text>
@@ -3704,7 +3779,7 @@ function MainApp() {
         {(isClubSecretary(managingClub.id)||hasGrant('manage_clubs',managingClub.id)) && (
           <View style={styles.card}>
             <Text style={styles.cardTag}>PUBLIC CLUB SECRETARY CONTACT</Text>
-            <TextInput
+            <TextInput keyboardAppearance={mode}
               style={styles.input}
               placeholder="e.g. secretary@club.co.uk"
               placeholderTextColor={BRAND.muted}
@@ -3797,7 +3872,7 @@ function MainApp() {
                           <Text style={styles.smallOrangeBtnText}>Approve</Text>
                         </TouchableOpacity>
                         <TouchableOpacity
-                          style={[styles.smallOrangeBtn, { backgroundColor: '#333' }]}
+                          style={[styles.smallOrangeBtn, { backgroundColor: BRAND.solidNeutral }]}
                           onPress={() => declineMemberRequest(memberRow.id)}
                         >
                           <Text style={styles.smallOrangeBtnText}>Decline</Text>
@@ -3842,9 +3917,10 @@ function MainApp() {
   if (!session && !isGuest) {
     return (
       <View style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-        <StatusBar barStyle="light-content" backgroundColor={BRAND.bg} />
+        <StatusBar barStyle={mode==='light'?'dark-content':'light-content'} backgroundColor={BRAND.bg} />
         <ScrollView contentContainerStyle={styles.authContainer} keyboardShouldPersistTaps="handled">
           <AuthBrand />
+          <View style={{marginBottom:16}}><AppearancePicker /></View>
 
           {legalView ? (
             <View style={styles.card}>
@@ -3863,7 +3939,7 @@ function MainApp() {
                     Enter your email and we will send you a code.
                   </Text>
                   <Text style={styles.label}>Email</Text>
-                  <TextInput
+                  <TextInput keyboardAppearance={mode}
                     style={styles.input}
                     placeholder="rider@example.co.uk"
                     placeholderTextColor={BRAND.muted}
@@ -3886,7 +3962,7 @@ function MainApp() {
                     Enter the code from your email and choose a new password.
                   </Text>
                   <Text style={styles.label}>Code</Text>
-                  <TextInput
+                  <TextInput keyboardAppearance={mode}
                     style={styles.input}
                     placeholder="Code from email"
                     placeholderTextColor={BRAND.muted}
@@ -3896,7 +3972,7 @@ function MainApp() {
                     onChangeText={setResetCode}
                   />
                   <Text style={styles.label}>New password (8+ characters)</Text>
-                  <TextInput
+                  <TextInput keyboardAppearance={mode}
                     style={styles.input}
                     placeholder="••••••••"
                     placeholderTextColor={BRAND.muted}
@@ -3919,6 +3995,8 @@ function MainApp() {
             </View>
           ) : (
           <View style={styles.card}>
+            <Text style={[styles.sectionTitle,{marginBottom:5}]}>{authMode==='signup'?'Join the Hub':'Welcome back'}</Text>
+            <Text style={[styles.cardSub,{marginBottom:15}]}>{authMode==='signup'?'Create a free account and connect with your clubs.':'Sign in to follow fixtures, manage your clubs and join the community.'}</Text>
             <View style={styles.toggleRow}>
               <TouchableOpacity
                 style={[styles.toggleBtn, authMode === 'login' && styles.toggleBtnActive]}
@@ -3937,7 +4015,7 @@ function MainApp() {
             {authMode === 'signup' && (
               <>
                 <Text style={styles.label}>Full Name</Text>
-                <TextInput
+                <TextInput keyboardAppearance={mode}
                   style={styles.input}
                   placeholder="e.g. Fred Bloggs"
                   placeholderTextColor={BRAND.muted}
@@ -3973,7 +4051,7 @@ function MainApp() {
             )}
 
             <Text style={styles.label}>Email</Text>
-            <TextInput
+            <TextInput keyboardAppearance={mode}
               style={styles.input}
               placeholder="rider@example.co.uk"
               placeholderTextColor={BRAND.muted}
@@ -3984,7 +4062,7 @@ function MainApp() {
             />
 
             <Text style={styles.label}>Password</Text>
-            <TextInput
+            <TextInput keyboardAppearance={mode}
               style={styles.input}
               placeholder="••••••••"
               placeholderTextColor={BRAND.muted}
@@ -4013,13 +4091,13 @@ function MainApp() {
                       borderRadius: 6,
                       borderWidth: 1,
                       borderColor: BRAND.orange,
-                      backgroundColor: acceptedTerms ? BRAND.orange : 'transparent',
+                      backgroundColor: acceptedTerms ? BRAND.solidOrange : 'transparent',
                       alignItems: 'center',
                       justifyContent: 'center',
                       marginRight: 10,
                     }}
                   >
-                    {acceptedTerms && <Text style={{ color: BRAND.white, fontWeight: '900' }}>✓</Text>}
+                    {acceptedTerms && <Text style={{ color: BRAND.onSolid, fontWeight: '900' }}>✓</Text>}
                   </View>
                   <Text style={[styles.cardSub, { flex: 1, marginTop: 0 }]}>
                     I agree to the Terms of Use and Privacy Notice
@@ -4058,7 +4136,7 @@ function MainApp() {
   // --- MAIN APP SHELL ---
   return (
     <View style={[styles.container, { paddingBottom: keyboardVisible?0:insets.bottom }]}>
-      <StatusBar barStyle="light-content" backgroundColor={BRAND.bg} />
+      <StatusBar barStyle={mode==='light'?'dark-content':'light-content'} backgroundColor={BRAND.bg} />
 
       <View style={[styles.header, { paddingTop: Math.max(insets.top, 12) }]}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -4126,7 +4204,8 @@ function MainApp() {
             <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={BRAND.orange} />
           }
         >
-          {activeSection==='home'&&(homeDataLoading?<DashboardSkeleton reduceMotion={reduceMotion}/>:<HomeDashboard guest={isGuest} name={userProfile?.full_name} match={homeMatch} matchNames={homeMatchNames} hasInterests={homeHasInterests} latestNews={newsPosts.slice(0,2)} updateCount={homeUpdateCount} navigate={navigateToSection} openMatch={openHomeMatch} hapticsEnabled={hapticsEnabled} />)}
+          {sectionLoading?<SectionSkeleton title={sectionLoadingTitle} reduceMotion={reduceMotion}/>:<>
+          {activeSection==='home'&&(homeDataLoading?<DashboardSkeleton reduceMotion={reduceMotion}/>:<HomeDashboard guest={isGuest} name={userProfile?.full_name} match={homeMatch} matchNames={homeMatchNames} matchLogos={homeMatch?getParticipatingClubLogos(homeMatch):[]} hasInterests={homeHasInterests} latestNews={newsPosts.slice(0,2)} updateCount={homeUpdateCount} navigate={navigateToSection} openMatch={openHomeMatch} hapticsEnabled={hapticsEnabled} />)}
           {/* SECTION 1: MATCH CENTRE & RESULTS */}
           {activeSection === 'news' && (
             <View>
@@ -4141,7 +4220,7 @@ function MainApp() {
                 <View style={styles.card}>
                   <Text style={styles.cardTag}>POST NEWS</Text>
                   <SearchPicker label="Category" selected={newsCategory} options={NEWS_CATEGORIES.map(c=>({id:c,label:c}))} onSelect={setNewsCategory} />
-                  <TextInput
+                  <TextInput keyboardAppearance={mode}
                     style={[styles.input, { marginTop: 8 }]}
                     placeholder="Headline"
                     placeholderTextColor={BRAND.muted}
@@ -4149,7 +4228,7 @@ function MainApp() {
                     value={newsTitle}
                     onChangeText={setNewsTitle}
                   />
-                  <TextInput
+                  <TextInput keyboardAppearance={mode}
                     style={[styles.input, { minHeight: 100, textAlignVertical: 'top', marginTop: 8 }]}
                     placeholder="Write the news..."
                     placeholderTextColor={BRAND.muted}
@@ -4178,8 +4257,8 @@ function MainApp() {
                       <Switch
                         value={newsPushAll}
                         onValueChange={setNewsPushAll}
-                        trackColor={{ false: '#333', true: BRAND.orange }}
-                        thumbColor={BRAND.white}
+                        trackColor={{ false: BRAND.switchOff, true: BRAND.orange }}
+                        thumbColor={BRAND.onSolid}
                       />
                     </View>
                   )}
@@ -4306,7 +4385,7 @@ function MainApp() {
                           ]}
                         >
                           <TouchableOpacity
-                            style={[styles.smallOrangeBtn, { backgroundColor: '#333' }]}
+                            style={[styles.smallOrangeBtn, { backgroundColor: BRAND.solidNeutral }]}
                             onPress={() => handleDismissAnnouncement(ann.id)}
                           >
                             <Text style={styles.smallOrangeBtnText}>✕ Dismiss</Text>
@@ -4314,7 +4393,7 @@ function MainApp() {
 
                           {allowDelete && (
                             <TouchableOpacity
-                              style={[styles.smallOrangeBtn, { backgroundColor: '#7F1D1D' }]}
+                              style={[styles.smallOrangeBtn, { backgroundColor: BRAND.solidRed }]}
                               onPress={() => confirmDeleteAnnouncement(ann)}
                             >
                               <Text style={styles.smallOrangeBtnText}>🗑 Delete</Text>
@@ -4436,7 +4515,7 @@ function MainApp() {
                       <MonthHeader label={group.monthLabel} count={group.matches.length} expanded={!!expandedMonths['upcoming:'+group.monthLabel]} reduceMotion={reduceMotion} hapticsEnabled={hapticsEnabled}
                         onPress={()=>setExpandedMonths(prev=>({...prev,['upcoming:'+group.monthLabel]:!prev['upcoming:'+group.monthLabel]}))}/>
                       {expandedMonths['upcoming:'+group.monthLabel]&&group.matches.map(m=>(
-                        <FixtureCard key={m.id} match={m} names={getParticipatingClubNames(m)} onOpen={()=>openMatchDetail(m)}
+                        <FixtureCard key={m.id} match={m} names={getParticipatingClubNames(m)} logos={getParticipatingClubLogos(m)} onOpen={()=>openMatchDetail(m)}
                           onShare={()=>handleShareLink(m.title,`${m.competition||'Fixture'} • ${m.event_date}`,`match/${m.id}`)}/>
                       ))}
                     </View>
@@ -4459,7 +4538,7 @@ function MainApp() {
                         <MonthHeader label={group.monthLabel} count={group.matches.length} expanded={!!expandedMonths['past:'+group.monthLabel]} reduceMotion={reduceMotion} hapticsEnabled={hapticsEnabled}
                           onPress={()=>setExpandedMonths(prev=>({...prev,['past:'+group.monthLabel]:!prev['past:'+group.monthLabel]}))}/>
                         {expandedMonths['past:'+group.monthLabel]&&group.matches.map(m=>(
-                          <FixtureCard key={m.id} match={m} names={getParticipatingClubNames(m)} past onOpen={()=>openMatchDetail(m)}
+                          <FixtureCard key={m.id} match={m} names={getParticipatingClubNames(m)} logos={getParticipatingClubLogos(m)} past onOpen={()=>openMatchDetail(m)}
                             onShare={()=>handleShareLink(`${m.title}${m.result_summary?' — '+m.result_summary:''}`,`${m.competition||'Match'} • ${m.event_date}`,`match/${m.id}`)}/>
                         ))}
                       </View>
@@ -4503,8 +4582,8 @@ function MainApp() {
                 {/* Badge row kept separate from action buttons so LIVE SCORE never pushes Delete off-screen */}
                 <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                   {activeViewingMatch.is_live && (
-                    <View style={[styles.soldBadge, { backgroundColor: '#15803D' }]}>
-                      <Text style={styles.soldBadgeText}>● LIVE SCORE</Text>
+                    <View style={[styles.soldBadge, { backgroundColor: BRAND.solidGreen }]}>
+                      <Text style={[styles.soldBadgeText,{color:BRAND.onSolid}]}>● LIVE SCORE</Text>
                     </View>
                   )}
                   <Text style={styles.cardTag}>
@@ -4534,7 +4613,7 @@ function MainApp() {
                       )}
                       {canDeleteMatch(activeViewingMatch) && (
                         <TouchableOpacity
-                          style={[styles.smallOrangeBtn, { backgroundColor: '#7F1D1D' }]}
+                          style={[styles.smallOrangeBtn, { backgroundColor: BRAND.solidRed }]}
                           onPress={() => confirmDeleteMatch(activeViewingMatch)}
                           disabled={deletingMatch}
                         >
@@ -4551,6 +4630,7 @@ function MainApp() {
                   {activeViewingMatch.title}
                 </Text>
                 <Text style={styles.cardSub}>{activeViewingMatch.event_date}</Text>
+                {getParticipatingClubs(activeViewingMatch).length>0&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:10,marginTop:12}}>{getParticipatingClubs(activeViewingMatch).map(c=><View key={c.id} style={{flexDirection:'row',alignItems:'center',gap:7,maxWidth:'100%',paddingRight:5}}><ClubBadge name={c.name} logoUrl={clubLogoUrl(c.id)} size={34}/><Text style={[styles.membershipClub,{flexShrink:1}]}>{c.name}</Text></View>)}</View>}
                 {!isGuest&&session?.user&&(
                   <View style={[styles.secretaryBox,{marginTop:12,gap:8}]}>
                     <View style={styles.rowBetween}>
@@ -4564,7 +4644,7 @@ function MainApp() {
                     </View>
                     {activeMatchFollow&&<View style={styles.rowBetween}>
                       <View style={{flex:1,paddingRight:10}}><Text style={styles.membershipClub}>Result notifications</Text><Text style={styles.cardSub}>One alert when the result is published, not every live-score change.</Text></View>
-                      <Switch value={activeMatchFollow.notify_results} disabled={savingMatchFollow} onValueChange={v=>saveMatchFollow(activeViewingMatch,'preference',v)} trackColor={{false:'#333',true:BRAND.orange}} thumbColor={BRAND.white}/>
+                      <Switch value={activeMatchFollow.notify_results} disabled={savingMatchFollow} onValueChange={v=>saveMatchFollow(activeViewingMatch,'preference',v)} trackColor={{false:BRAND.switchOff,true:BRAND.orange}} thumbColor={BRAND.onSolid}/>
                     </View>}
                   </View>
                 )}
@@ -4649,7 +4729,7 @@ function MainApp() {
                         <Image source={{ uri: url }} style={styles.postImage} />
                         {editingMatchReport && (
                           <TouchableOpacity
-                            style={[styles.smallOrangeBtn, { backgroundColor: '#333', alignSelf: 'flex-start', marginTop: 6 }]}
+                            style={[styles.smallOrangeBtn, { backgroundColor: BRAND.solidNeutral, alignSelf: 'flex-start', marginTop: 6 }]}
                             onPress={() => removeExistingScoresheet(url)}
                           >
                             <Text style={styles.smallOrangeBtnText}>Remove Image</Text>
@@ -4673,8 +4753,8 @@ function MainApp() {
                     <Switch
                       value={editIsLive}
                       onValueChange={setEditIsLive}
-                      trackColor={{ false: '#333', true: '#15803D' }}
-                      thumbColor={BRAND.white}
+                      trackColor={{ false: BRAND.switchOff, true: BRAND.solidGreen }}
+                      thumbColor={BRAND.onSolid}
                     />
                   </View>
 
@@ -4697,7 +4777,7 @@ function MainApp() {
                   <Text style={styles.label}>
                     {editScoreMode === 'team' ? 'Live / Final Team Score' : 'Headline Summary (Optional)'}
                   </Text>
-                  <TextInput
+                  <TextInput keyboardAppearance={mode}
                     style={styles.input}
                     placeholder={
                       editScoreMode === 'team'
@@ -4713,14 +4793,14 @@ function MainApp() {
                     <View style={[styles.adminMemberBox, { marginTop: 12 }]}>
                       <Text style={styles.cardTag}>INDIVIDUAL RIDER SCORES</Text>
                       <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
-                        <TextInput
+                        <TextInput keyboardAppearance={mode}
                           style={[styles.input, { flex: 2 }]}
                           placeholder="e.g. Fred Bloggs"
                           placeholderTextColor={BRAND.muted}
                           value={newIndRiderName}
                           onChangeText={setNewIndRiderName}
                         />
-                        <TextInput
+                        <TextInput keyboardAppearance={mode}
                           style={[styles.input, { flex: 1 }]}
                           placeholder="Pts"
                           placeholderTextColor={BRAND.muted}
@@ -4744,7 +4824,7 @@ function MainApp() {
                           <Text style={styles.membershipClub}>{item.rider}</Text>
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                             <TouchableOpacity
-                              style={[styles.smallOrangeBtn, { backgroundColor: '#333' }]}
+                              style={[styles.smallOrangeBtn, { backgroundColor: BRAND.solidNeutral }]}
                               onPress={() => adjustIndividualRiderPts(idx, -1)}
                             >
                               <Text style={styles.smallOrangeBtnText}>-1</Text>
@@ -4774,7 +4854,7 @@ function MainApp() {
                         Type the exact full name of a registered user (e.g. Fred Bloggs) to let them update live scores on your behalf.
                       </Text>
                       <View style={{ flexDirection: 'row', gap: 8 }}>
-                        <TextInput
+                        <TextInput keyboardAppearance={mode}
                           style={[styles.input, { flex: 1 }]}
                           placeholder="e.g. Fred Bloggs"
                           placeholderTextColor={BRAND.muted}
@@ -4810,7 +4890,7 @@ function MainApp() {
                   )}
 
                   <Text style={styles.label}>Match Report</Text>
-                  <TextInput
+                  <TextInput keyboardAppearance={mode}
                     style={[styles.input, { minHeight: 100, textAlignVertical: 'top' }]}
                     placeholder="Write the match summary, top scorers, heat highlights..."
                     placeholderTextColor={BRAND.muted}
@@ -4836,7 +4916,7 @@ function MainApp() {
                               setNewScoresheetUris(newScoresheetUris.filter((_, i) => i !== idx))
                             }
                           >
-                            <Text style={{ color: BRAND.white, fontSize: 10, fontWeight: '800' }}>✕</Text>
+                            <Text style={{ color: BRAND.onSolid, fontSize: 10, fontWeight: '800' }}>✕</Text>
                           </TouchableOpacity>
                         </View>
                       ))}
@@ -4890,7 +4970,7 @@ function MainApp() {
                   {creatingLeague && (
                     <>
                       <Text style={styles.label}>League / Competition name</Text>
-                      <TextInput style={styles.input} value={leagueNameDraft} onChangeText={setLeagueNameDraft} maxLength={80}
+                      <TextInput keyboardAppearance={mode} style={styles.input} value={leagueNameDraft} onChangeText={setLeagueNameDraft} maxLength={80}
                         placeholder="Enter league name" placeholderTextColor={BRAND.muted} />
                       <SearchPicker label="Standings / fixture category" selected={leagueGroupDraft}
                         options={LEAGUE_CATEGORY_FILTERS.filter(g => g !== 'All').map(g => ({id:g,label:g}))} onSelect={setLeagueGroupDraft} />
@@ -4898,7 +4978,7 @@ function MainApp() {
                         options={[{id:'',label:'None / National'}, ...UK_REGIONS.map(g => ({id:g,label:g}))]} onSelect={setLeagueRegionDraft} />
                       <View style={styles.settingSwitchRow}>
                         <Text style={[styles.membershipClub,{flex:1}]}>Include in League Standings</Text>
-                        <Switch value={leagueStandingsDraft} onValueChange={setLeagueStandingsDraft} trackColor={{false:'#333',true:BRAND.orange}} />
+                        <Switch value={leagueStandingsDraft} onValueChange={setLeagueStandingsDraft} trackColor={{false:BRAND.switchOff,true:BRAND.orange}} />
                       </View>
                       <TouchableOpacity style={styles.primaryBtn} onPress={handleCreateLeague} disabled={savingLeague}>
                         <Text style={styles.primaryBtnText}>{savingLeague ? 'Saving...' : 'Create League'}</Text>
@@ -4927,7 +5007,7 @@ function MainApp() {
                     {standingEditId?'EDIT TEAM':'ADD TEAM'} • {selectedStandingsSeason} • {selectedStandingsLeague.toUpperCase()}
                   </Text>
                   <Text style={styles.label}>Team / Club Name</Text>
-                  <TextInput
+                  <TextInput keyboardAppearance={mode}
                     style={styles.input}
                     placeholder="e.g. Club A"
                     placeholderTextColor={BRAND.muted}
@@ -4937,7 +5017,7 @@ function MainApp() {
                   <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.label, { textAlign: 'center' }]}>Played (P)</Text>
-                      <TextInput
+                      <TextInput keyboardAppearance={mode}
                         style={[styles.input, { textAlign: 'center' }]}
                         keyboardType="numeric"
                         value={stPlayed}
@@ -4946,7 +5026,7 @@ function MainApp() {
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.label, { textAlign: 'center' }]}>Points (Pts)</Text>
-                      <TextInput
+                      <TextInput keyboardAppearance={mode}
                         style={[styles.input, { textAlign: 'center' }]}
                         keyboardType="numeric"
                         value={stPoints}
@@ -4998,8 +5078,8 @@ function MainApp() {
                     >
                       <View style={styles.rowBetween}>
                         <View style={{flex:4,flexDirection:'row',alignItems:'center',gap:10}}>
-                          <View style={{width:28,height:28,borderRadius:9,backgroundColor:idx===0?'#603E30':BRAND.bg,alignItems:'center',justifyContent:'center'}}><Text style={{color:idx===0?BRAND.accent:BRAND.muted,fontWeight:'800'}}>{idx+1}</Text></View>
-                          <Text style={[styles.membershipClub,{flex:1}]}>{row.team_name}</Text>
+                          <View style={{width:28,height:28,borderRadius:9,backgroundColor:idx===0?BRAND.rank:BRAND.bg,alignItems:'center',justifyContent:'center'}}><Text style={{color:idx===0?BRAND.accent:BRAND.muted,fontWeight:'800'}}>{idx+1}</Text></View>
+                          <ClubBadge name={row.team_name} logoUrl={clubLogoUrl(standingClubId(row))} size={31}/><Text style={[styles.membershipClub,{flex:1}]}>{row.team_name}</Text>
                         </View>
                         <Text style={[styles.cardSub, { flex: 1, textAlign: 'center', fontWeight: '700' }]}>
                           {row.played}
@@ -5019,7 +5099,7 @@ function MainApp() {
                       {!isGuest && canManageSelectedStandings && (
                         <View style={[styles.rolePickRow, { marginTop: 8 }]}>
                           <TouchableOpacity
-                            style={[styles.smallOrangeBtn, { backgroundColor: '#333' }]}
+                            style={[styles.smallOrangeBtn, { backgroundColor: BRAND.solidNeutral }]}
                             onPress={() => adjustStandingRow(row, 0, 1)}
                           >
                             <Text style={styles.smallOrangeBtnText}>+1 P</Text>
@@ -5031,7 +5111,7 @@ function MainApp() {
                             <Text style={styles.smallOrangeBtnText}>+1 P & +2 Pts</Text>
                           </TouchableOpacity>
                           <TouchableOpacity
-                            style={[styles.smallOrangeBtn, { backgroundColor: '#333' }]}
+                            style={[styles.smallOrangeBtn, { backgroundColor: BRAND.solidNeutral }]}
                             onPress={() => adjustStandingRow(row, 1, 0)}
                           >
                             <Text style={styles.smallOrangeBtnText}>+1 Pt</Text>
@@ -5111,7 +5191,7 @@ function MainApp() {
                           <Text style={styles.backBtnText}>Open Club Hub →</Text>
                         )}
                       </View>
-                      <Text style={styles.cardTitle}>{clubObj.name}</Text>
+                      <View style={{flexDirection:'row',alignItems:'center',gap:10,marginTop:6}}><ClubBadge name={clubObj.name} logoUrl={clubLogoUrl(clubObj.id)} size={44}/><Text style={[styles.cardTitle,{flex:1}]}>{clubObj.name}</Text></View>
                       <Text style={styles.cardSub}>{clubObj.track_address}</Text>
 
                       <View style={[styles.badgeContainer, { marginTop: 10 }]}>
@@ -5228,7 +5308,7 @@ function MainApp() {
                     }}
                   >
                     <View style={styles.rowBetween}>
-                      <Text style={styles.cardTitle}>{club.name}</Text>
+                      <View style={{flexDirection:'row',alignItems:'center',gap:10,flex:1}}><ClubBadge name={club.name} logoUrl={clubLogoUrl(club.id)} size={44}/><Text style={[styles.cardTitle,{flex:1}]}>{club.name}</Text></View>
                       <Text style={styles.backBtnText}>Open Club Hub →</Text>
                     </View>
                     <Text style={styles.cardSub}>{club.track_address}</Text>
@@ -5277,7 +5357,7 @@ function MainApp() {
                 <View style={[styles.card, styles.cardHighlight]}>
                   <Text style={styles.cardTag}>{editingListing ? 'EDIT YOUR LISTING' : 'LIST AN ITEM FOR SALE'}</Text>
                   <Text style={styles.label}>Item Title</Text>
-                  <TextInput
+                  <TextInput keyboardAppearance={mode}
                     style={styles.input}
                     placeholder="e.g. Custom CS Frame / 17T Sprocket"
                     placeholderTextColor={BRAND.muted}
@@ -5285,7 +5365,7 @@ function MainApp() {
                     onChangeText={setItemTitle}
                   />
                   <Text style={styles.label}>Price</Text>
-                  <TextInput
+                  <TextInput keyboardAppearance={mode}
                     style={styles.input}
                     placeholder="e.g. £150 or Offers"
                     placeholderTextColor={BRAND.muted}
@@ -5295,7 +5375,7 @@ function MainApp() {
                   <Text style={styles.label}>Condition</Text>
                   <SearchPicker label="Condition" selected={itemCondition} options={ITEM_CONDITIONS.map(c=>({id:c,label:c}))} onSelect={setItemCondition} />
                   <Text style={styles.label}>Description</Text>
-                  <TextInput
+                  <TextInput keyboardAppearance={mode}
                     style={[styles.input, { minHeight: 80, textAlignVertical: 'top' }]}
                     placeholder="Include frame size, gear ratio, track collection info..."
                     placeholderTextColor={BRAND.muted}
@@ -5307,7 +5387,7 @@ function MainApp() {
                   {!editingListing ? (
                     <>
                       <Text style={styles.label}>Contact details (optional, members only)</Text>
-                      <TextInput
+                      <TextInput keyboardAppearance={mode}
                         style={styles.input}
                         placeholder="Phone, email or preferred contact method"
                         placeholderTextColor={BRAND.muted}
@@ -5335,7 +5415,7 @@ function MainApp() {
                             style={styles.removeThumbBtn}
                             onPress={() => setItemImageUris(itemImageUris.filter((_, i) => i !== idx))}
                           >
-                            <Text style={{ color: BRAND.white, fontSize: 10, fontWeight: '800' }}>✕</Text>
+                            <Text style={{ color: BRAND.onSolid, fontSize: 10, fontWeight: '800' }}>✕</Text>
                           </TouchableOpacity>
                         </View>
                       ))}
@@ -5521,7 +5601,7 @@ function MainApp() {
                           {isSeller && (
                             <>
                               <Text style={styles.label}>Your optional member-only contact details</Text>
-                              <TextInput
+                              <TextInput keyboardAppearance={mode}
                                 style={styles.input}
                                 value={contactDraft}
                                 onChangeText={setContactDraft}
@@ -5537,8 +5617,8 @@ function MainApp() {
                               <TouchableOpacity style={styles.primaryBtn} onPress={() => beginEditListing(selectedListing)} disabled={savingListingContact || deletingListing || postingListing}>
                                 <Text style={styles.primaryBtnText}>Edit Listing</Text>
                               </TouchableOpacity>
-                              <TouchableOpacity style={[styles.manageClubBtn, { borderColor: '#DC2626', marginTop: 8 }]} onPress={() => confirmDeleteListing(selectedListing)} disabled={savingListingContact || deletingListing || postingListing}>
-                                <Text style={[styles.manageClubBtnText, { color: '#EF4444' }]}>{deletingListing ? 'Deleting...' : 'Delete Listing'}</Text>
+                              <TouchableOpacity style={[styles.manageClubBtn, { borderColor: BRAND.red, marginTop: 8 }]} onPress={() => confirmDeleteListing(selectedListing)} disabled={savingListingContact || deletingListing || postingListing}>
+                                <Text style={[styles.manageClubBtnText, { color: BRAND.red }]}>{deletingListing ? 'Deleting...' : 'Delete Listing'}</Text>
                               </TouchableOpacity>
                             </>
                           )}
@@ -5561,7 +5641,7 @@ function MainApp() {
                       )}
                       {isOwner && (
                         <TouchableOpacity
-                          style={[styles.primaryBtn, selectedListing.is_sold && { backgroundColor: '#15803D' }]}
+                          style={[styles.primaryBtn, selectedListing.is_sold && { backgroundColor: BRAND.solidGreen }]}
                           onPress={() => toggleListingSoldStatus(selectedListing)}
                           disabled={deletingListing || postingListing}
                         >
@@ -5614,7 +5694,7 @@ function MainApp() {
                   </TouchableOpacity>
                 ) : (
                   <>
-                    <TextInput
+                    <TextInput keyboardAppearance={mode}
                       style={styles.input}
                       placeholder="Ask a question or leave an offer..."
                       placeholderTextColor={BRAND.muted}
@@ -5691,14 +5771,14 @@ function MainApp() {
               {creatingThread && (
                 <View style={[styles.card, styles.cardHighlight]}>
                   <Text style={styles.cardTag}>NEW FEED POST</Text>
-                  <TextInput
+                  <TextInput keyboardAppearance={mode}
                     style={[styles.input, { marginTop: 8 }]}
                     placeholder="Post headline..."
                     placeholderTextColor={BRAND.muted}
                     value={newThreadTitle}
                     onChangeText={setNewThreadTitle}
                   />
-                  <TextInput
+                  <TextInput keyboardAppearance={mode}
                     style={[styles.input, { minHeight: 80, textAlignVertical: 'top', marginTop: 10 }]}
                     placeholder="What's happening in Cycle Speedway?"
                     placeholderTextColor={BRAND.muted}
@@ -5990,7 +6070,7 @@ function MainApp() {
                   </TouchableOpacity>
                 ) : (
                   <>
-                    <TextInput
+                    <TextInput keyboardAppearance={mode}
                       style={[styles.input, { minHeight: 60, textAlignVertical: 'top', marginTop: 8 }]}
                       placeholder={
                         replyingToPost
@@ -6050,13 +6130,14 @@ function MainApp() {
 
               <View style={styles.card}>
                 <Text style={styles.cardTitle}>Appearance & feedback</Text>
+                <View style={{marginTop:14}}><AppearancePicker /></View>
                 <View style={styles.settingSwitchRow}>
                   <View style={{flex:1,paddingRight:10}}><Text style={styles.membershipClub}>Glass effects</Text><Text style={styles.cardSub}>Translucent navigation where supported. Respects reduced transparency.</Text></View>
-                  <Switch value={glassEnabled} onValueChange={setGlassEnabled} trackColor={{false:'#333',true:BRAND.orange}} thumbColor={BRAND.white}/>
+                  <Switch value={glassEnabled} onValueChange={setGlassEnabled} trackColor={{false:BRAND.switchOff,true:BRAND.orange}} thumbColor={BRAND.onSolid}/>
                 </View>
                 <View style={styles.settingSwitchRow}>
                   <View style={{flex:1,paddingRight:10}}><Text style={styles.membershipClub}>Haptic feedback</Text><Text style={styles.cardSub}>Subtle tactile feedback for navigation and selections on supported devices.</Text></View>
-                  <Switch value={hapticsEnabled} onValueChange={v=>{setHapticsEnabled(v);if(v)selectHaptic(true);}} trackColor={{false:'#333',true:BRAND.orange}} thumbColor={BRAND.white}/>
+                  <Switch value={hapticsEnabled} onValueChange={v=>{setHapticsEnabled(v);if(v)selectHaptic(true);}} trackColor={{false:BRAND.switchOff,true:BRAND.orange}} thumbColor={BRAND.onSolid}/>
                 </View>
               </View>
               <TouchableOpacity style={styles.card} onPress={() => setSettingsSubPage('privacy')}>
@@ -6069,10 +6150,10 @@ function MainApp() {
 
               {!isGuest && (
                 <TouchableOpacity
-                  style={[styles.primaryBtn, { backgroundColor: BRAND.surfaceElevated, marginTop: 10 }]}
+                  style={[styles.primaryBtn, { backgroundColor: BRAND.surfaceElevated, marginTop: 10,borderWidth:1,borderColor:BRAND.border }]}
                   onPress={handleSignOut}
                 >
-                  <Text style={styles.primaryBtnText}>Sign Out</Text>
+                  <Text style={[styles.primaryBtnText,{color:BRAND.white}]}>Sign Out</Text>
                 </TouchableOpacity>
               )}
             </View>
@@ -6111,7 +6192,7 @@ function MainApp() {
                 <>
                   <View style={styles.card}>
                     <Text style={styles.label}>Display Name</Text>
-                    <TextInput
+                    <TextInput keyboardAppearance={mode}
                       style={styles.input}
                       value={editFullName}
                       onChangeText={setEditFullName}
@@ -6221,8 +6302,8 @@ function MainApp() {
                     <Switch
                       value={userProfile?.notify_announcements !== false}
                       onValueChange={(val) => toggleNotificationPreference('notify_announcements', val)}
-                      trackColor={{ false: '#333', true: BRAND.orange }}
-                      thumbColor={BRAND.white}
+                      trackColor={{ false: BRAND.switchOff, true: BRAND.orange }}
+                      thumbColor={BRAND.onSolid}
                     />
                   </View>
                   <View style={styles.settingSwitchRow}>
@@ -6233,8 +6314,8 @@ function MainApp() {
                     <Switch
                       value={userProfile?.notify_events !== false}
                       onValueChange={(val) => toggleNotificationPreference('notify_events', val)}
-                      trackColor={{ false: '#333', true: BRAND.orange }}
-                      thumbColor={BRAND.white}
+                      trackColor={{ false: BRAND.switchOff, true: BRAND.orange }}
+                      thumbColor={BRAND.onSolid}
                     />
                   </View>
                   <View style={styles.settingSwitchRow}>
@@ -6245,8 +6326,8 @@ function MainApp() {
                     <Switch
                       value={userProfile?.notify_joins !== false}
                       onValueChange={(val) => toggleNotificationPreference('notify_joins', val)}
-                      trackColor={{ false: '#333', true: BRAND.orange }}
-                      thumbColor={BRAND.white}
+                      trackColor={{ false: BRAND.switchOff, true: BRAND.orange }}
+                      thumbColor={BRAND.onSolid}
                     />
                   </View>
                   <View style={styles.settingSwitchRow}>
@@ -6257,8 +6338,8 @@ function MainApp() {
                     <Switch
                       value={userProfile?.notify_marketplace !== false}
                       onValueChange={(val) => toggleNotificationPreference('notify_marketplace', val)}
-                      trackColor={{ false: '#333', true: BRAND.orange }}
-                      thumbColor={BRAND.white}
+                      trackColor={{ false: BRAND.switchOff, true: BRAND.orange }}
+                      thumbColor={BRAND.onSolid}
                     />
                   </View>
                   <View style={styles.settingSwitchRow}>
@@ -6271,8 +6352,8 @@ function MainApp() {
                     <Switch
                       value={matchRemindersOn}
                       onValueChange={toggleMatchReminders}
-                      trackColor={{ false: '#333', true: BRAND.orange }}
-                      thumbColor={BRAND.white}
+                      trackColor={{ false: BRAND.switchOff, true: BRAND.orange }}
+                      thumbColor={BRAND.onSolid}
                     />
                   </View>
                 </View>
@@ -6293,7 +6374,7 @@ function MainApp() {
                 <Text style={styles.cardSub}>
                   Got an idea for a new feature, league table, or improvement? Submit it right here inside the app.
                 </Text>
-                <TextInput
+                <TextInput keyboardAppearance={mode}
                   style={[styles.input, { minHeight: 80, textAlignVertical: 'top', marginTop: 10 }]}
                   placeholder="Write your suggestion..."
                   placeholderTextColor={BRAND.muted}
@@ -6431,10 +6512,10 @@ function MainApp() {
                     <TouchableOpacity
                       key={tab}
                       disabled={suggestionLoading || !!dismissingSuggestion}
-                      style={[styles.chip, suggestionTab === tab && { borderColor: BRAND.orange, backgroundColor: BRAND.orange }]}
+                      style={[styles.chip, suggestionTab === tab && { borderColor: BRAND.solidOrange, backgroundColor: BRAND.solidOrange }]}
                       onPress={() => fetchAdminSuggestions(tab, 0)}
                     >
-                      <Text style={[styles.chipText, suggestionTab === tab && { color: BRAND.white }]}>
+                      <Text style={[styles.chipText, suggestionTab === tab && { color: BRAND.onSolid }]}>
                         {tab === 'open' ? 'Open' : 'Dismissed'}
                         {suggestionTab === tab && !suggestionLoading && !suggestionLoadError ? ' (' + suggestionCount + ')' : ''}
                       </Text>
@@ -6530,7 +6611,7 @@ function MainApp() {
               </View>
 
               <Text style={styles.sectionTitle}>All Users</Text>
-              <TextInput
+              <TextInput keyboardAppearance={mode}
                 style={[styles.input, { marginBottom: 14 }]}
                 placeholder="Search users by name or email..."
                 placeholderTextColor={BRAND.muted}
@@ -6660,6 +6741,7 @@ function MainApp() {
               </View>
             </View>
           )}
+          </>}
         </ScrollView>
         </Animated.View>
         </BlurTargetView>
@@ -6748,7 +6830,7 @@ function MainApp() {
 export default function App() {
   return (
     <SafeAreaProvider>
-      <MainApp />
+      <ThemeProvider><MainApp /></ThemeProvider>
     </SafeAreaProvider>
   );
 }

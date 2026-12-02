@@ -18,7 +18,7 @@ export const PRIVACY_SECTIONS = [
     heading: '2. What we collect',
     body:
       'Your name and email address; your password (stored securely by our login provider, we cannot read it); ' +
-      'the roles and clubs you choose or are approved for; your Going / Not Going replies; ' +
+      'the roles and clubs you choose or are approved for; clubs and matches you follow, your result-notification preferences and Going / Not Going replies; ' +
       'posts, comments, photos, marketplace listings and match records you add; ' +
       'your phone\u2019s push-notification address if you allow notifications; and any reports, blocks or suggestions you send us.',
   },
@@ -34,7 +34,7 @@ export const PRIVACY_SECTIONS = [
     body:
       'Your account email address is visible only to app administrators. Marketplace listings and photos are public. ' +
       'Signed-in members can contact sellers through listing comments and see any contact details the seller chooses to provide in the optional contact box. ' +
-      'Do not put contact details in public listing text or photos. Your push-notification address is never shown to other members. ' +
+      'Do not put contact details in public listing text or photos. Your push-notification address is never shown to other members. Your match follows and result-notification preferences are not visible to other members. Approved club logos are public artwork, not private account images. ' +
       'Signed-in members can see names, roles, posts and club memberships. Club members can see each other\u2019s availability. ' +
       'Guests can see public club information, fixtures, results, tables and public forum posts without names; ' +
       'club secretary and manager names are public so people can get in touch with clubs.',
@@ -56,7 +56,7 @@ export const PRIVACY_SECTIONS = [
     heading: '7. Keeping and deleting your data',
     body:
       'We keep your account while you use the app. You can delete your account at any time in Settings \u2192 Profile \u2192 ' +
-      'Delete My Account. This removes your profile, posts, comments, listings, availability, memberships and uploaded photos. ' +
+      'Delete My Account. This removes your profile, posts, comments, listings, availability, memberships, match follows and personal uploaded photos. Approved public club branding is managed separately by the app team. ' +
       'Admin activity logs are kept but your name in them is replaced with \u201CDeleted user\u201D.',
   },
   {

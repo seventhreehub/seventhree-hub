@@ -1,10 +1,11 @@
 import React from 'react';
 import { Text } from 'react-native';
-import { styles } from './theme';
+import { useTheme } from './theme';
 import { LEGAL_LAST_UPDATED } from './legal';
 
 // Renders a list of { heading, body } sections using the app's card styles.
 export default function LegalText({ sections }) {
+  const {styles}=useTheme();
   return (
     <>
       <Text style={[styles.cardSub, { marginBottom: 12 }]}>Last updated {LEGAL_LAST_UPDATED}</Text>
