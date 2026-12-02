@@ -15,13 +15,9 @@ jobs:
       - run: npm ci
       - name: Expo doctor
         run: npx expo-doctor
-        continue-on-error: true
       - name: Package versions match Expo SDK
         run: npx expo install --check
-        continue-on-error: true
-      - name: Does the Android build compile?
+      - name: Android JavaScript bundle export
         run: npx expo export --platform android --output-dir /tmp/export-android
-        continue-on-error: true
-      - name: Does the iPhone build compile?
+      - name: iOS JavaScript bundle export
         run: npx expo export --platform ios --output-dir /tmp/export-ios
-        continue-on-error: true
