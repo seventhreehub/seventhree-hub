@@ -197,6 +197,13 @@ function MainApp() {
     a.localeCompare(b)
   );
   const [standingsRows, setStandingsRows] = useState([]);
+  const [leagueCatalog, setLeagueCatalog] = useState([]);
+  const [creatingLeague, setCreatingLeague] = useState(false);
+  const [leagueNameDraft, setLeagueNameDraft] = useState('');
+  const [leagueGroupDraft, setLeagueGroupDraft] = useState('North & Scotland');
+  const [leagueRegionDraft, setLeagueRegionDraft] = useState('North & Scotland');
+  const [leagueStandingsDraft, setLeagueStandingsDraft] = useState(true);
+  const [savingLeague, setSavingLeague] = useState(false);
   const [selectedStandingsSeason, setSelectedStandingsSeason] = useState(CURRENT_YEAR);
   const [selectedStandingsRegion, setSelectedStandingsRegion] = useState(
     initialRegionGroup?.region || 'North & Scotland'
@@ -501,6 +508,8 @@ function MainApp() {
         setExpandedMonths({});
         setEditingFixtureDetails(null);
         setRemovingMemberId(null);
+        setCreatingLeague(false);
+        setLeagueNameDraft('');
       }
       setSession(nextSession);
       if (nextSession) setIsGuest(false);
@@ -635,7 +644,44 @@ function MainApp() {
     if (authIdentity.current.revision === revision && rolesData) setAllUserRoles(rolesData);
   }
 
+  async function fetchLeagueCatalog() {
+    const { data, error } = await supabase.from('leagues').select('id,name,standings_group,region,in_standings').order('name');
+    if (!error && data) setLeagueCatalog(data);
+  }
+
+  async function handleCreateLeague() {
+    if (!isGlobalAdmin || isGuest || !session?.user?.id || savingLeague) return;
+    const name = leagueNameDraft.trim();
+    if (name.length < 2 || name.length > 80) return Alert.alert('Invalid league name', 'Enter between 2 and 80 characters.');
+    if (leagueCatalog.some(l => l.name.toLowerCase() === name.toLowerCase())) return Alert.alert('League already exists', 'Choose the existing league.');
+    const revision = authIdentity.current.revision;
+    setSavingLeague(true);
+    try {
+      const { data, error } = await supabase.from('leagues').insert({
+        name, standings_group: leagueGroupDraft, region: leagueRegionDraft || null,
+        in_standings: leagueStandingsDraft, created_by: session.user.id,
+      }).select('id,name,standings_group,region,in_standings').single();
+      if (authIdentity.current.revision !== revision) return;
+      if (error || !data) return Alert.alert('Could not create league', error?.message || 'Please try again.');
+      await recordAuditLog('create_league', 'league', data.id, data.name);
+      await fetchLeagueCatalog();
+      if (authIdentity.current.revision !== revision) return;
+      setLeagueNameDraft('');
+      setCreatingLeague(false);
+      if (data.in_standings) {
+        setSelectedStandingsRegion(data.standings_group);
+        setSelectedStandingsLeague(data.name);
+      }
+      Alert.alert('League created', name + ' is now available in fixture selection.');
+    } catch (error) {
+      if (authIdentity.current.revision === revision) Alert.alert('Could not create league', error?.message || 'Please try again.');
+    } finally {
+      setSavingLeague(false);
+    }
+  }
+
   async function fetchLeagueStandings() {
+    await fetchLeagueCatalog();
     const { data } = await supabase
       .from('league_standings')
       .select('*')
@@ -2787,7 +2833,7 @@ function MainApp() {
     .filter((ev) => {
       const categoryMatch =
         leagueCategoryFilter === 'All' ||
-        getCompetitionCategory(ev.competition) === leagueCategoryFilter;
+        (leagueCatalog.find(l => l.name === ev.competition)?.standings_group || getCompetitionCategory(ev.competition)) === leagueCategoryFilter;
       if (!categoryMatch) return false;
       if (!matchesMyClubs(ev)) return false;
       if (!ev.event_timestamp) return true;
@@ -2838,7 +2884,7 @@ function MainApp() {
     const yearMatch = new Date(m.event_timestamp).getFullYear() === effectiveArchiveYear;
     const categoryMatch =
       leagueCategoryFilter === 'All' ||
-      getCompetitionCategory(m.competition) === leagueCategoryFilter;
+      (leagueCatalog.find(l => l.name === m.competition)?.standings_group || getCompetitionCategory(m.competition)) === leagueCategoryFilter;
     return yearMatch && categoryMatch;
   });
 
@@ -2894,9 +2940,16 @@ function MainApp() {
         });
 
   // Alphabetically sorted leagues for the active Standings Region
-  const activeRegionLeaguesSorted = [
-    ...(STANDINGS_REGIONS.find((g) => g.region === selectedStandingsRegion)?.leagues || []),
-  ].sort((a, b) => a.localeCompare(b));
+  const leagueOptions = [...new Set([...SORTED_COMPETITIONS, ...leagueCatalog.map(l => l.name), ...allMatchEvents.map(m => m.competition).filter(Boolean)])].sort((a,b) => a.localeCompare(b));
+  const standingsGroups = LEAGUE_CATEGORY_FILTERS.filter(g => g !== 'All').map(region => ({
+    region,
+    leagues: [...new Set([
+      ...(STANDINGS_REGIONS.find(g => g.region === region)?.leagues || []),
+      ...leagueCatalog.filter(l => l.in_standings && l.standings_group === region).map(l => l.name),
+      ...standingsRows.filter(r => r.region_group === region).map(r => r.league_name),
+    ])].sort((a,b) => a.localeCompare(b)),
+  })).filter(g => g.leagues.length > 0);
+  const activeRegionLeaguesSorted = standingsGroups.find(g => g.region === selectedStandingsRegion)?.leagues || [];
 
   const filteredStandingsRows = standingsRows.filter(
     (r) =>
@@ -3000,7 +3053,7 @@ function MainApp() {
         {effectiveType === 'match' && (
           <>
             <Text style={styles.label}>League / Competition (Alphabetical)</Text>
-            <SearchPicker label="Competition" options={[...new Set([...SORTED_COMPETITIONS, selectedCompetition])].filter(Boolean).map(name => ({ id: name, label: name }))}
+            <SearchPicker label="Competition" options={[...new Set([...leagueOptions, selectedCompetition])].filter(Boolean).map(name => ({ id: name, label: name }))}
               selected={customCompetition ? '' : selectedCompetition} onSelect={name => { setSelectedCompetition(name); setCustomCompetition(''); }} />
             <TextInput
               style={[styles.input, { marginTop: 6 }]}
@@ -4187,26 +4240,12 @@ function MainApp() {
                 </TouchableOpacity>
               </View>
 
-              {/* Alphabetical League Category Filter Buttons */}
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
-                {!isGuest && (
-                  <TouchableOpacity
-                    style={[styles.chip, onlyMyClubs && styles.chipSelected]}
-                    onPress={() => setOnlyMyClubs(!onlyMyClubs)}
-                  >
-                    <Text style={styles.chipText}>⭐ My Clubs</Text>
-                  </TouchableOpacity>
-                )}
-                {SORTED_LEAGUE_FILTERS.map((cat) => (
-                  <TouchableOpacity
-                    key={cat}
-                    style={[styles.chip, leagueCategoryFilter === cat && styles.chipSelected]}
-                    onPress={() => setLeagueCategoryFilter(cat)}
-                  >
-                    <Text style={styles.chipText}>{cat}</Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
+              {!isGuest && (
+                <TouchableOpacity style={[styles.chip, onlyMyClubs && styles.chipSelected, {alignSelf:'flex-start',marginBottom:8}]} onPress={() => setOnlyMyClubs(!onlyMyClubs)}>
+                  <Text style={styles.chipText}>{onlyMyClubs ? '✓ ' : ''}⭐ My Clubs</Text>
+                </TouchableOpacity>
+              )}
+              <SearchPicker label="Category" options={SORTED_LEAGUE_FILTERS.map(c => ({id:c,label:c}))} selected={leagueCategoryFilter} onSelect={setLeagueCategoryFilter} />
 
               {matchCentreTab === 'upcoming' ? (
                 upcomingMonthGroups.length === 0 ? (
@@ -4756,38 +4795,39 @@ function MainApp() {
                 ))}
               </View>
 
-              {/* Region Selector */}
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
-                {STANDINGS_REGIONS.map((grp) => (
-                  <TouchableOpacity
-                    key={grp.region}
-                    style={[styles.chip, selectedStandingsRegion === grp.region && styles.chipSelected]}
-                    onPress={() => {
-                      const sortedLeagues = [...(grp.leagues || [])].sort((a, b) =>
-                        a.localeCompare(b)
-                      );
-                      setSelectedStandingsRegion(grp.region);
-                      setSelectedStandingsLeague(sortedLeagues[0] || '');
-                    }}
-                  >
-                    <Text style={styles.chipText}>{grp.region}</Text>
+              {isGlobalAdmin && !isGuest && (
+                <View style={styles.card}>
+                  <TouchableOpacity style={styles.manageClubBtn} onPress={() => setCreatingLeague(!creatingLeague)} disabled={savingLeague}>
+                    <Text style={styles.manageClubBtnText}>{creatingLeague ? 'Cancel league creation' : '+ Create League / Competition'}</Text>
                   </TouchableOpacity>
-                ))}
-              </ScrollView>
-
-              {/* Alphabetically Sorted League Sub-Tabs for Selected Region */}
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
-                {activeRegionLeaguesSorted.map((lg) => (
-                  <TouchableOpacity
-                    key={lg}
-                    style={[styles.chip, selectedStandingsLeague === lg && styles.chipSelected]}
-                    onPress={() => setSelectedStandingsLeague(lg)}
-                  >
-                    <Text style={styles.chipText}>{lg}</Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-
+                  {creatingLeague && (
+                    <>
+                      <Text style={styles.label}>League / Competition name</Text>
+                      <TextInput style={styles.input} value={leagueNameDraft} onChangeText={setLeagueNameDraft} maxLength={80}
+                        placeholder="Enter league name" placeholderTextColor={BRAND.muted} />
+                      <SearchPicker label="Standings / fixture category" selected={leagueGroupDraft}
+                        options={LEAGUE_CATEGORY_FILTERS.filter(g => g !== 'All').map(g => ({id:g,label:g}))} onSelect={setLeagueGroupDraft} />
+                      <SearchPicker label="Administrative region" selected={leagueRegionDraft}
+                        options={[{id:'',label:'None / National'}, ...UK_REGIONS.map(g => ({id:g,label:g}))]} onSelect={setLeagueRegionDraft} />
+                      <View style={styles.settingSwitchRow}>
+                        <Text style={[styles.membershipClub,{flex:1}]}>Include in League Standings</Text>
+                        <Switch value={leagueStandingsDraft} onValueChange={setLeagueStandingsDraft} trackColor={{false:'#333',true:BRAND.orange}} />
+                      </View>
+                      <TouchableOpacity style={styles.primaryBtn} onPress={handleCreateLeague} disabled={savingLeague}>
+                        <Text style={styles.primaryBtnText}>{savingLeague ? 'Saving...' : 'Create League'}</Text>
+                      </TouchableOpacity>
+                    </>
+                  )}
+                </View>
+              )}
+              <SearchPicker label="Region" options={standingsGroups.map(g => ({id:g.region,label:g.region}))}
+                selected={selectedStandingsRegion} onSelect={region => {
+                  setSelectedStandingsRegion(region);
+                  setSelectedStandingsLeague(standingsGroups.find(g => g.region === region)?.leagues[0] || '');
+                }} />
+              <SearchPicker label="League" options={activeRegionLeaguesSorted.map(name => ({id:name,label:name}))}
+                selected={selectedStandingsLeague} onSelect={setSelectedStandingsLeague} />
+ 
               {addingStandingRow && isRegionalAdmin && (
                 <View style={[styles.card, styles.cardHighlight]}>
                   <Text style={styles.cardTag}>
@@ -6449,17 +6489,8 @@ function MainApp() {
 
               <View style={styles.card}>
                 <Text style={styles.cardTag}>ASSIGN NEW CLUB</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
-                  {clubs.map((club) => (
-                    <TouchableOpacity
-                      key={club.id}
-                      style={[styles.chip, adminAssignClubId === club.id && styles.chipSelected]}
-                      onPress={() => setAdminAssignClubId(club.id)}
-                    >
-                      <Text style={styles.chipText}>{club.name}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
+                <SearchPicker label="Club" options={clubs.map(c => ({id:c.id,label:c.name}))} selected={adminAssignClubId} onSelect={setAdminAssignClubId} />
+
                 <View style={[styles.rolePickRow, { marginTop: 8 }]}>
                   {ALL_ASSIGNABLE_ROLES.map((roleOpt) => (
                     <TouchableOpacity

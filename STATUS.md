@@ -97,6 +97,11 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - Reusable searchable picker for clubs and competitions; host first. Upcoming months collapsed by default. Past matches grouping and other picker areas remain to extend.
 - Await automated checks and consolidated owner tests. Remaining: dynamic leagues, local-admin UI/scope hardening, targeted news audience enforcement and push review.
 
+## Major batch B: league catalogue and selection improvements (pending tests)
+- Read live leagues table with standings fetch; global admins create league/competition with name, grouping, region, optional standings. New leagues appear in fixture pickers, league standings (if enabled), Match Centre category filters. Retain historical/static options for compatibility.
+- Searchable league and region standings selectors, Match Centre category selector and global-admin club assignment picker. No live league records created by ChatGPT.
+- Grant management, scoped authority and targeted news still require implementation/verification; existing name-based scope is not treated as complete.
+
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
 - Removing a reported listing doesn't delete its photos from storage.
