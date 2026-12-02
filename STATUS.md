@@ -167,6 +167,13 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - Owner iPhone/Expo Go acceptance on 2 Dec 2026: 14/14 passed — Light mode, readability across Matches/News/Standings/Clubs/Marketplace, Dark mode, System follows iPhone appearance, restart persistence, glass in both modes, sign-in/registration, Global Admin upload, badge display across relevant views, replacement, removal/initials fallback, ordinary member restrictions, guest logo viewing, and existing fixture/scoring/admin forms.
 - Independent CI verification recovered 2 Dec 2026: candidate a8088eb, Checks run 46933062487 / job 143647104000, npm ci success, Expo Doctor 20/20, package versions up to date, Android export 763 modules and iOS export 755 modules, both successful. Owner also confirmed running the full chained export/start command and all 14 iPhone tests passed. Earlier delayed failure emails refer to pre-lockfile Phase 2E commits c1d59ce/c018314 and npm ci lock mismatch; corrected at d19c163, strict CI run 46930361075 passed all checks. Main 44658bd CI run 46931450769 also passed 20/20 and both exports. Phase 2F accepted for main merge, with no app or database changes beyond validated candidate. Restore point 44658bd. Android physical device, native standalone configuration, security audit and independent native build/push delivery remain open.
 
+## Phase 3A–C — initial reliability candidate (not merged)
+- Strict CI on phase3-security-reliability: npm ci, Expo Doctor, SDK compatibility and both JS bundle exports must pass. Removed continue-on-error; export labels no longer imply native compilation.
+- Push token registration checks the identity revision before permission prompts, after asynchronous permission/token retrieval and before/after the verified profile update. A failed/zero-row write no longer returns a successful token result.
+- Push invocation returns explicit success/partial/failure status; news, club announcement and availability handlers distinguish saved content from push submission. Expo ticket acceptance is not proof of phone delivery. Club secretary contact and availability timestamp writes verify affected rows.
+- Existing backend availability permission mismatch for away-club leaders remains; the client now reports failure instead of claiming success. Per-club availability, server deduplication, cold-start notification routing and retry policy require further backend review. No production DB changes in this commit. Device acceptance and CI pending.
+- Stable restore point 267738f; candidate only. No new dependencies or costs.
+
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
 - Removing a reported listing doesn't delete its photos from storage.

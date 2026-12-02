@@ -650,24 +650,27 @@ function MainApp() {
   }, [clubs, activeUserId]);
 
   async function registerForPushNotificationsAsync(userId) {
+    const revision=authIdentity.current.revision;
+    const current=()=>!!userId&&authIdentity.current.userId===userId&&authIdentity.current.revision===revision;
     try {
+      if(!current())return null;
       if (!Device.isDevice) return null;
       const { status: existingStatus } = await Notifications.getPermissionsAsync();
       let finalStatus = existingStatus;
+      if(!current())return null;
       if (existingStatus !== 'granted') {
         const { status } = await Notifications.requestPermissionsAsync();
         finalStatus = status;
       }
-      if (finalStatus !== 'granted') return null;
+      if (!current()||finalStatus !== 'granted') return null;
 
       const projectId = Constants?.expoConfig?.extra?.eas?.projectId ?? Constants?.easConfig?.projectId;
       if (!projectId) return null;
 
       const tokenData = await Notifications.getExpoPushTokenAsync({ projectId });
-      if (tokenData.data && userId && authIdentity.current.userId === userId) {
-        await supabase.from('profiles').update({ expo_push_token: tokenData.data }).eq('id', userId);
-      }
-      return tokenData.data;
+      if(!current()||!tokenData.data)return null;
+      const {data,error}=await supabase.from('profiles').update({expo_push_token:tokenData.data}).eq('id',userId).select('id').maybeSingle();
+      return current()&&!error&&data?tokenData.data:null;
     } catch (_err) {
       return null;
     }
@@ -676,8 +679,10 @@ function MainApp() {
   // Push notifications are sent by a secure server function, never from the phone.
   async function requestServerPush(payload) {
     try {
-      await supabase.functions.invoke('send-push', { body: payload });
-    } catch (_err) {}
+      const {data,error}=await supabase.functions.invoke('send-push',{body:payload});
+      if(error||!data?.ok)return {ok:false};
+      return {...data,ok:true,partial:Number(data.sent)<Number(data.recipients)};
+    }catch(_err){return {ok:false};}
   }
 
   function jumpToClubHubById(clubId) {
@@ -928,8 +933,8 @@ function MainApp() {
       if(authIdentity.current.revision!==revision)return;
       let pushError=false;
       if(push){
-        const result=await supabase.functions.invoke('send-push',{body:{kind:'news',news_id:data.id}});
-        pushError=!!result.error;
+        const result=await requestServerPush({kind:'news',news_id:data.id});
+        pushError=!result.ok||result.partial;
       }
       if(authIdentity.current.revision!==revision)return;
       setNewsTitle('');setNewsBody('');setNewsCategory('General');setNewsPushAll(false);setNewsAudience('public');setNewsTargets([]);
@@ -1422,12 +1427,12 @@ function MainApp() {
     if (!managingClub||!(isClubSecretary(managingClub.id)||hasGrant('manage_clubs',managingClub.id))) return;
     setSavingContact(true);
     const cleanContact = editSecretaryContact.trim() || null;
-    const { error } = await supabase
+    const { data,error } = await supabase
       .from('clubs')
       .update({ secretary_contact: cleanContact })
-      .eq('id', managingClub.id);
+      .eq('id', managingClub.id).select('id').maybeSingle();
 
-    if (error) Alert.alert('Save failed', error.message);
+    if (error||!data) Alert.alert('Save failed',error?.message||'Club unavailable or permission denied.');
     else {
       const updatedClub = { ...managingClub, secretary_contact: cleanContact };
       setManagingClub(updatedClub);
@@ -1469,13 +1474,13 @@ function MainApp() {
 
     await recordAuditLog('create_announcement', 'club_announcement', managingClub.id, annTitle.trim());
 
-    await requestServerPush({ kind: 'announcement', club_id: managingClub.id });
+    const push=await requestServerPush({kind:'announcement',club_id:managingClub.id});
 
     setAnnTitle('');
     setAnnBody('');
     await fetchClubEventsAndAvailability();
     setSendingAnnouncement(false);
-    Alert.alert('Announcement Sent', `Sent to selected roles (and yourself) in ${managingClub.name}.`);
+    Alert.alert('Announcement published',!push.ok||push.partial?'The notice is saved in the app, but some or all phone alerts could not be submitted. Do not repost just to retry.':push.recipients===0?'The notice is saved in the app. No eligible push tokens were found.':'The notice is saved in the app. Phone alerts were submitted to the notification service; delivery is not guaranteed.');
   }
 
   async function handleDismissAnnouncement(announcementId) {
@@ -1865,25 +1870,18 @@ function MainApp() {
 
   async function sendAvailabilityNotification(eventObj, specificClubId = null) {
     const targetClubId = specificClubId || eventObj.club_id;
-    const { error } = await supabase
-      .from('club_events')
-      .update({ notification_sent_at: new Date().toISOString() })
-      .eq('id', eventObj.id);
+    const {data,error}=await supabase.from('club_events').update({notification_sent_at:new Date().toISOString()}).eq('id',eventObj.id).select('id').maybeSingle();
 
-    if (error) {
-      Alert.alert('Notification failed', error.message);
+    if(error||!data){
+      Alert.alert('Availability not announced',error?.message||'Permission denied or event unavailable.');
       return;
     }
 
     await fetchClubEventsAndAvailability();
     const clubName = clubs.find((c) => c.id === targetClubId)?.name || 'Club';
 
-    await requestServerPush({ kind: 'event', event_id: eventObj.id, club_id: targetClubId });
-
-    Alert.alert(
-      'Team Alert Sent',
-      `Announced to ${clubName} members — riders can now select Going or Not Going.`
-    );
+    const push=await requestServerPush({kind:'event',event_id:eventObj.id,club_id:targetClubId});
+    Alert.alert('Availability opened',!push.ok||push.partial?'Availability is saved, but some or all phone alerts could not be submitted.':push.recipients===0?'Availability is saved. No eligible push tokens were found.':`Availability is saved for ${clubName}. Phone alerts were submitted; delivery is not guaranteed.`);
   }
 
   async function setRiderAvailability(eventId, status) {
