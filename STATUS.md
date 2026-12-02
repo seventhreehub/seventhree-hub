@@ -218,6 +218,13 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - The Phase 3 iOS JavaScript bundle exported successfully. Checks also verified that regular startup uses the existing variables and that the Phase 3 profile fails on missing or incorrect staging configuration.
 - Expo returned zero linked Apple teams and zero iOS signing records for this project. An active Apple Developer team, signing credentials, a registered test iPhone and an APNs key are needed for the native test round. Payment and software distribution remain pending verification of the £0 route.
 
+## Automated release regression tests — 2 December 2026
+
+- Added `npm test` and integrated it into GitHub Checks. The suite covers exact fractional standings, regular and Phase 3 Supabase selection, failure when test settings are missing, production-project rejection, administrative-key rejection and Android Firebase configuration. Tests use synthetic inputs and make no network requests.
+- All 10 tests passed with Node 22. Five read-only hosted checks also confirmed that guest fixture and leader access works and private rosters remain hidden.
+- The Android build check now requires the Firebase setting to resolve to a file. Both a missing path and a directory fail in the preflight.
+- CSF approval and an Apple Developer Program membership with signing configured remain prerequisites for the native iPhone round. No additional build or service was purchased.
+
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
 - Removing a reported listing doesn't delete its photos from storage.

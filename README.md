@@ -13,5 +13,9 @@ Built with Expo (SDK 58), React Native and Supabase.
 2. `npm install`
 3. `npx expo start`, then scan the QR code with Expo Go.
 
+## Release checks
+
+Run `npm test` for the standings and test-backend regression suite. GitHub Actions also runs Expo Doctor, dependency compatibility and both platform bundle exports.
+
 ## Server side
-Database changes are recorded in `supabase/migrations/`. The server functions are in `supabase/functions/`. Both are already live on the Supabase project; the files are the record of what was applied.
+Database changes are recorded in `supabase/migrations/`. The server functions are in `supabase/functions/`. See `STATUS.md` for which changes are live and which are running in the isolated Phase 3 test project.

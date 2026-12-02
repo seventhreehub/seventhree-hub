@@ -13,6 +13,8 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
+      - name: Release regression tests
+        run: npm test
       - name: Expo doctor
         run: npx expo-doctor
       - name: Package versions match Expo SDK

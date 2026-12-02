@@ -27,6 +27,7 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
+    "test": "node --test",
     "eas-build-pre-install": "node scripts/check-eas-test-backend.cjs"
   },
   "private": true

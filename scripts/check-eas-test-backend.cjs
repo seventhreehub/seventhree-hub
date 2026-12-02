@@ -1,4 +1,5 @@
-const { existsSync } = require('node:fs');
+const { Buffer } = require('node:buffer');
+const { statSync } = require('node:fs');
 
 const PRODUCTION_PROJECT_REF = 'iluasrnckksqpabfhgyg';
 
@@ -21,7 +22,7 @@ if (process.env.EAS_BUILD_PROFILE === 'phase3-test') {
   const url = process.env.EXPO_PUBLIC_PHASE3_SUPABASE_URL?.trim().replace(/\/$/, '');
   const key = process.env.EXPO_PUBLIC_PHASE3_SUPABASE_ANON_KEY?.trim() || '';
   const googleServicesFile = process.env.GOOGLE_SERVICES_JSON?.trim();
-  const hasAndroidConfig = googleServicesFile && existsSync(googleServicesFile);
+  const hasAndroidConfig = googleServicesFile && statSync(googleServicesFile, { throwIfNoEntry: false })?.isFile();
 
   if (process.env.EXPO_PUBLIC_PHASE3_TEST !== '1') {
     console.error('Enable the isolated app configuration for this Phase 3 build.');
