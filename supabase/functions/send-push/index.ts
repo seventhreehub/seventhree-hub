@@ -200,6 +200,31 @@ Deno.serve(async (req) => {
     title='SevenThree Hub News & Notices';
     message='A new notice is available in the app.';
     data={news:true};
+  } else if (kind === 'match_result') {
+    const eventId=String(body.event_id??'');
+    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(eventId))return json({error:'Valid match ID required'},400);
+    const since=new Date(Date.now()-15*60*1000).toISOString();
+    const {data:publication,error:pubError}=await db.from('match_result_publications').select('event_id,published_by,claimed_at')
+      .eq('event_id',eventId).eq('published_by',caller).gte('published_at',since).maybeSingle();
+    if(pubError)return json({error:'Could not verify publication'},503);
+    if(!publication||publication.claimed_at)return json({ok:true,recipients:0,sent:0});
+    const {data:match,error:matchError}=await db.from('club_events').select('id,title,event_type,is_live,result_summary,individual_scores').eq('id',eventId).maybeSingle();
+    if(matchError||!match||match.event_type!=='match'||match.is_live||(!match.result_summary?.trim()&&!match.individual_scores?.length))return json({error:'Published result unavailable'},404);
+    const all:string[]=[];
+    for(let from=0;from<20000;from+=1000){
+      const {data:page,error}=await db.rpc('match_result_push_tokens',{p_event_id:eventId}).range(from,from+999);
+      if(error)return json({error:'Could not resolve result subscribers'},503);
+      all.push(...(page??[]).map((r:{token:string})=>r.token).filter(isToken));
+      if(!page||page.length<1000)break;
+    }
+    const {data:claim,error:claimError}=await db.from('match_result_publications').update({claimed_at:new Date().toISOString()})
+      .eq('event_id',eventId).eq('published_by',caller).is('claimed_at',null).select('event_id').maybeSingle();
+    if(claimError)return json({error:'Could not claim result alert'},503);
+    if(!claim)return json({ok:true,duplicate:true,recipients:0,sent:0});
+    tokens=all;
+    title='SevenThree Hub • Match result';
+    message=clip(match.title+': the result is now available.',200);
+    data={eventId,matchResult:true};
   } else if (kind === 'listing_comment') {
     // Only the author of a specific recent comment may request one alert.
     const commentId = String(body.comment_id ?? '');

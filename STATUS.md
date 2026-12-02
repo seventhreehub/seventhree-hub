@@ -147,6 +147,11 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - Eight pure selector assertions passed (earliest relevant, away/participating club, follows, Going, no matches/interests, guest public preview, past/training/invalid dates excluded). No database or dependency changes. Phone test pending.
 - Phase 2B Checks 46922225336: both Android/iOS exports passed; Expo Doctor 19/20 and SDK compatibility check failed for newly recommended Expo ~58.1.1 and notifications ~58.1.11 patch versions. Dependency updates remain outstanding. Do not interpret overall workflow success as all checks passing.
 
+## Phase 2D — individual match follows and optional final result alerts (pending tests)
+- Applied 20261202162554_match_follows_and_result_publications and reconciled exact migration history. Private account-owned follows, unique user/match, match-only insert, optional result alerts, cascade on match/account deletion. No club membership or edit access granted. Signed-in match detail Follow/Unfollow, per-match result switch, Match Centre Following filter and personalised dashboard eligible matches. Follow state cleared on identity change, reload on sign-in/refresh.
+- Server-owned publication trigger records first genuine non-live score/individual-score publication after migration; subsequent saves, live changes and report-only updates do not generate extra alerts. Only recent matching publisher can claim a result, server-only token lookup honors opt-in and blocks; no guest/client outbox or token access. Existing notify_events setting remains roll-call-only; match alert is a separate preference. Best-effort single attempt, no guaranteed delivery or automatic retry. Existing historical results not backfilled. Notification tap opens match in running app; native/cold-start testing outstanding.
+- No real result pushes sent by ChatGPT. Deploy updated send-push and verify source; permission/trigger rollback tests and combined build/device tests outstanding.
+
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
 - Removing a reported listing doesn't delete its photos from storage.

@@ -163,6 +163,13 @@ function MainApp() {
   const newsWriteBusy=useRef(false);
   const [postingNews, setPostingNews] = useState(false);
   const [followedClubIds, setFollowedClubIds] = useState([]);
+  const [matchFollows,setMatchFollows]=useState([]);
+  const [matchFollowsLoaded,setMatchFollowsLoaded]=useState(false);
+  const [savingMatchFollow,setSavingMatchFollow]=useState(false);
+  const [onlyFollowedMatches,setOnlyFollowedMatches]=useState(false);
+  const matchFollowBusy=useRef(false);
+  const matchFollowRequest=useRef(0);
+  const matchResultWriteBusy=useRef(false);
   const [onlyMyClubs, setOnlyMyClubs] = useState(false);
   const [matchRemindersOn, setMatchRemindersOn] = useState(true);
 
@@ -541,6 +548,7 @@ function MainApp() {
         setDismissedAnnouncementIds([]);
         setBlockedUserIds([]);
         setFollowedClubIds([]);
+        setMatchFollows([]);setMatchFollowsLoaded(false);setOnlyFollowedMatches(false);matchFollowRequest.current+=1;
         suggestionRequest.current += 1;
         setAdminSuggestions([]);
         setAdminGrants([]);
@@ -601,6 +609,7 @@ function MainApp() {
         ...(activeUserId ? [
           fetchBlockedUsers(activeUserId),
           fetchFollowedClubs(activeUserId),
+          fetchMatchFollows(activeUserId),
           registerForPushNotificationsAsync(activeUserId),
         ] : []),
       ]);
@@ -616,6 +625,7 @@ function MainApp() {
         const data = response.notification.request.content.data;
         if (data?.clubId) jumpToClubHubById(data.clubId);
         else if (data?.news) {setActiveSection('news');fetchNews();}
+        else if (data?.eventId&&data?.matchResult&&activeUserId) openResultNotification(data.eventId);
         else if (data?.eventId) setActiveSection('hub');
         else if (data?.listingId && activeUserId) openMarketplaceNotification(data.listingId);
       });
@@ -925,6 +935,57 @@ function MainApp() {
     });
   }
 
+  // ---- Individual match follows (private to the signed-in user) ----
+  async function fetchMatchFollows(uid){
+    if(!uid||authIdentity.current.userId!==uid)return;
+    const rev=authIdentity.current.revision, request=++matchFollowRequest.current;
+    const {data,error}=await supabase.from('match_follows').select('event_id,notify_results').eq('user_id',uid);
+    if(authIdentity.current.revision!==rev||request!==matchFollowRequest.current)return;
+    if(error){setMatchFollowsLoaded(false);return;}
+    setMatchFollows(data||[]);setMatchFollowsLoaded(true);
+  }
+  async function saveMatchFollow(match, action, notify=false){
+    const uid=session?.user?.id;
+    if(!uid||isGuest||match?.event_type!=='match'||matchFollowBusy.current)return;
+    const rev=authIdentity.current.revision;
+    matchFollowBusy.current=true;setSavingMatchFollow(true);
+    try{
+      let result;
+      if(action==='follow')result=await supabase.from('match_follows').insert({user_id:uid,event_id:match.id,notify_results:notify}).select('event_id,notify_results').single();
+      else if(action==='preference')result=await supabase.from('match_follows').update({notify_results:notify}).eq('user_id',uid).eq('event_id',match.id).select('event_id,notify_results').maybeSingle();
+      else result=await supabase.from('match_follows').delete().eq('user_id',uid).eq('event_id',match.id).select('event_id').maybeSingle();
+      if(authIdentity.current.revision!==rev)return;
+      if(result.error||!result.data){
+        await fetchMatchFollows(uid);
+        if(authIdentity.current.revision===rev)Alert.alert('Could not save match follow',result.error?.message||'Please refresh and try again.');
+        return;
+      }
+      matchFollowRequest.current+=1;
+      setMatchFollows(prev=>action==='unfollow'?prev.filter(f=>f.event_id!==match.id):[...prev.filter(f=>f.event_id!==match.id),result.data]);
+      if(action!=='unfollow'&&notify){
+        const token=await registerForPushNotificationsAsync(uid);
+        if(!token&&authIdentity.current.revision===rev)Alert.alert('Result alerts enabled','Your preference is saved. Push notifications require a compatible app build and notification permission on this device.');
+      }
+    }catch(error){if(authIdentity.current.revision===rev)Alert.alert('Could not save match follow',error?.message||'Please try again.');}
+    finally{matchFollowBusy.current=false;setSavingMatchFollow(false);}
+  }
+  function chooseMatchFollow(match){
+    const uid=session?.user?.id,rev=authIdentity.current.revision;
+    if(!matchFollowsLoaded){fetchMatchFollows(uid);return Alert.alert('Refreshing follows','Please try again once your subscriptions have loaded.');}
+    const choose=(notify)=>{if(authIdentity.current.userId===uid&&authIdentity.current.revision===rev)saveMatchFollow(match,'follow',notify);};
+    Alert.alert('Follow this match?','Add this fixture to your personalised dashboard and Following filter. Choose whether to receive a result alert.',[
+      {text:'Cancel',style:'cancel'},
+      {text:'Follow only',onPress:()=>choose(false)},
+      {text:'Follow + result alerts',onPress:()=>choose(true)},
+    ]);
+  }
+  async function openResultNotification(eventId){
+    const rev=authIdentity.current.revision;
+    const {data,error}=await supabase.from('club_events').select('*').eq('id',eventId).eq('event_type','match').maybeSingle();
+    if(authIdentity.current.revision!==rev||error||!data)return;
+    setClubEvents(prev=>[...prev.filter(e=>e.id!==data.id),data]);
+    setActiveSection('hub');setCreatingFixtureInHub(false);openMatchDetail(data);
+  }
   // ---- Following clubs ----
   async function fetchFollowedClubs(uid) {
     if (!uid) return;
@@ -1678,52 +1739,34 @@ function MainApp() {
   }
 
   async function handleSaveMatchReport() {
-    const activeMatch = clubEvents.find((e) => e.id === viewingMatchId);
-    if (!activeMatch || !session?.user || !canEditMatchOrLiveScore(activeMatch)) return;
-    setSavingMatchReport(true);
-
-    const existingUrls = activeMatch.scoresheet_urls || [];
-    const newlyUploaded = [];
-    for (let i = 0; i < newScoresheetUris.length; i++) {
-      const url = await uploadStorageImage(newScoresheetUris[i], i);
-      if (url) newlyUploaded.push(url);
-    }
-
-    const updatedScoresheets = [...existingUrls, ...newlyUploaded];
-    const cleanScore = editResultSummary.trim() || null;
-    const cleanReport = editMatchReportText.trim() || null;
-
-    const { error } = await supabase
-      .from('club_events')
-      .update({
-        is_live: editIsLive,
-        score_mode: editScoreMode,
-        result_summary: cleanScore,
-        individual_scores: editIndividualScores,
-        match_report: cleanReport,
-        scoresheet_urls: updatedScoresheets,
-      })
-      .eq('id', activeMatch.id);
-
-    if (error) {
-      Alert.alert('Save failed', error.message);
-    } else {
-      const indSummary =
-        editScoreMode === 'individual' && editIndividualScores.length > 0
-          ? ` | Top: ${editIndividualScores[0].rider} (${editIndividualScores[0].points}pts)`
-          : '';
-      await recordAuditLog(
-        editIsLive ? 'live_score_update' : 'update_match_report',
-        'club_event',
-        activeMatch.id,
-        `${activeMatch.title}${cleanScore ? ` — ${cleanScore}` : ''}${indSummary}`
-      );
-      setNewScoresheetUris([]);
-      setEditingMatchReport(false);
+    const activeMatch=clubEvents.find(e=>e.id===viewingMatchId);
+    if(!activeMatch||!session?.user||!canEditMatchOrLiveScore(activeMatch)||matchResultWriteBusy.current)return;
+    const rev=authIdentity.current.revision;
+    matchResultWriteBusy.current=true;setSavingMatchReport(true);
+    try{
+      const existingUrls=activeMatch.scoresheet_urls||[],newlyUploaded=[];
+      for(let i=0;i<newScoresheetUris.length;i++){
+        const url=await uploadStorageImage(newScoresheetUris[i],i);
+        if(url)newlyUploaded.push(url);
+        if(authIdentity.current.revision!==rev)return;
+      }
+      const cleanScore=editResultSummary.trim()||null,cleanReport=editMatchReportText.trim()||null;
+      const {data,error}=await supabase.from('club_events').update({
+        is_live:editIsLive,score_mode:editScoreMode,result_summary:cleanScore,
+        individual_scores:editIndividualScores,match_report:cleanReport,scoresheet_urls:[...existingUrls,...newlyUploaded]
+      }).eq('id',activeMatch.id).select('id').maybeSingle();
+      if(authIdentity.current.revision!==rev)return;
+      if(error||!data){Alert.alert('Save failed',error?.message||'Match is unavailable or permission was revoked.');return;}
+      const indSummary=editScoreMode==='individual'&&editIndividualScores.length>0?' | Top: '+editIndividualScores[0].rider+' ('+editIndividualScores[0].points+'pts)':'';
+      await recordAuditLog(editIsLive?'live_score_update':'update_match_report','club_event',activeMatch.id,activeMatch.title+(cleanScore?' — '+cleanScore:'')+indSummary);
+      if(authIdentity.current.revision!==rev)return;
+      // Server validates a recent, genuine result publication recorded by the DB trigger.
+      if(!editIsLive&&(cleanScore||editIndividualScores.length>0))requestServerPush({kind:'match_result',event_id:activeMatch.id});
+      setNewScoresheetUris([]);setEditingMatchReport(false);
       await fetchClubEventsAndAvailability();
-      Alert.alert('Saved', editIsLive ? 'Live score updated!' : 'Match score & report saved.');
-    }
-    setSavingMatchReport(false);
+      if(authIdentity.current.revision===rev)Alert.alert('Saved',editIsLive?'Live score updated!':'Match score & report saved.');
+    }catch(error){if(authIdentity.current.revision===rev)Alert.alert('Save failed',error?.message||'Refresh before retrying.');}
+    finally{matchResultWriteBusy.current=false;setSavingMatchReport(false);}
   }
 
   async function removeExistingScoresheet(urlToRemove) {
@@ -2889,7 +2932,7 @@ function MainApp() {
         fetchLeagueStandings(),
         fetchNews(),
       ]);
-      if (session?.user?.id) await Promise.all([fetchUserProfile(session.user.id),fetchFollowedClubs(session.user.id)]);
+      if (session?.user?.id) await Promise.all([fetchUserProfile(session.user.id),fetchFollowedClubs(session.user.id),fetchMatchFollows(session.user.id)]);
     } catch (_err) {}
     setRefreshing(false);
   }
@@ -2898,6 +2941,7 @@ function MainApp() {
     await supabase.auth.signOut();
     setBlockedUserIds([]);
     setFollowedClubIds([]);
+    setMatchFollows([]);setMatchFollowsLoaded(false);setOnlyFollowedMatches(false);
     setIsGuest(false);
     setSelectedChannel(null);
     setSelectedThread(null);
@@ -2929,7 +2973,9 @@ function MainApp() {
       ...followedClubIds,
     ]),
   ];
-  const matchesMyClubs = (ev) => !onlyMyClubs || myFixtureClubIds.some((cid) => eventInvolvesClub(ev, cid));
+  const followedMatchIds=new Set(matchFollows.map(f=>f.event_id));
+  const activeMatchFollow=activeViewingMatch?matchFollows.find(f=>f.event_id===activeViewingMatch.id):null;
+  const matchesMyClubs = (ev) => (!onlyMyClubs || myFixtureClubIds.some((cid) => eventInvolvesClub(ev, cid))) && (!onlyFollowedMatches||followedMatchIds.has(ev.id));
 
   const upcomingMatches = allMatchEvents
     .filter((ev) => {
@@ -3080,8 +3126,9 @@ function MainApp() {
   // clubs, or a match they have marked Going. Guests retain a public preview.
   const homeGoingIds=session?.user?.id&&!isGuest?eventAvailability.filter(a=>a.user_id===session.user.id&&a.status==='going').map(a=>a.event_id):[];
   const homeClubIds=session?.user?.id&&!isGuest?myFixtureClubIds:[];
-  const homeMatch=selectHomeFixture(clubEvents,homeClubIds,homeGoingIds,isGuest,nowMs);
-  const homeHasInterests=homeClubIds.some(Boolean)||homeGoingIds.length>0;
+  const homeInterestedMatchIds=[...new Set([...homeGoingIds,...(session?.user?.id&&!isGuest?[...followedMatchIds]:[])])];
+  const homeMatch=selectHomeFixture(clubEvents,homeClubIds,homeInterestedMatchIds,isGuest,nowMs);
+  const homeHasInterests=homeClubIds.some(Boolean)||homeInterestedMatchIds.length>0;
   const homeMatchNames=homeMatch?getParticipatingClubNames(homeMatch):[];
   const homeUpdateCount=isGuest?0:pendingJoinRequests.length+myClubAnnouncements.length+myNotifiedEvents.length;
   const dockSection=activeSection==='directory'?'my_clubs':activeSection;
@@ -4353,9 +4400,14 @@ function MainApp() {
               </View>
 
               {!isGuest && (
-                <TouchableOpacity style={[styles.chip, onlyMyClubs && styles.chipSelected, {alignSelf:'flex-start',marginBottom:8}]} onPress={() => setOnlyMyClubs(!onlyMyClubs)}>
-                  <Text style={styles.chipText}>{onlyMyClubs ? '✓ ' : ''}⭐ My Clubs</Text>
-                </TouchableOpacity>
+                <View style={styles.rolePickRow}>
+                  <TouchableOpacity style={[styles.chip,onlyMyClubs&&styles.chipSelected]} accessibilityRole="button" accessibilityState={{selected:onlyMyClubs}} onPress={()=>{setOnlyMyClubs(!onlyMyClubs);setOnlyFollowedMatches(false);}}>
+                    <Text style={styles.chipText}>{onlyMyClubs?'✓ ':''}My Clubs</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={[styles.chip,onlyFollowedMatches&&styles.chipSelected]} accessibilityRole="button" accessibilityState={{selected:onlyFollowedMatches}} onPress={()=>{setOnlyFollowedMatches(!onlyFollowedMatches);setOnlyMyClubs(false);}}>
+                    <Text style={styles.chipText}>{onlyFollowedMatches?'✓ ':''}Following ({matchFollows.length})</Text>
+                  </TouchableOpacity>
+                </View>
               )}
               <SearchPicker label="Category" options={SORTED_LEAGUE_FILTERS.map(c => ({id:c,label:c}))} selected={leagueCategoryFilter} onSelect={setLeagueCategoryFilter} />
 
@@ -4489,6 +4541,23 @@ function MainApp() {
                   {activeViewingMatch.title}
                 </Text>
                 <Text style={styles.cardSub}>{activeViewingMatch.event_date}</Text>
+                {!isGuest&&session?.user&&(
+                  <View style={[styles.secretaryBox,{marginTop:12,gap:8}]}>
+                    <View style={styles.rowBetween}>
+                      <View style={{flex:1,paddingRight:10}}>
+                        <Text style={styles.membershipClub}>{activeMatchFollow?'★ Following this match':'Follow this match'}</Text>
+                        <Text style={styles.cardSub}>Keep track of this fixture, even if your club isn't racing.</Text>
+                      </View>
+                      <TouchableOpacity style={[styles.chip,activeMatchFollow&&styles.chipSelected]} disabled={savingMatchFollow} onPress={()=>activeMatchFollow?saveMatchFollow(activeViewingMatch,'unfollow'):chooseMatchFollow(activeViewingMatch)}>
+                        <Text style={styles.chipText}>{savingMatchFollow?'Saving…':activeMatchFollow?'Unfollow':'+ Follow'}</Text>
+                      </TouchableOpacity>
+                    </View>
+                    {activeMatchFollow&&<View style={styles.rowBetween}>
+                      <View style={{flex:1,paddingRight:10}}><Text style={styles.membershipClub}>Result notifications</Text><Text style={styles.cardSub}>One alert when the result is published, not every live-score change.</Text></View>
+                      <Switch value={activeMatchFollow.notify_results} disabled={savingMatchFollow} onValueChange={v=>saveMatchFollow(activeViewingMatch,'preference',v)} trackColor={{false:'#333',true:BRAND.orange}} thumbColor={BRAND.white}/>
+                    </View>}
+                  </View>
+                )}
 
                 {activeViewingMatch.venue ? (
                   <TouchableOpacity
