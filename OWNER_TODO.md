@@ -1,6 +1,6 @@
 # Owner checklist for Phase 3
 
-The Phase 3 source is on `main`, with the tested development snapshot on `phase3-security-reliability` at `40f88fc`. The pre-Phase 3 source baseline is `267738f`. Use the isolated test project until the live rollout. Keep access credentials out of messages and commits.
+The Phase 3 source is on `main`, with the latest tested development snapshot on `phase3-security-reliability` at `510b427`. The pre-Phase 3 source baseline is `267738f`. Use the isolated test project until the live rollout. Keep access credentials out of messages and commits.
 
 The [PC guide](PHASE3_PC_TEST.txt) and double-click launcher are available on `main` in GitHub Desktop. Start with guest browsing, then use synthetic accounts to verify the signed-in flows.
 

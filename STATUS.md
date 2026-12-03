@@ -1,7 +1,7 @@
 # STATUS (last updated 3 Dec 2026 by ChatGPT)
 
 ## Current position
-- **Phase 3 source is integrated into `main`.** The tested development commit was `40f88fc`. The pre-Phase 3 source baseline is `267738f`. Phase 3 includes scoped membership and availability access, club push deduplication, cold-start tap handling, fractional standings and request reductions. The isolated integration run and owner Expo Go checks passed for the reported flows. Signed-build checks, external email delivery and live rollout remain open. See [OWNER_TODO.md](OWNER_TODO.md).
+- **Phase 3 source is integrated into `main`.** The latest tested development commit is `510b427`. The pre-Phase 3 source baseline is `267738f`. Phase 3 includes scoped membership and availability access, private club discussion photos, club push deduplication, fractional standings and request reductions. The isolated integration run and owner Expo Go checks passed for the reported flows. Signed-build checks, external email delivery and live rollout remain open. See [OWNER_TODO.md](OWNER_TODO.md).
 - Verified the prior Phase 3 candidate `1b23c7b` passed strict [GitHub Checks 46948577340](https://github.com/seventhreehub/seventhree-hub/actions/runs/46948577340). Entries below describe earlier phases unless stated otherwise.
 - Phase 0 changes (privacy, safety, push, account deletion) are live on Supabase and in GitHub.
 - **Owner iPhone testing on 2 Dec 2026: 13 tests passed, 1 partial (password recovery email link points to localhost). Request-loop fix: 6/6 owner regression tests passed; automated checks passed; API logs show a substantial reduction in requests. Not launch-ready.**
@@ -256,7 +256,7 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 ## Main branch integration — 3 December 2026
 
 - Integrated the Phase 3 candidate at the owner's request after the reported Expo Go passes and successful [GitHub checks on the candidate](https://github.com/seventhreehub/seventhree-hub/actions/runs/47073473856). The signed Phase 3 test build and PC launcher use the isolated test project.
-- The source integration leaves the public GitHub Pages privacy notice aligned with the live app. Publish the draft Phase 3 wording from `phase3-security-reliability` after the CSF review and once the scoped roster and availability rules are live.
+- The source integration leaves the public GitHub Pages privacy notice aligned with the live app. Publish the [draft Phase 3 wording](https://github.com/seventhreehub/seventhree-hub/blob/40f88fcaa2e96ea86a7c1e0ca22779d50c63cf69/docs/privacy.html) after the CSF review and once the scoped roster and availability rules are live.
 - Before release, complete the signed-build and email checks, then coordinate the four Phase 3 migrations and `send-push` deployment. See the [live rollout order](OWNER_TODO.md#live-rollout).
 
 ## Store-readiness audit — 3 December 2026
@@ -273,6 +273,11 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - A database guard rejects new public or cross-club photo references on club posts. The isolated project has the new migration and the updated account-deletion function, which clears both photo buckets for the deleted account.
 - Local permission checks and hosted upload and download tests passed. Approved members and global admins could open the file. Guests and another club’s member could not. A disposable-account test verified that deletion removed its login and both uploaded photos. One legacy live photo still needs the authorised transfer described in the [release audit](RELEASE_AUDIT.md#legacy-club-photo-transfer).
 - The live fixture fingerprint matched the precheck. Device photo checks are part of the consolidated round.
+
+## Release fixes integrated into main — 3 December 2026
+
+- Integrated the store-readiness audit, public account-deletion instructions, system photo picker, support link configuration and private club discussion photos. The development snapshot passed regression tests, Expo validation and both mobile bundle exports. [GitHub checks](https://github.com/seventhreehub/seventhree-hub/actions/runs/47111461733)
+- The public privacy page adds a link to the account-deletion instructions. The private-photo migration, server deployment and legacy live file transfer remain part of the approved [live rollout](OWNER_TODO.md#live-rollout). The Windows PC launcher uses the isolated test project.
 
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
