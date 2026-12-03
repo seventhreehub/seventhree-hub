@@ -24,7 +24,7 @@ Run this round against the isolated Supabase test environment. Use Expo Go for s
 | Discussion photos | Use synthetic accounts to attach a photo to a club thread and to a reply. Check it opens for an approved teammate and disappears after switching to a guest or account outside the club. Pull to refresh in a thread to renew its photo links. Confirm public discussion photos, marketplace photos and scoresheets still display. |
 | Shared links and moderation | From the installed test app, share a fixture, a listing and a discussion, then open each link with the app running and closed. Check that a guest cannot open a club-only thread and that switching accounts respects blocked members. Use the report dialog to block without filing a report. In Moderation, review a report, confirm removal and check the original content is gone. |
 | Native appearance and launch | Check splash, Android icon masks, Light/Dark/System and glass fallback. On throwaway accounts verify confirmation, reset-code delivery and password change after the email sender is configured. Verify privacy and terms links from the app and release listing. |
-| Club logos | On the live-backed app after rollout, verify that uploaded logos display in the club directory and on club and fixture cards. Check several clubs and both Scotland and Wales. Clubs awaiting artwork should retain their existing fallback badge. |
+| Live logos, fixtures and account access | The owner passed the live Expo Go check for club logos, fixtures and account access. The six attachments on Northern Fours – Round 6 are match photos and were checked in the app. |
 
 Record pass, fail or skipped for each row, with device, build and branch commit. Capture the screen or exact message for failures. Test only with accounts and recipients you control.
 
@@ -49,9 +49,9 @@ The `phase3-test` EAS profile creates an internal standalone build with its Java
 
 ## Live rollout
 
-1. Compare the live migration history, policies and function versions with the tested baseline. The owner approved the backend rollout and verified a private archive on 3 December 2026. Record the event, scoresheet and logo inventories immediately before applying changes. If recovery requires the archive, preserve or reapply the 19 newer logo assignments from the captured mapping and the retained PNGs.
+1. Compare the live migration history, policies and function versions with the tested baseline. The owner approved the backend rollout and verified a private archive on 3 December 2026. Record the event, fixture attachment and logo inventories immediately before applying changes. If recovery requires the archive, preserve or reapply the 19 newer logo assignments from the captured mapping and the retained PNGs.
 2. **Complete.** The six Phase 3 migrations were applied in order. `send-push` v8 and `delete-account` v2 are active with JWT verification. Read-only guest and signed-in access checks passed. Real notification delivery is part of the phone round.
-3. **Inventory verified.** All events, scoresheet references, 19 logo assignments and both existing Storage buckets matched the pre-rollout checks. Preserve all nine existing objects in `discussion-photos`. Review a separate [legacy club photo transfer](RELEASE_AUDIT.md#legacy-club-photo-transfer) that respects this retention instruction before changing access to the original file.
+3. **Inventory verified.** All events, fixture attachment references, 19 logo assignments and both existing Storage buckets matched the pre-rollout checks. Preserve all nine existing objects in `discussion-photos`. Review a separate [legacy club photo transfer](RELEASE_AUDIT.md#legacy-club-photo-transfer) that respects this retention instruction before changing access to the original file.
 4. **Live email verified.** Confirmed signup and recovery-code delivery through SevenThree Gmail. Obtain the CSF's review of the privacy wording before publishing it.
 5. Complete the consolidated phone checks and signed push checks, then distribute the approved app build. Review the exact cleanup list before removing any live test accounts or test posts.
 
