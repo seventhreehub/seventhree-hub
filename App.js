@@ -3001,7 +3001,7 @@ function MainApp({ sharedContent }) {
         } else if (data?.user) {
           Alert.alert(
             'Check your email',
-            'We have sent you a message. Open it to confirm your email address, then sign in here.'
+            'Open the confirmation email, then return here to sign in. If you don’t see it, check your Junk or Spam folder.'
           );
           setAuthMode('login');
         }
@@ -4209,7 +4209,7 @@ function MainApp({ sharedContent }) {
               ) : (
                 <>
                   <Text style={[styles.cardSub, { marginTop: 6 }]}>
-                    Enter the code from your email and choose a new password.
+                    Enter the code from your email and choose a new password. If you don’t see the email, check your Junk or Spam folder.
                   </Text>
                   <Text style={styles.label}>Code</Text>
                   <TextInput keyboardAppearance={mode}

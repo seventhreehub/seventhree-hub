@@ -6,6 +6,8 @@ The [PC guide](PHASE3_PC_TEST.txt) and double-click launcher are available on `m
 
 **iPhone passes recorded on 3 December 2026.** The sign-in keyboard, disposable account deletion, Join Requests in Clubs, announcements on Home, and fixtures, results and availability alerts in Matches all passed. Include any follow-up checks below in the next round for the affected features.
 
+**Isolated Expo Go round complete.** The owner passed guest access, signup confirmation, password reset and the signed-in screen checks, and deleted the disposable account. Hotmail delivered the signup email to Junk. Signed builds, native push and live-only checks have their own verification steps.
+
 The [store-readiness audit](RELEASE_AUDIT.md) covers the rest of the app, independent fundraising options and the live test-data cleanup.
 
 ## One consolidated phone round
