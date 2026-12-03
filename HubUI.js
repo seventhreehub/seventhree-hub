@@ -32,7 +32,7 @@ export function HubIcon({name,color,size=23}){
 }
 
 const TABS=[{key:'home',label:'Home',icon:'home'},{key:'hub',label:'Matches',icon:'calendar'},{key:'news',label:'News',icon:'news'},{key:'my_clubs',label:'Clubs',icon:'clubs'},{key:'more',label:'More',icon:'menu'}];
-export function BottomDock({active,navigate,openMore,reduceMotion,glassEnabled,blurTarget,hapticsEnabled,bottomInset,onHeight}){
+export function BottomDock({active,clubRequestsPending=false,navigate,openMore,reduceMotion,glassEnabled,blurTarget,hapticsEnabled,bottomInset,onHeight}){
   const {BRAND,mode}=useTheme();const {s,extra}=HUB_STYLES[mode];
   const current=TABS.some(t=>t.key===active)?active:'more';
   const index=TABS.findIndex(t=>t.key===current);
@@ -50,22 +50,27 @@ export function BottomDock({active,navigate,openMore,reduceMotion,glassEnabled,b
       <GlassBackdrop enabled={glassEnabled} blurTarget={blurTarget} radius={28}/>
       <View style={s.dockRow} onLayout={e=>setRowWidth(e.nativeEvent.layout.width)}>
         {rowWidth>0&&<Animated.View pointerEvents="none" style={[s.tabActive,{width:tabWidth,transform:[{translateX:Animated.multiply(indicator,tabWidth)}]}]}/>}
-        {TABS.map(t=><DockTab key={t.key} item={t} active={current===t.key} reduceMotion={reduceMotion} onPress={()=>{selectHaptic(hapticsEnabled);t.key==='more'?openMore():navigate(t.key);}}/>)}
+        {TABS.map(t=><DockTab key={t.key} item={t} active={current===t.key} showClubRequests={t.key==='my_clubs'&&clubRequestsPending} reduceMotion={reduceMotion} onPress={()=>{selectHaptic(hapticsEnabled);t.key==='more'?openMore():navigate(t.key);}}/>)}
       </View>
     </View>
   </View>;
 }
-function DockTab({item,active,onPress,reduceMotion}){
+function DockTab({item,active,onPress,reduceMotion,showClubRequests=false}){
   const {BRAND,mode}=useTheme();const {s,extra}=HUB_STYLES[mode];
   const scale=useRef(new Animated.Value(1)).current;
   const press=(toValue)=>{scale.stopAnimation();if(reduceMotion){scale.setValue(1);return;}Animated.spring(scale,{toValue,stiffness:360,damping:24,mass:0.7,useNativeDriver:true}).start();};
   useEffect(()=>()=>scale.stopAnimation(),[scale]);
-  return <Pressable accessibilityRole="tab" accessibilityLabel={item.label} accessibilityState={{selected:active}} onPress={onPress} onPressIn={()=>press(0.92)} onPressOut={()=>press(1)} style={({pressed})=>[s.tab,{opacity:pressed?0.76:1}]}>
+  return <Pressable accessibilityRole="tab" accessibilityLabel={showClubRequests?'Clubs, join requests awaiting review':item.label} accessibilityState={{selected:active}} onPress={onPress} onPressIn={()=>press(0.92)} onPressOut={()=>press(1)} style={({pressed})=>[s.tab,{opacity:pressed?0.76:1}]}>
     <Animated.View style={{alignItems:'center',gap:4,transform:[{scale}]}}>
       <HubIcon name={item.icon} color={active?BRAND.accent:BRAND.muted} size={22}/>
+      {showClubRequests&&<ClubNotificationDot inDock/>}
       <Text style={[s.tabLabel,active&&{color:BRAND.accent}]}>{item.label}</Text>
     </Animated.View>
   </Pressable>;
+}
+export function ClubNotificationDot({inDock=false}){
+  const {mode}=useTheme();const {s}=HUB_STYLES[mode];
+  return <View accessible={false} pointerEvents="none" style={[s.clubNotificationDot,inDock&&s.dockNotificationDot]}/>;
 }
 const SHORTCUTS=[{key:'standings',icon:'trophy',label:'Standings',sub:'League tables'},{key:'hub',icon:'calendar',label:'Fixtures',sub:'Upcoming racing'},{key:'my_clubs',icon:'clubs',label:'My Clubs',sub:'Your club hub'},{key:'marketplace',icon:'market',label:'Marketplace',sub:'Buy and sell'}];
 export function ClubBadge({name,logoUrl,size=52,alternate=false}){
@@ -81,7 +86,7 @@ function ClubMark({name,index,logoUrl}){
   const {mode}=useTheme();const {s}=HUB_STYLES[mode];
   return <View style={s.team}><ClubBadge name={name} logoUrl={logoUrl} alternate={index%2===1}/><Text style={s.teamName} numberOfLines={2}>{name}</Text></View>;
 }
-export function HomeDashboard({guest,name,match,matchNames,matchLogos=[],hasInterests,latestNews,updateCount,navigate,openMatch,hapticsEnabled}){
+export function HomeDashboard({guest,name,match,matchNames,matchLogos=[],hasInterests,latestNews,announcements,availabilityCount=0,navigate,openMatch,hapticsEnabled}){
   const {BRAND,mode}=useTheme();const {s}=HUB_STYLES[mode];
   const date=match?.event_timestamp?new Date(match.event_timestamp):null;
   const dateValid=date&&Number.isFinite(date.getTime());
@@ -93,7 +98,8 @@ export function HomeDashboard({guest,name,match,matchNames,matchLogos=[],hasInte
       <Text accessibilityRole="header" style={s.heroTitle}>{guest?'Welcome to the Hub.':name?'Welcome back, '+name.trim().split(/\s+/)[0]+'.':'Welcome back.'}</Text>
       <Text style={s.body}>Here's what's happening in the sport.</Text>
     </View>
-    {updateCount>0&&<Pressable accessibilityRole="button" onPress={()=>navigate('hub')} style={({pressed})=>[s.attention,{opacity:pressed?0.7:1}]}><HubIcon name="alert" color={BRAND.accent}/><View style={{flex:1}}><Text style={s.shortTitle}>{updateCount} club update{updateCount===1?'':'s'}</Text><Text style={s.caption}>Announcements, approvals and availability</Text></View><HubIcon name="arrow" color={BRAND.accent}/></Pressable>}
+    {announcements}
+    {availabilityCount>0&&<Pressable accessibilityRole="button" onPress={()=>navigate('hub')} style={({pressed})=>[s.attention,{opacity:pressed?0.7:1}]}><HubIcon name="alert" color={BRAND.accent}/><Text style={[s.shortTitle,{flex:1}]}>{availabilityCount} availability alert{availabilityCount===1?'':'s'}</Text><HubIcon name="arrow" color={BRAND.accent}/></Pressable>}
     <Pressable accessibilityRole="button" accessibilityLabel={match?'Open next fixture: '+match.title:!guest&&!hasInterests?'Find clubs to follow':'Browse fixtures'} onPress={()=>{selectHaptic(hapticsEnabled);match?openMatch():navigate(!guest&&!hasInterests?'directory':'hub');}} style={({pressed})=>[s.feature,{opacity:pressed?0.78:1}]}>
       <View pointerEvents="none" style={s.featureGlow}/>
       <View style={s.between}><Text style={s.eyebrow}>{guest?'NEXT FIXTURE':'YOUR NEXT FIXTURE'}</Text><HubIcon name="arrow" color={BRAND.accent}/></View>
@@ -142,6 +148,8 @@ function dashboardStyles(BRAND){return StyleSheet.create({
   tab:{flex:1,minHeight:56,minWidth:0,alignItems:'center',justifyContent:'center',paddingHorizontal:1,paddingVertical:5},
   tabActive:{position:'absolute',left:0,top:0,bottom:0,borderRadius:24,backgroundColor:BRAND.dockSelection,borderWidth:1,borderColor:BRAND.dockSelectionBorder},
   tabLabel:{fontSize:10,fontWeight:'700',color:BRAND.muted,textAlign:'center'},
+  clubNotificationDot:{width:8,height:8,borderRadius:4,backgroundColor:BRAND.red},
+  dockNotificationDot:{position:'absolute',top:0,left:'50%',marginLeft:9},
 });}
 
 export function AuthBrand(){

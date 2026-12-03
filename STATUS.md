@@ -1,4 +1,4 @@
-# STATUS (last updated 2 Dec 2026 by ChatGPT)
+# STATUS (last updated 3 Dec 2026 by ChatGPT)
 
 ## Current position
 - **Phase 3 candidate is on `phase3-security-reliability`. Stable main is `267738f`.** The branch includes scoped membership and availability access, club push deduplication, cold-start tap handling, fractional standings and request reductions. The candidate passed an isolated integration run using Supabase Auth, PostgREST, PostgreSQL and the branch's Deno push function. A device-accessible test backend and the single native device round remain open. See [OWNER_TODO.md](OWNER_TODO.md).
@@ -238,6 +238,12 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - The owner reported that the on-screen keyboard covered the sign-in fields. The shared authentication scroll view now uses iOS keyboard insets to bring the active field above the keyboard. Retest email and password entry on the iPhone.
 - Created a disposable non-admin account in the isolated Phase 3 project and verified that it can sign in. It is ready for the owner's deletion test. The earlier hosted deletion smoke test passed.
 - External confirmation and password-reset email require a configured sender. Signed-build push delivery remains a later check.
+
+## Club navigation follow-up — 3 December 2026
+
+- Join requests appear in Clubs for managers with approval permissions. The Clubs tab and affected club cards show a red dot while requests await review.
+- Club announcements appear on Home with their existing audience, dismiss and delete controls. Announcement notification taps open Home and refresh announcements. Match availability alerts remain in Matches, with a shortcut from Home. The latest news preview appears on Home.
+- The owner can recheck the new locations, badge clearance and announcement dismissal in Expo Go. Check announcement notification taps in the signed-build round.
 
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.

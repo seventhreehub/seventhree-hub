@@ -51,7 +51,7 @@ import {
 } from './constants';
 import LegalText from './LegalText';
 import { selectHomeFixture } from './fixtureSelection';
-import { HomeDashboard, BottomDock, HubIcon, FixtureCard, MonthHeader, AuthBrand, DashboardSkeleton, SectionSkeleton, AppearancePicker, ClubBadge } from './HubUI';
+import { HomeDashboard, BottomDock, HubIcon, FixtureCard, MonthHeader, AuthBrand, DashboardSkeleton, SectionSkeleton, AppearancePicker, ClubBadge, ClubNotificationDot } from './HubUI';
 import { BlurTargetView } from 'expo-blur';
 import { selectHaptic, useGlassPreferences } from './GlassSurface';
 import { PRIVACY_SECTIONS, TERMS_SECTIONS } from './legal';
@@ -655,7 +655,12 @@ function MainApp() {
       setActiveSection('news');
       fetchNews();
     } else if (activeUserId && typeof data?.clubId === 'string') {
-      jumpToClubHubById(data.clubId);
+      if (typeof data.eventId === 'string') {
+        jumpToClubHubById(data.clubId);
+      } else {
+        navigateToSection('home');
+        fetchClubEventsAndAvailability();
+      }
     } else if (activeUserId && typeof data?.eventId === 'string') {
       if (data.matchResult) openResultNotification(data.eventId);
       else setActiveSection('hub');
@@ -3162,10 +3167,14 @@ function MainApp() {
   ].filter((role) => role !== 'admin');
 
   const visibleGlobalRoles = combinedRoles.length > 0 ? combinedRoles : ['spectator'];
-  const managedClubIds = clubs.filter(c=>canManageMemberships(c.id)).map(c=>c.id);
-  const pendingJoinRequests = allUserRoles.filter(
-    (ur) => ur.status === 'pending' && managedClubIds.includes(ur.club_id)
+  const managedClubIds = new Set(clubs.filter((club) => canManageMemberships(club.id)).map((club) => club.id));
+  const pendingJoinRequests = isGuest ? [] : allUserRoles.filter(
+    (row) => row.status === 'pending' && managedClubIds.has(row.club_id)
   );
+  const pendingJoinRequestsByClub = new Map();
+  for (const request of pendingJoinRequests) {
+    pendingJoinRequestsByClub.set(request.club_id, (pendingJoinRequestsByClub.get(request.club_id) || 0) + 1);
+  }
 
   const visibleChannels = channels.filter((ch) => {
     if (ch.title.toLowerCase().includes('marketplace')) return false;
@@ -3241,7 +3250,6 @@ function MainApp() {
   const homeMatch=selectHomeFixture(clubEvents,homeClubIds,homeInterestedMatchIds,isGuest,nowMs);
   const homeHasInterests=homeClubIds.some(Boolean)||homeInterestedMatchIds.length>0;
   const homeMatchNames=homeMatch?getParticipatingClubNames(homeMatch):[];
-  const homeUpdateCount=isGuest?0:pendingJoinRequests.length+myClubAnnouncements.length+myNotifiedEvents.length;
   const dockSection=activeSection==='directory'?'my_clubs':activeSection;
   const sectionLoadingTitle={hub:'Matches',news:'News',standings:'Standings',directory:'Club Directory',my_clubs:'My Clubs',marketplace:'Marketplace',forums:'Discussions'}[activeSection];
   const sectionLoading=homeDataLoading&&!!sectionLoadingTitle;
@@ -3492,6 +3500,66 @@ function MainApp() {
             </Text>
           )}
         </TouchableOpacity>
+      </View>
+    );
+  }
+
+  function renderHomeAnnouncements() {
+    if (isGuest || !myClubAnnouncements.length) return null;
+
+    return (
+      <View>
+        <Text accessibilityRole="header" style={styles.sectionTitle}>Club Announcements</Text>
+        {myClubAnnouncements.slice(0, 4).map((ann) => {
+          const clubName = clubs.find((c) => c.id === ann.club_id)?.name || 'Club';
+          const allowDelete = canDeleteAnnouncement(ann);
+
+          return (
+            <View key={ann.id} style={[styles.card, styles.cardHighlight]}>
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => jumpToClubHubById(ann.club_id)}
+              >
+                <View style={styles.rowBetween}>
+                  <Text style={styles.cardTag}>📣 {clubName.toUpperCase()}</Text>
+                  <Text style={styles.backBtnText}>Open Club →</Text>
+                </View>
+                <Text style={styles.cardTitle}>{ann.title}</Text>
+                <Text style={[styles.postBody, { marginTop: 4, fontSize: 14 }]}>
+                  {ann.body}
+                </Text>
+              </TouchableOpacity>
+
+              <View
+                style={[
+                  styles.rowBetween,
+                  {
+                    marginTop: 12,
+                    paddingTop: 10,
+                    borderTopWidth: 1,
+                    borderTopColor: BRAND.border,
+                  },
+                ]}
+              >
+                <TouchableOpacity
+                  style={[styles.smallOrangeBtn, { backgroundColor: BRAND.solidNeutral }]}
+                  onPress={() => handleDismissAnnouncement(ann.id)}
+                >
+                  <Text style={styles.smallOrangeBtnText}>✕ Dismiss</Text>
+                </TouchableOpacity>
+
+                {allowDelete && (
+                  <TouchableOpacity
+                    style={[styles.smallOrangeBtn, { backgroundColor: BRAND.solidRed }]}
+                    onPress={() => confirmDeleteAnnouncement(ann)}
+                  >
+                    <Text style={styles.smallOrangeBtnText}>🗑 Delete</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            </View>
+          );
+        })}
       </View>
     );
   }
@@ -4237,7 +4305,22 @@ function MainApp() {
           }
         >
           {sectionLoading?<SectionSkeleton title={sectionLoadingTitle} reduceMotion={reduceMotion}/>:<>
-          {activeSection==='home'&&(homeDataLoading?<DashboardSkeleton reduceMotion={reduceMotion}/>:<HomeDashboard guest={isGuest} name={userProfile?.full_name} match={homeMatch} matchNames={homeMatchNames} matchLogos={homeMatch?getParticipatingClubLogos(homeMatch):[]} hasInterests={homeHasInterests} latestNews={newsPosts.slice(0,2)} updateCount={homeUpdateCount} navigate={navigateToSection} openMatch={openHomeMatch} hapticsEnabled={hapticsEnabled} />)}
+          {activeSection === 'home' && (homeDataLoading ? <DashboardSkeleton reduceMotion={reduceMotion} /> : (
+            <HomeDashboard
+              guest={isGuest}
+              name={userProfile?.full_name}
+              match={homeMatch}
+              matchNames={homeMatchNames}
+              matchLogos={homeMatch ? getParticipatingClubLogos(homeMatch) : []}
+              hasInterests={homeHasInterests}
+              latestNews={newsPosts.slice(0, 2)}
+              announcements={renderHomeAnnouncements()}
+              availabilityCount={isGuest ? 0 : myNotifiedEvents.length}
+              navigate={navigateToSection}
+              openMatch={openHomeMatch}
+              hapticsEnabled={hapticsEnabled}
+            />
+          ))}
           {/* SECTION 1: MATCH CENTRE & RESULTS */}
           {activeSection === 'news' && (
             <View>
@@ -4334,110 +4417,6 @@ function MainApp() {
 
           {activeSection === 'hub' && !activeViewingMatch && (
             <View>
-              {newsPosts.length > 0 && (
-                <TouchableOpacity
-                  activeOpacity={0.85}
-                  style={[styles.card, styles.cardHighlight, { marginBottom: 14 }]}
-                  onPress={() => setActiveSection('news')}
-                >
-                  <View style={styles.rowBetween}>
-                    <Text style={styles.cardTag}>LATEST NEWS • {newsPosts[0].category.toUpperCase()}</Text>
-                    <Text style={styles.backBtnText}>All news →</Text>
-                  </View>
-                  <Text style={styles.cardTitle}>{newsPosts[0].title}</Text>
-                </TouchableOpacity>
-              )}
-
-              {!isGuest && pendingJoinRequests.length > 0 && (
-                <View style={{ marginBottom: 14 }}>
-                  <Text style={styles.sectionTitle}>Join Requests ({pendingJoinRequests.length})</Text>
-                  {pendingJoinRequests.map((req) => {
-                    const reqUser = allProfiles.find((p) => p.id === req.user_id);
-                    const reqClub = clubs.find((c) => c.id === req.club_id);
-                    return (
-                      <View key={req.id} style={[styles.card, styles.cardHighlight]}>
-                        <Text style={styles.cardTag}>
-                          🔔 APPROVAL NEEDED • {(reqClub?.name || 'CLUB').toUpperCase()}
-                        </Text>
-                        <Text style={styles.cardTitle}>
-                          {reqUser?.full_name || 'New Member'} wants to join {reqClub?.name}
-                        </Text>
-                        <View style={[styles.rolePickRow, { marginTop: 12 }]}>
-                          <TouchableOpacity
-                            style={[styles.availChoiceBtn, styles.availGoingActive]}
-                            onPress={() => approveMemberRequest(req.id)}
-                          >
-                            <Text style={styles.chipText}>✓ Approve</Text>
-                          </TouchableOpacity>
-                          <TouchableOpacity
-                            style={[styles.availChoiceBtn, styles.availNotGoingActive]}
-                            onPress={() => declineMemberRequest(req.id)}
-                          >
-                            <Text style={styles.chipText}>✕ Decline</Text>
-                          </TouchableOpacity>
-                        </View>
-                      </View>
-                    );
-                  })}
-                </View>
-              )}
-
-              {!isGuest && myClubAnnouncements.length > 0 && (
-                <View style={{ marginBottom: 14 }}>
-                  <Text style={styles.sectionTitle}>Club Announcements</Text>
-                  {myClubAnnouncements.slice(0, 4).map((ann) => {
-                    const clubName = clubs.find((c) => c.id === ann.club_id)?.name || 'Club';
-                    const allowDelete = canDeleteAnnouncement(ann);
-
-                    return (
-                      <View key={ann.id} style={[styles.card, styles.cardHighlight]}>
-                        <TouchableOpacity
-                          activeOpacity={0.85}
-                          onPress={() => jumpToClubHubById(ann.club_id)}
-                        >
-                          <View style={styles.rowBetween}>
-                            <Text style={styles.cardTag}>📣 {clubName.toUpperCase()}</Text>
-                            <Text style={styles.backBtnText}>Open Club →</Text>
-                          </View>
-                          <Text style={styles.cardTitle}>{ann.title}</Text>
-                          <Text style={[styles.postBody, { marginTop: 4, fontSize: 14 }]}>
-                            {ann.body}
-                          </Text>
-                        </TouchableOpacity>
-
-                        <View
-                          style={[
-                            styles.rowBetween,
-                            {
-                              marginTop: 12,
-                              paddingTop: 10,
-                              borderTopWidth: 1,
-                              borderTopColor: BRAND.border,
-                            },
-                          ]}
-                        >
-                          <TouchableOpacity
-                            style={[styles.smallOrangeBtn, { backgroundColor: BRAND.solidNeutral }]}
-                            onPress={() => handleDismissAnnouncement(ann.id)}
-                          >
-                            <Text style={styles.smallOrangeBtnText}>✕ Dismiss</Text>
-                          </TouchableOpacity>
-
-                          {allowDelete && (
-                            <TouchableOpacity
-                              style={[styles.smallOrangeBtn, { backgroundColor: BRAND.solidRed }]}
-                              onPress={() => confirmDeleteAnnouncement(ann)}
-                            >
-                              <Text style={styles.smallOrangeBtnText}>🗑 Delete</Text>
-                            </TouchableOpacity>
-                          )}
-                        </View>
-                      </View>
-                    );
-                  })}
-                </View>
-              )}
-
               {!isGuest && myNotifiedEvents.length > 0 && (
                 <View style={{ marginBottom: 14 }}>
                   <Text style={styles.sectionTitle}>Availability Alerts</Text>
@@ -5169,6 +5148,39 @@ function MainApp() {
           {activeSection === 'my_clubs' && !viewingClub && !managingClub && (
             <View>
               <Text style={styles.sectionTitle}>My Clubs & Squads</Text>
+              {pendingJoinRequests.length > 0 && (
+                <View style={{ marginBottom: 14 }}>
+                  <Text accessibilityRole="header" style={styles.sectionTitle}>Join Requests ({pendingJoinRequests.length})</Text>
+                  {pendingJoinRequests.map((req) => {
+                    const reqUser = allProfiles.find((p) => p.id === req.user_id);
+                    const reqClub = clubs.find((c) => c.id === req.club_id);
+                    return (
+                      <View key={req.id} style={[styles.card, styles.cardHighlight]}>
+                        <Text style={styles.cardTag}>
+                          🔔 APPROVAL NEEDED • {(reqClub?.name || 'CLUB').toUpperCase()}
+                        </Text>
+                        <Text style={styles.cardTitle}>
+                          {reqUser?.full_name || 'New Member'} wants to join {reqClub?.name}
+                        </Text>
+                        <View style={[styles.rolePickRow, { marginTop: 12 }]}>
+                          <TouchableOpacity
+                            style={[styles.availChoiceBtn, styles.availGoingActive]}
+                            onPress={() => approveMemberRequest(req.id)}
+                          >
+                            <Text style={styles.chipText}>✓ Approve</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={[styles.availChoiceBtn, styles.availNotGoingActive]}
+                            onPress={() => declineMemberRequest(req.id)}
+                          >
+                            <Text style={styles.chipText}>✕ Decline</Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
               {isGuest ? (
                 <View style={styles.card}>
                   <Text style={styles.cardTitle}>Browsing as Guest</Text>
@@ -5201,9 +5213,7 @@ function MainApp() {
                   if (!clubObj) return null;
                   const clubVisibleRoles = (membership.roles || []).filter((r) => r !== 'admin');
                   const hasAdmin = canOpenClubAdmin(clubObj.id);
-                  const pendingCount = allUserRoles.filter(
-                    (ur) => ur.club_id === clubObj.id && ur.status === 'pending'
-                  ).length;
+                  const pendingCount = pendingJoinRequestsByClub.get(clubObj.id) || 0;
 
                   return (
                     <TouchableOpacity
@@ -5223,7 +5233,11 @@ function MainApp() {
                           <Text style={styles.backBtnText}>Open Club Hub →</Text>
                         )}
                       </View>
-                      <View style={{flexDirection:'row',alignItems:'center',gap:10,marginTop:6}}><ClubBadge name={clubObj.name} logoUrl={clubLogoUrl(clubObj.id)} size={44}/><Text style={[styles.cardTitle,{flex:1}]}>{clubObj.name}</Text></View>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 6 }}>
+                        <ClubBadge name={clubObj.name} logoUrl={clubLogoUrl(clubObj.id)} size={44} />
+                        <Text style={styles.cardTitle}>{clubObj.name}</Text>
+                        {pendingCount > 0 && <ClubNotificationDot />}
+                      </View>
                       <Text style={styles.cardSub}>{clubObj.track_address}</Text>
 
                       <View style={[styles.badgeContainer, { marginTop: 10 }]}>
@@ -6778,7 +6792,7 @@ function MainApp() {
         </Animated.View>
         </BlurTargetView>
       </KeyboardAvoidingView>
-      {!keyboardVisible&&<BottomDock active={dockSection} navigate={navigateToSection} openMore={openDrawer} reduceMotion={reduceMotion} glassEnabled={glassEnabled&&!reduceTransparency} blurTarget={blurTarget} hapticsEnabled={hapticsEnabled} bottomInset={insets.bottom} onHeight={setDockHeight} />}
+      {!keyboardVisible&&<BottomDock active={dockSection} clubRequestsPending={pendingJoinRequests.length > 0} navigate={navigateToSection} openMore={openDrawer} reduceMotion={reduceMotion} glassEnabled={glassEnabled&&!reduceTransparency} blurTarget={blurTarget} hapticsEnabled={hapticsEnabled} bottomInset={insets.bottom} onHeight={setDockHeight} />}
 
       {/* SLIDE-OUT SIDEBAR */}
       <Modal visible={drawerOpen} transparent animationType={reduceMotion?'none':'fade'} onRequestClose={() => closeDrawer()}>
