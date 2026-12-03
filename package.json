@@ -24,6 +24,7 @@
   },
   "scripts": {
     "start": "expo start",
+    "start:phase3": "node scripts/start-phase3-test.cjs",
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",

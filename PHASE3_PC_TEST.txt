@@ -1,0 +1,33 @@
+SEVENTHREE HUB - WINDOWS PC TEST GUIDE
+
+1. Save the Phase 3 ZIP on your PC. Right-click it, choose Extract All,
+   and open the extracted folder. This is a separate test copy of the app.
+
+2. If Node.js is missing, get the Windows installer for Node.js 22 LTS
+   from https://nodejs.org/en/download and follow the default options.
+
+3. Install or update Expo Go on your iPhone. Connect your PC and iPhone
+   to the same Wi-Fi network.
+
+4. In the extracted folder, double-click Start-Phase3-Test.cmd. Keep
+   the window open while it installs the app packages and shows a QR code.
+   If Windows Firewall asks, allow access on your private home network.
+
+5. Open the iPhone Camera, point it at the QR code and tap the prompt
+   to open Expo Go. Keep the PC window open while you use the test app.
+
+FIRST TEST
+
+Choose Continue as Guest. Look for the clubs named Phase 3 Test Home and
+Phase 3 Test Away. Check that public fixtures and standings open. Open one
+club and check that its member roster is hidden.
+
+That is enough for the first session. Once the guest screens load, tell
+me what you see so I can guide you through the sign-in, club privacy and
+standings checks one at a time. Use the synthetic accounts for those checks.
+
+If anything fails, send me the last error shown in the PC window or on
+your phone. Keep passwords and tokens out of the screenshot.
+
+Expo Go covers the app screens and basic flows. The signed iPhone build
+and real push notification checks are a later round.

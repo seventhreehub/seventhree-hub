@@ -12,3 +12,4 @@ web-build/
 /ios
 /android
 /google-services.json
+/phase3-test-settings.local.json

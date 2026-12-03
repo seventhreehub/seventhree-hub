@@ -225,6 +225,12 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - The Android build check now requires the Firebase setting to resolve to a file. Both a missing path and a directory fail in the preflight.
 - CSF approval and an Apple Developer Program membership with signing configured remain prerequisites for the native iPhone round. No additional build or service was purchased.
 
+## Windows PC test kit — 3 December 2026
+
+- Added a double-click Windows launcher and a plain-English PC guide. The ZIP includes the Phase 3 source and the isolated project's publishable app settings. The launcher disables dotenv loading, selects the Phase 3 profile, validates the backend, and opens Expo Go over the local network.
+- A clean dependency installation and launcher run produced a valid iOS Metro bundle using the test URL. The Windows batch file and physical iPhone scan still need to be exercised on the owner's devices.
+- Start with guest fixtures, standings and roster privacy. Continue with controlled test accounts when the guest screen is working. Native push and signing remain a separate round.
+
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
 - Removing a reported listing doesn't delete its photos from storage.

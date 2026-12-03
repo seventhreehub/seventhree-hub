@@ -2,6 +2,8 @@
 
 The current candidate is on `phase3-security-reliability`. Stable main is at `267738f`. Launch stays on hold until the candidate passes the checks below. Use test accounts, clubs and fixtures in one controlled environment. Keep access credentials out of messages and commits.
 
+The Windows test kit includes [a PC guide](PHASE3_PC_TEST.txt) and a double-click launcher. Start with guest browsing, then use synthetic accounts to verify the signed-in flows.
+
 ## One consolidated phone round
 
 Run this round once the candidate app and server changes are both set up on an isolated Supabase test environment. Use Expo Go for supported app flows and a native development or standalone build for push, splash and Android appearance. Check iPhone and Android in the same round where devices are available.
