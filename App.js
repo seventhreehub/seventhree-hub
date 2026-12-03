@@ -51,6 +51,7 @@ import {
 } from './constants';
 import LegalText from './LegalText';
 import { selectHomeFixture } from './fixtureSelection';
+import { CLUB_DISCUSSION_PHOTO_BUCKET, createClubPhotoObjectName, resolveDiscussionPhotos } from './discussionPhotos';
 import { HomeDashboard, BottomDock, HubIcon, FixtureCard, MonthHeader, AuthBrand, DashboardSkeleton, SectionSkeleton, AppearancePicker, ClubBadge, ClubNotificationDot } from './HubUI';
 import { BlurTargetView } from 'expo-blur';
 import { selectHaptic, useGlassPreferences } from './GlassSurface';
@@ -418,6 +419,7 @@ function MainApp() {
 
   // Discussions, Emoji Reactions & Threaded Replies
   const [selectedChannel, setSelectedChannel] = useState(null);
+  const channelReadRequest = useRef(0);
   const [threads, setThreads] = useState([]);
   const [threadReactions, setThreadReactions] = useState([]);
   const [threadCommentCounts, setThreadCommentCounts] = useState({});
@@ -427,6 +429,7 @@ function MainApp() {
   const [creatingThread, setCreatingThread] = useState(false);
   const [selectedThread, setSelectedThread] = useState(null);
   const [posts, setPosts] = useState([]);
+  const threadReadRequest = useRef(0);
   const visibleThreads = threads.filter((t) => !blockedUserIds.includes(t.author_id));
   const visiblePosts = posts.filter((p) => !blockedUserIds.includes(p.author_id));
   const visibleListingComments = listingComments.filter((c) => !blockedUserIds.includes(c.author_id));
@@ -545,6 +548,13 @@ function MainApp() {
     });
   }
 
+  function closeDiscussionThread() {
+    threadReadRequest.current += 1;
+    setSelectedThread(null);
+    setReplyingToPost(null);
+    setPosts([]);
+  }
+
   function navigateFromDrawer(sectionKey) {
     closeDrawer(()=>navigateToSection(sectionKey));
   }
@@ -566,9 +576,9 @@ function MainApp() {
         fetchLeagueStandings();
       }
       if (sectionKey === 'forums') {
+        channelReadRequest.current += 1;
         setSelectedChannel(null);
-        setSelectedThread(null);
-        setReplyingToPost(null);
+        closeDiscussionThread();
       }
       if (sectionKey === 'marketplace') {
         closeListingDetail();
@@ -648,7 +658,16 @@ function MainApp() {
         setNewListingComment('');
         setSelectedListing(null);
         setLoadingListingDetail(false);
-        setPosts([]);
+        setSelectedChannel(null);
+        closeDiscussionThread();
+        setThreads([]);
+        setThreadReactions([]);
+        setThreadCommentCounts({});
+        setNewThreadTitle('');
+        setNewThreadFirstPost('');
+        setNewThreadImageUri(null);
+        setReplyText('');
+        setReplyImageUri(null);
         setOnlyMyClubs(false);
         setExpandedMonths({});
         setEditingFixtureDetails(null);
@@ -2212,13 +2231,24 @@ function MainApp() {
     }
   }
 
-  async function uploadStorageImage(uri, indexSuffix = 0) {
-    if (!uri) return null;
+  async function uploadStorageImage(uri, indexSuffix = 0, clubId = null) {
+    const userId = session?.user?.id;
+    if (!uri || !userId) return null;
+    const revision = authIdentity.current.revision;
     try {
       const response = await fetch(uri);
       const arrayBuffer = await response.arrayBuffer();
+      if (authIdentity.current.userId !== userId || authIdentity.current.revision !== revision) return null;
+      if (clubId) {
+        const extension = /\.(jpg|jpeg|png|webp|heic)(?:[?#].*)?$/i.exec(uri)?.[1].toLowerCase() || 'jpg';
+        const contentType = `image/${extension === 'jpg' ? 'jpeg' : extension}`;
+        const path = createClubPhotoObjectName(userId, clubId, extension);
+        const { error } = await supabase.storage.from(CLUB_DISCUSSION_PHOTO_BUCKET)
+          .upload(path, arrayBuffer, { contentType });
+        return error ? null : `${CLUB_DISCUSSION_PHOTO_BUCKET}/${path}`;
+      }
       const fileExt = uri.split('.').pop()?.toLowerCase() || 'jpg';
-      const fileName = `${session.user.id}/${Date.now()}_${indexSuffix}.${fileExt}`;
+      const fileName = `${userId}/${Date.now()}_${indexSuffix}.${fileExt}`;
       const { error } = await supabase.storage
         .from('discussion-photos')
         .upload(fileName, arrayBuffer, { contentType: `image/${fileExt === 'png' ? 'png' : 'jpeg'}` });
@@ -2551,9 +2581,14 @@ function MainApp() {
       });
       return;
     }
+    const revision = authIdentity.current.revision;
+    const request = ++channelReadRequest.current;
+    const current = () => channelReadRequest.current === request && authIdentity.current.revision === revision;
     setSelectedChannel(channel);
-    setSelectedThread(null);
-    setReplyingToPost(null);
+    closeDiscussionThread();
+    setThreads([]);
+    setThreadReactions([]);
+    setThreadCommentCounts({});
     setCreatingThread(false);
 
     const { data: threadRows } = await supabase
@@ -2562,30 +2597,24 @@ function MainApp() {
       .eq('channel_id', channel.id)
       .order('created_at', { ascending: false });
 
+    if (!current()) return;
     const list = threadRows || [];
     setThreads(list);
 
     if (list.length > 0) {
       const threadIds = list.map((t) => t.id);
-      const { data: rxRows } = await supabase
-        .from('thread_reactions')
-        .select('*')
-        .in('thread_id', threadIds);
-      setThreadReactions(rxRows || []);
-
-      const { data: postRows } = await supabase
-        .from('discussion_posts')
-        .select('thread_id')
-        .in('thread_id', threadIds);
+      const [{ data: rxRows }, { data: postRows }] = await Promise.all([
+        supabase.from('thread_reactions').select('*').in('thread_id', threadIds),
+        supabase.from('discussion_posts').select('thread_id').in('thread_id', threadIds),
+      ]);
+      if (!current()) return;
 
       const countsMap = {};
       for (const p of postRows || []) {
         countsMap[p.thread_id] = (countsMap[p.thread_id] || 0) + 1;
       }
+      setThreadReactions(rxRows || []);
       setThreadCommentCounts(countsMap);
-    } else {
-      setThreadReactions([]);
-      setThreadCommentCounts({});
     }
   }
 
@@ -2640,75 +2669,135 @@ function MainApp() {
   }
 
   async function handleCreateThread() {
-    if (!newThreadTitle.trim() || !newThreadFirstPost.trim() || !session) return;
+    const channel = selectedChannel;
+    const userId = session?.user?.id;
+    if (!newThreadTitle.trim() || !newThreadFirstPost.trim() || !userId || !channel || loading) return;
+    const revision = authIdentity.current.revision;
+    const clubId = channel.scope === 'club' ? channel.club_id : null;
     setLoading(true);
-    const uploadedImageUrl = await uploadStorageImage(newThreadImageUri, 0);
-    const { data: threadData } = await supabase
-      .from('discussion_threads')
-      .insert({ channel_id: selectedChannel.id, author_id: session.user.id, title: newThreadTitle.trim() })
-      .select()
-      .single();
-
-    if (threadData) {
-      await supabase.from('discussion_posts').insert({
+    try {
+      const uploadedImageUrl = await uploadStorageImage(newThreadImageUri, 0, clubId);
+      if (authIdentity.current.revision !== revision) return;
+      if (newThreadImageUri && !uploadedImageUrl) {
+        Alert.alert('Could not upload photo', 'Choose the photo again or remove it to post without a photo.');
+        return;
+      }
+      const { data: threadData, error } = await supabase.from('discussion_threads')
+        .insert({ channel_id: channel.id, author_id: userId, title: newThreadTitle.trim() })
+        .select()
+        .single();
+      if (authIdentity.current.revision !== revision) return;
+      if (error || !threadData) {
+        Alert.alert('Could not create discussion', 'Please try again.');
+        return;
+      }
+      const { error: postError } = await supabase.from('discussion_posts').insert({
         thread_id: threadData.id,
-        author_id: session.user.id,
+        author_id: userId,
         body: newThreadFirstPost.trim(),
         image_url: uploadedImageUrl,
       });
+      if (authIdentity.current.revision !== revision) return;
+      if (postError) {
+        Alert.alert('Could not save the first post', 'The discussion was created. Open it to add the first post again.');
+        await openChannel(channel);
+        return;
+      }
       await recordAuditLog(
         'create_topic',
         'discussion_thread',
         threadData.id,
-        `${newThreadTitle.trim()} (${selectedChannel.title})`
+        `${newThreadTitle.trim()} (${channel.title})`
       );
+      if (authIdentity.current.revision !== revision) return;
       setNewThreadTitle('');
       setNewThreadFirstPost('');
       setNewThreadImageUri(null);
       setCreatingThread(false);
-      await openChannel(selectedChannel);
-      openThread(threadData);
+      await openChannel(channel);
+      if (authIdentity.current.revision === revision) await openThread(threadData, channel);
+    } catch (_error) {
+      if (authIdentity.current.revision === revision) Alert.alert('Could not save discussion', 'Please try again.');
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   }
 
-  async function openThread(thread) {
-    setSelectedThread(thread);
-    setReplyingToPost(null);
-    const { data } = await supabase
-      .from('discussion_posts')
+  async function fetchThreadPosts(thread, channel) {
+    if (!channel || thread.channel_id !== channel.id || !canAccessChannel(channel)) return;
+    if (channel.scope === 'club' && !channel.club_id) return;
+    const request = ++threadReadRequest.current;
+    const revision = authIdentity.current.revision;
+    const current = () => threadReadRequest.current === request && authIdentity.current.revision === revision;
+    const { data, error } = await supabase.from('discussion_posts')
       .select('*')
       .eq('thread_id', thread.id)
       .order('created_at', { ascending: true });
-    setPosts(data || []);
+    if (!current()) return;
+    if (error) {
+      setPosts([]);
+      return;
+    }
+    const clubId = channel.scope === 'club' ? channel.club_id : null;
+    const resolved = await resolveDiscussionPhotos(data || [], clubId, supabase.storage);
+    if (!current()) return;
+    setPosts(resolved);
+    return resolved.length;
+  }
+
+  async function openThread(thread, channel = selectedChannel) {
+    if (!channel || !canAccessChannel(channel)) return;
+    setSelectedThread(thread);
+    setReplyingToPost(null);
+    setPosts((currentPosts) => currentPosts.filter((post) => post.thread_id === thread.id));
+    await fetchThreadPosts(thread, channel);
   }
 
   async function handleSendReply() {
-    if ((!replyText.trim() && !replyImageUri) || !session) return;
+    const userId = session?.user?.id;
+    const thread = selectedThread;
+    const channel = selectedChannel;
+    if ((!replyText.trim() && !replyImageUri) || !userId || !thread || !channel || sendingReply) return;
+    const revision = authIdentity.current.revision;
+    const request = threadReadRequest.current;
+    const clubId = channel.scope === 'club' ? channel.club_id : null;
     setSendingReply(true);
-    const uploadedImageUrl = await uploadStorageImage(replyImageUri, 0);
-    await supabase.from('discussion_posts').insert({
-      thread_id: selectedThread.id,
-      author_id: session.user.id,
-      parent_post_id: replyingToPost ? replyingToPost.id : null,
-      body: replyText.trim() || '(Photo attached)',
-      image_url: uploadedImageUrl,
-    });
-    setReplyText('');
-    setReplyImageUri(null);
-    setReplyingToPost(null);
-    await openThread(selectedThread);
-    if (selectedChannel) {
-      const { data: postRows } = await supabase
-        .from('discussion_posts')
-        .select('thread_id')
-        .eq('thread_id', selectedThread.id);
-      setThreadCommentCounts((prev) => ({
-        ...prev,
-        [selectedThread.id]: (postRows || []).length,
-      }));
+    try {
+      const uploadedImageUrl = await uploadStorageImage(replyImageUri, 0, clubId);
+      if (authIdentity.current.revision !== revision) return;
+      if (replyImageUri && !uploadedImageUrl) {
+        Alert.alert('Could not upload photo', 'Choose the photo again or remove it to reply without a photo.');
+        return;
+      }
+      const { error } = await supabase.from('discussion_posts').insert({
+        thread_id: thread.id,
+        author_id: userId,
+        parent_post_id: replyingToPost?.id || null,
+        body: replyText.trim() || '(Photo attached)',
+        image_url: uploadedImageUrl,
+      });
+      if (authIdentity.current.revision !== revision || threadReadRequest.current !== request) return;
+      if (error) {
+        Alert.alert('Could not send reply', 'Please try again.');
+        return;
+      }
+      setReplyText('');
+      setReplyImageUri(null);
+      setReplyingToPost(null);
+      const replyCount = await fetchThreadPosts(thread, channel);
+      if (replyCount !== undefined && authIdentity.current.revision === revision) {
+        setThreadCommentCounts((prev) => ({
+          ...prev,
+          [thread.id]: replyCount,
+        }));
+      }
+    } catch (_error) {
+      if (authIdentity.current.revision === revision && threadReadRequest.current === request) {
+        Alert.alert('Could not send reply', 'Please try again.');
+      }
+    } finally {
+      setSendingReply(false);
     }
-    setSendingReply(false);
   }
 
   function canRemoveClubMember(row) {
@@ -2995,7 +3084,7 @@ function MainApp() {
         return;
       }
       await recordAuditLog('delete_topic', 'discussion_thread', thread.id, thread.title);
-      setSelectedThread(null);
+      closeDiscussionThread();
       if (selectedChannel) await openChannel(selectedChannel);
     });
   }
@@ -3095,6 +3184,7 @@ function MainApp() {
         fetchClubEventsAndAvailability(),
         fetchLeagueStandings(),
         fetchNews(),
+        activeSection === 'forums' && selectedThread ? fetchThreadPosts(selectedThread, selectedChannel) : null,
       ]);
       if (session?.user?.id) await Promise.all([fetchUserProfile(session.user.id),fetchFollowedClubs(session.user.id),fetchMatchFollows(session.user.id)]);
     } catch (_err) {}
@@ -3126,7 +3216,7 @@ function MainApp() {
     setMatchFollows([]);setMatchFollowsLoaded(false);setOnlyFollowedMatches(false);
     setIsGuest(false);
     setSelectedChannel(null);
-    setSelectedThread(null);
+    closeDiscussionThread();
     setSelectedListing(null);
     setViewingMatchId(null);
     setSelectedCountry(null);
@@ -5854,9 +5944,16 @@ function MainApp() {
             </View>
           )}
 
-          {activeSection === 'forums' && selectedChannel && !selectedThread && (
+          {activeSection === 'forums' && selectedChannel && !canAccessChannel(selectedChannel) && (
+            <TouchableOpacity style={styles.card} onPress={() => navigateToSection('forums')}>
+              <Text style={styles.cardTitle}>Club members only</Text>
+              <Text style={styles.backBtnText}>← Back to Discussions</Text>
+            </TouchableOpacity>
+          )}
+
+          {activeSection === 'forums' && selectedChannel && canAccessChannel(selectedChannel) && !selectedThread && (
             <View>
-              <TouchableOpacity style={styles.backBtn} onPress={() => setSelectedChannel(null)}>
+              <TouchableOpacity style={styles.backBtn} onPress={() => navigateToSection('forums')}>
                 <Text style={styles.backBtnText}>← Back to Channels</Text>
               </TouchableOpacity>
               <View style={styles.rowBetween}>
@@ -6007,10 +6104,10 @@ function MainApp() {
             </View>
           )}
 
-          {activeSection === 'forums' && selectedChannel && selectedThread && (
+          {activeSection === 'forums' && selectedChannel && canAccessChannel(selectedChannel) && selectedThread && (
             <View>
               <View style={styles.rowBetween}>
-                <TouchableOpacity style={styles.backBtn} onPress={() => setSelectedThread(null)}>
+                <TouchableOpacity style={styles.backBtn} onPress={closeDiscussionThread}>
                   <Text style={styles.backBtnText}>← Back to {selectedChannel.title}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity

@@ -2,7 +2,6 @@
 // Removes their photos, scrubs their name from logs, then deletes the login.
 // Everything else they created (posts, listings, memberships...) is removed
 // automatically by the database when the login is deleted.
-// ALREADY DEPLOYED to the live project. Kept here as the source of record.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const json = (body: unknown, status = 200) =>
@@ -56,17 +55,18 @@ Deno.serve(async (req) => {
   if (scrubErr) return json({ error: 'Could not remove your data. Please contact support.' }, 500);
 
   // Photos live under a folder named after the user id
-  try {
-    for (let attempt = 0; attempt < 20; attempt++) {
-      const { data: files } = await db.storage.from('discussion-photos').list(caller, { limit: 100 });
-      if (!files || files.length === 0) break;
-      const { error: rmErr } = await db.storage
-        .from('discussion-photos')
-        .remove(files.map((f) => `${caller}/${f.name}`));
-      if (rmErr || files.length < 100) break;
+  for (const bucket of ['discussion-photos', 'club-discussion-photos']) {
+    try {
+      const photos = db.storage.from(bucket);
+      for (let attempt = 0; attempt < 20; attempt++) {
+        const { data: files } = await photos.list(caller, { limit: 100 });
+        if (!files || files.length === 0) break;
+        const { error: rmErr } = await photos.remove(files.map((f) => `${caller}/${f.name}`));
+        if (rmErr || files.length < 100) break;
+      }
+    } catch (_error) {
+      // Continue with the remaining account data if Storage is unavailable.
     }
-  } catch (_e) {
-    // photo clean-up is best effort; the account is still deleted below
   }
 
   const { error: delErr } = await db.auth.admin.deleteUser(caller);

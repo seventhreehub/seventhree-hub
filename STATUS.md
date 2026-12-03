@@ -267,6 +267,13 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - A read-only live inventory counted 18 fixtures and one other event. It recorded six accounts and test-labelled content leads for review. A pre-launch cleanup must preserve the full event snapshot and its scoresheet links. The [inventory query](supabase/audits/launch-inventory.sql) reports counts and a fixture fingerprint without modifying data.
 - Store release remains pending. The audit identifies club-only photo access, incoming share links, moderation, signing, email delivery and native checks as open.
 
+## Private club discussion photos — 3 December 2026
+
+- Added a private bucket for club discussion photos. The app signs eligible photo paths for five minutes, batches requests per thread and clears discussion state when the account changes. Public discussion, marketplace and scoresheet uploads continue through their existing bucket.
+- A database guard rejects new public or cross-club photo references on club posts. The isolated project has the new migration and the updated account-deletion function, which clears both photo buckets for the deleted account.
+- Local permission checks and hosted upload and download tests passed. Approved members and global admins could open the file. Guests and another club’s member could not. A disposable-account test verified that deletion removed its login and both uploaded photos. One legacy live photo still needs the authorised transfer described in the [release audit](RELEASE_AUDIT.md#legacy-club-photo-transfer).
+- The live fixture fingerprint matched the precheck. Device photo checks are part of the consolidated round.
+
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
 - Removing a reported listing doesn't delete its photos from storage.
