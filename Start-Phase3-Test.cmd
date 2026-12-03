@@ -3,13 +3,6 @@ setlocal
 cd /d "%~dp0"
 title SevenThree Hub Phase 3 Test
 
-if not exist "phase3-test-settings.local.json" (
-    echo Phase 3 test settings are missing.
-    echo Extract the full SevenThree Hub Phase 3 test kit and start it from the extracted folder.
-    pause
-    exit /b 1
-)
-
 where node.exe >nul 2>nul
 if errorlevel 1 goto installNode
 node -e "process.exit(Number(process.versions.node.split('.')[0]) < 22 ? 1 : 0)"

@@ -2,7 +2,7 @@
 
 The current candidate is on `phase3-security-reliability`. Stable main is at `267738f`. Launch stays on hold until the candidate passes the checks below. Use test accounts, clubs and fixtures in one controlled environment. Keep access credentials out of messages and commits.
 
-The Windows test kit includes [a PC guide](PHASE3_PC_TEST.txt) and a double-click launcher. Start with guest browsing, then use synthetic accounts to verify the signed-in flows.
+The [PC guide](PHASE3_PC_TEST.txt) and double-click launcher are available on the Phase 3 branch in GitHub Desktop. Start with guest browsing, then use synthetic accounts to verify the signed-in flows.
 
 ## One consolidated phone round
 

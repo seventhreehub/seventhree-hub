@@ -1,17 +1,22 @@
 SEVENTHREE HUB - WINDOWS PC TEST GUIDE
 
-1. Save the Phase 3 ZIP on your PC. Right-click it, choose Extract All,
-   and open the extracted folder. This is a separate test copy of the app.
+1. In GitHub Desktop, select seventhree-hub and click Fetch origin.
+   Click Current branch and choose phase3-security-reliability.
+   Click Pull origin if it appears.
 
-2. If Node.js is missing, get the Windows installer for Node.js 22 LTS
-   from https://nodejs.org/en/download and follow the default options.
+2. Open Repository > Show in Explorer. In that folder, double-click
+   Start-Phase3-Test.cmd and keep the window open during setup.
+   If it asks for Node.js, get the Windows installer for Node.js 22 LTS
+   from https://nodejs.org/en/download, then reopen the launcher.
 
-3. Install or update Expo Go on your iPhone. Connect your PC and iPhone
-   to the same Wi-Fi network.
+3. On the first run, the launcher shows the Supabase API Keys page for
+   SevenThree Hub Phase 3 Test. Open that page and copy the Publishable key
+   that begins with sb_publishable_. Paste it into the PC window and press
+   Enter. The launcher checks and saves it for future runs.
 
-4. In the extracted folder, double-click Start-Phase3-Test.cmd. Keep
-   the window open while it installs the app packages and shows a QR code.
-   If Windows Firewall asks, allow access on your private home network.
+4. Install or update Expo Go on your iPhone. Connect your PC and iPhone
+   to the same Wi-Fi network. If Windows Firewall asks, allow access on
+   your private home network.
 
 5. Open the iPhone Camera, point it at the QR code and tap the prompt
    to open Expo Go. Keep the PC window open while you use the test app.

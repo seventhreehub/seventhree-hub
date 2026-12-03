@@ -229,6 +229,7 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 
 - Added a double-click Windows launcher and a plain-English PC guide. The ZIP includes the Phase 3 source and the isolated project's publishable app settings. The launcher disables dotenv loading, selects the Phase 3 profile, validates the backend, and opens Expo Go over the local network.
 - A clean dependency installation and launcher run produced a valid iOS Metro bundle using the test URL. The Windows batch file and physical iPhone scan still need to be exercised on the owner's devices.
+- GitHub Desktop can pull the same launcher if the ZIP download is unavailable. The launcher prompts once for the isolated project's publishable key, verifies it against the test API, and saves it in a Git-ignored local file. The first-run prompt and later startup were verified on the local checkout.
 - Start with guest fixtures, standings and roster privacy. Continue with controlled test accounts when the guest screen is working. Native push and signing remain a separate round.
 
 ## Known gaps and decisions
