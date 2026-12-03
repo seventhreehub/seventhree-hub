@@ -50,6 +50,7 @@ import {
   formatEventDateTime,
 } from './constants';
 import LegalText from './LegalText';
+import HomeAnnouncements from './HomeAnnouncements';
 import { selectHomeFixture } from './fixtureSelection';
 import { CLUB_DISCUSSION_PHOTO_BUCKET, createClubPhotoObjectName, resolveDiscussionPhotos } from './discussionPhotos';
 import { HomeDashboard, BottomDock, HubIcon, FixtureCard, MonthHeader, AuthBrand, DashboardSkeleton, SectionSkeleton, AppearancePicker, ClubBadge, ClubNotificationDot } from './HubUI';
@@ -3713,66 +3714,6 @@ function MainApp({ sharedContent }) {
     );
   }
 
-  function renderHomeAnnouncements() {
-    if (isGuest || !myClubAnnouncements.length) return null;
-
-    return (
-      <View>
-        <Text accessibilityRole="header" style={styles.sectionTitle}>Club Announcements</Text>
-        {myClubAnnouncements.slice(0, 4).map((ann) => {
-          const clubName = clubs.find((c) => c.id === ann.club_id)?.name || 'Club';
-          const allowDelete = canDeleteAnnouncement(ann);
-
-          return (
-            <View key={ann.id} style={[styles.card, styles.cardHighlight]}>
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={() => jumpToClubHubById(ann.club_id)}
-              >
-                <View style={styles.rowBetween}>
-                  <Text style={styles.cardTag}>📣 {clubName.toUpperCase()}</Text>
-                  <Text style={styles.backBtnText}>Open Club →</Text>
-                </View>
-                <Text style={styles.cardTitle}>{ann.title}</Text>
-                <Text style={[styles.postBody, { marginTop: 4, fontSize: 14 }]}>
-                  {ann.body}
-                </Text>
-              </TouchableOpacity>
-
-              <View
-                style={[
-                  styles.rowBetween,
-                  {
-                    marginTop: 12,
-                    paddingTop: 10,
-                    borderTopWidth: 1,
-                    borderTopColor: BRAND.border,
-                  },
-                ]}
-              >
-                <TouchableOpacity
-                  style={[styles.smallOrangeBtn, { backgroundColor: BRAND.solidNeutral }]}
-                  onPress={() => handleDismissAnnouncement(ann.id)}
-                >
-                  <Text style={styles.smallOrangeBtnText}>✕ Dismiss</Text>
-                </TouchableOpacity>
-
-                {allowDelete && (
-                  <TouchableOpacity
-                    style={[styles.smallOrangeBtn, { backgroundColor: BRAND.solidRed }]}
-                    onPress={() => confirmDeleteAnnouncement(ann)}
-                  >
-                    <Text style={styles.smallOrangeBtnText}>🗑 Delete</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            </View>
-          );
-        })}
-      </View>
-    );
-  }
-
   function renderClubHubView(backLabel) {
     const secretaries = getClubLeaders(viewingClub.id, 'club_secretary');
     const managers = getClubLeaders(viewingClub.id, 'manager');
@@ -4535,7 +4476,17 @@ function MainApp({ sharedContent }) {
               matchLogos={homeMatch ? getParticipatingClubLogos(homeMatch) : []}
               hasInterests={homeHasInterests}
               latestNews={newsPosts.slice(0, 2)}
-              announcements={renderHomeAnnouncements()}
+              announcements={(
+                <HomeAnnouncements
+                  isGuest={isGuest}
+                  announcements={myClubAnnouncements}
+                  clubs={clubs}
+                  canDelete={canDeleteAnnouncement}
+                  onOpenClub={jumpToClubHubById}
+                  onDismiss={handleDismissAnnouncement}
+                  onDelete={confirmDeleteAnnouncement}
+                />
+              )}
               availabilityCount={isGuest ? 0 : myNotifiedEvents.length}
               navigate={navigateToSection}
               openMatch={openHomeMatch}

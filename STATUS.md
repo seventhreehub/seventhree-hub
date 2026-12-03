@@ -21,6 +21,7 @@ Updated 3 December 2026. See the [development changelog](CHANGELOG.md) for earli
 ## Open release checks
 
 - Follow the [phone checklist](OWNER_TODO.md#one-consolidated-phone-round). The owner handles content reports. Keep the app-store submission, public Phase 3 privacy notice and approved live test-data cleanup on the [release checklist](RELEASE_AUDIT.md).
-- Recheck guest startup and permission-denied log counts after the live backend rollout. Phase 3 skips signed-in requests during guest startup. The historical guest log count should be treated as a previous observation.
+- Phase 3 skips signed-in requests during guest startup. All nine guest startup reads succeeded on the isolated project. Recheck the production logs after rollout before closing the historical permission-denied finding.
+- The development branch moves the Home announcements display out of `App.js`. Announcement data, permissions and actions still come from the existing app code.
 - The Cloud checkout had no uncommitted files before this update. Check the **Changes** tab in GitHub Desktop on the owner's PC for any local TypeScript setup files or package changes before retesting. [PC guide](PHASE3_PC_TEST.txt)
 - The dependency scan still traces two moderate advisories to `minimatch` through Expo's tooling, with zero high or critical findings. Recheck when Expo ships a compatible patch. [First advisory](https://github.com/advisories/GHSA-g3hv-75wg-m249) · [Second advisory](https://github.com/advisories/GHSA-c859-jr93-m5j4)
