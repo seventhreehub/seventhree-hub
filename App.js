@@ -137,6 +137,23 @@ Notifications.setNotificationHandler({
   }),
 });
 
+async function setDevicePushBinding(userId, token, register) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  try {
+    const { data, error } = await supabase.rpc('set_device_push_binding', {
+      p_user_id: userId,
+      p_token: token,
+      p_register: register,
+    }).abortSignal(controller.signal);
+    return !error && data === true;
+  } catch (_error) {
+    return false;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 function MainApp() {
   const {BRAND,styles,mode}=useTheme();
   const insets = useSafeAreaInsets();
@@ -696,23 +713,6 @@ function MainApp() {
     });
     return () => cancelAnimationFrame(frame);
   }, [authReady, homeDataLoading, notificationResponse, activeUserId, clubs]);
-
-  async function setDevicePushBinding(userId, token, register) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 5000);
-    try {
-      const { data, error } = await supabase.rpc('set_device_push_binding', {
-        p_user_id: userId,
-        p_token: token,
-        p_register: register,
-      }).abortSignal(controller.signal);
-      return !error && data === true;
-    } catch (_error) {
-      return false;
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
 
   async function registerForPushNotificationsAsync(userId) {
     const revision=authIdentity.current.revision;
