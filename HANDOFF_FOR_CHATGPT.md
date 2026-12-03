@@ -1,6 +1,6 @@
 # Initial upload handoff (historical)
 
-Phase 3 source is on `main`. The latest tested development snapshot is `510b427` on `phase3-security-reliability` and the pre-Phase 3 source baseline is `267738f`. See [STATUS.md](STATUS.md) for deployment status and [OWNER_TODO.md](OWNER_TODO.md) for the release checks and live rollout order. The original upload instructions are preserved below.
+Phase 3 development is tracked on `phase3-security-reliability`. The pre-Phase 3 source baseline is `267738f`. See [STATUS.md](STATUS.md) for the current source and backend rollout status and [OWNER_TODO.md](OWNER_TODO.md) for the release checks. The original upload instructions are preserved below.
 
 You are the GitHub and project-support role. Read `PROJECT_BRIEF.md` first. Claude (developer) has finished the first batch of work; your job now is to get it into GitHub exactly as given.
 

@@ -1,7 +1,7 @@
 # STATUS (last updated 3 Dec 2026 by ChatGPT)
 
 ## Current position
-- **Phase 3 source is integrated into `main`.** The latest tested development commit is `510b427`. The pre-Phase 3 source baseline is `267738f`. Phase 3 includes scoped membership and availability access, private club discussion photos, club push deduplication, fractional standings and request reductions. The isolated integration run and owner Expo Go checks passed for the reported flows. Signed-build checks, external email delivery and live rollout remain open. See [OWNER_TODO.md](OWNER_TODO.md).
+- **Phase 3 source promotion is approved.** The pre-Phase 3 source baseline is `267738f`. The latest candidate adds shared-link and moderation improvements to the membership privacy, private club photos, push reliability and standings changes. The isolated project confirmed hosted signup and recovery email delivery. Live backend rollout and signed-device checks are tracked in [OWNER_TODO.md](OWNER_TODO.md).
 - Verified the prior Phase 3 candidate `1b23c7b` passed strict [GitHub Checks 46948577340](https://github.com/seventhreehub/seventhree-hub/actions/runs/46948577340). Entries below describe earlier phases unless stated otherwise.
 - Phase 0 changes (privacy, safety, push, account deletion) are live on Supabase and in GitHub.
 - **Owner iPhone testing on 2 Dec 2026: 13 tests passed, 1 partial (password recovery email link points to localhost). Request-loop fix: 6/6 owner regression tests passed; automated checks passed; API logs show a substantial reduction in requests. Not launch-ready.**
@@ -286,6 +286,11 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - The isolated app opens the verified Brillay page. The owner reports Brillay confirmed the public payment name on receipts and statements. Store builds use the configured donation URL after review.
 - Queued an internal Android APK using the existing signing credentials and isolated backend. The source passed a clean dependency install, all 17 regression tests, Expo Doctor and both platform bundle exports. The APK covers installation and shared-link checks before Firebase credentials are available. Native iPhone signing requires the Apple Developer team. [Internal Android build](https://expo.dev/accounts/seventhree-hub/projects/seventhree-hub/builds/b7ed1a49-3d33-4cf1-9023-a000ff586a29)
 - The isolated project delivered signup and recovery emails through the SevenThree Gmail sender. The signup link returned to the Hub website, confirmed the synthetic account and enabled sign-in. The configured recovery template delivered the one-time code. The phone round covers entering the code and changing the password. Take the backup immediately before the live rollout.
+
+## Live rollout preflight — 3 December 2026
+
+- The owner approved the rollout and took responsibility for the in-app reports queue. An iPhone is available for the owner round. Android device testing remains pending; the Android internal build uses isolated test data.
+- The live project is healthy. Its six Phase 3 migrations are pending, and its `send-push` and `delete-account` functions are active with JWT verification. The read-only inventory found 19 events, including 18 fixtures and one event with scoresheet links. Take and verify the secure backup immediately before any live backend changes. Preserve those event records and scoresheet references throughout rollout and the later cleanup.
 
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.

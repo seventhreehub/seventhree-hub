@@ -1,6 +1,6 @@
 # Owner checklist for Phase 3
 
-The Phase 3 source accepted on iPhone is on `main` at `034c49a`. The follow-up sharing and moderation changes are on `phase3-security-reliability`. Use the isolated test project until the live rollout. Keep access credentials out of messages and commits.
+The first Phase 3 source accepted on iPhone was `034c49a`. The development branch is `phase3-security-reliability`. Use the isolated test project for device testing. Keep access credentials out of messages and commits.
 
 The [PC guide](PHASE3_PC_TEST.txt) and double-click launcher are available on `main` in GitHub Desktop. Start with guest browsing, then use synthetic accounts to verify the signed-in flows.
 
@@ -10,7 +10,7 @@ The [store-readiness audit](RELEASE_AUDIT.md) covers the rest of the app, indepe
 
 ## One consolidated phone round
 
-Run this round once the candidate app and server changes are both set up on an isolated Supabase test environment. Use Expo Go for supported app flows and a native development or standalone build for push, splash and Android appearance. Check iPhone and Android in the same round where devices are available.
+Run this round against the isolated Supabase test environment. Use Expo Go for supported app flows and a native development or standalone build for push, splash and Android appearance. The owner has an iPhone. Record the Android device checks as pending until a device is available.
 
 | Check | What should happen |
 | --- | --- |
@@ -30,6 +30,7 @@ Record pass, fail or skipped for each row, with device, build and branch commit.
 The `phase3-test` EAS profile creates an internal standalone build with its JavaScript bundled, so the phone can open it away from a computer. The profile sets the isolated project reference and uses `EXPO_PUBLIC_PHASE3_SUPABASE_URL` and `EXPO_PUBLIC_PHASE3_SUPABASE_ANON_KEY` in the EAS `preview` environment. The build check rejects the live project, a mismatched URL or an administrative key.
 
 - iPhone installation requires access to the existing Expo project, Apple signing and a device registered for internal distribution.
+- A free Apple account can sign a local test build on the owner's iPhone through Xcode on a Mac. The provisioning profile expires after seven days. TestFlight and iPhone remote push require Apple Developer Program membership. [Apple developer accounts](https://developer.apple.com/help/account/basics/about-your-developer-account/) · [Expo push setup](https://docs.expo.dev/push-notifications/push-notifications-setup/)
 - Android push requires `GOOGLE_SERVICES_JSON` as an EAS file variable and separate FCM v1 credentials in Expo.
 - The `phase3-android-smoke` profile makes a signed Android APK with the same isolated backend for testing installation, screens and shared links before Firebase is configured. Use the full `phase3-test` profile for the Android push test.
 - The first Android installation candidate uses the source that passed the clean install, regression tests, Expo Doctor and both bundle exports. [Internal Android build](https://expo.dev/accounts/seventhree-hub/projects/seventhree-hub/builds/b7ed1a49-3d33-4cf1-9023-a000ff586a29)
@@ -39,14 +40,14 @@ The `phase3-test` EAS profile creates an internal standalone build with its Java
 
 - **Email setup.** The isolated test project sends as `SevenThree Hub <seventhreehub@gmail.com>` through `smtp.gmail.com` on port `587`. Keep the dedicated Google App Password in Supabase. Both the confirmation message and the recovery message reached the controlled Gmail inbox. [Isolated SMTP settings](https://supabase.com/dashboard/project/djinsuxoqmbuxorfiqzd/auth/smtp)
 - **Email verification.** The hosted signup link confirmed the disposable account and redirected to `https://seventhreehub.github.io/seventhree-hub/`. The recovery template delivered the one-time code using `{{ .Token }}`. In the phone round, request a fresh code, enter it in the app, then check that the new password works and the old one is rejected. Review Gmail's sending limits before configuring the live project. [Supabase email templates](https://supabase.com/docs/guides/auth/auth-email-templates) · [Gmail sending limits](https://support.google.com/mail/answer/22839)
-- **Moderation coverage.** Assign a SevenThree admin or moderator to check **More → Moderation** or **Global Admin → Reports**, review flagged posts and listings, and act on abuse. Agree who covers the queue when that person is away. Check the content-filtering process before submitting to the stores.
+- **Moderation coverage.** The SevenThree Hub owner handles reports in **More → Moderation** or **Global Admin → Reports**, including decisions on removals and dismissals. Confirm coverage when the owner is away and review the content-filtering process before store submission.
 - **Legal review.** Ask the Cycle Speedway Federation to verify the data-controller name, safeguarding wording, contact address and updated roster privacy. The published pages are already reachable. [Privacy notice](https://seventhreehub.github.io/seventhree-hub/privacy.html) · [Terms](https://seventhreehub.github.io/seventhree-hub/terms.html)
 - **Distribution.** Keep development at £0. Verify Apple nonprofit fee-waiver eligibility and Google Play registration costs before creating any paid account. Confirm a release approach that handles the Supabase Free project inactivity pause. Android icon assets are already configured. Physical appearance and native system-theme support still need verification.
 
 ## Live rollout
 
-1. Confirm the CSF's approval and complete the remaining checks with the signed test build and a configured email sender.
-2. Compare the live migration history, policies and function versions with the tested baseline. Schedule the rollout with the owner and take the backup immediately before applying the first live change.
-3. Apply the Phase 3 migrations in version order and deploy the candidate `send-push` and `delete-account` with JWT verification enabled. Check guest and signed-in access, club permissions and notification delivery against the upgraded backend.
-4. Complete the approved [legacy club photo transfer](RELEASE_AUDIT.md#legacy-club-photo-transfer). Confirm the original public URL is inaccessible and the event and scoresheet inventory is intact.
-5. Publish the reviewed privacy notice once the live backend reflects it. Distribute the approved app build after the live checks pass.
+1. Compare the live migration history, policies and function versions with the tested baseline. The owner approved the backend rollout on 3 December 2026. Take and verify a backup immediately before the first live change. Record the event and scoresheet inventory.
+2. Apply the Phase 3 migrations in version order and deploy the candidate `send-push` and `delete-account` with JWT verification enabled. Check guest and signed-in access, club permissions and server notification behaviour against the upgraded backend.
+3. Complete the approved [legacy club photo transfer](RELEASE_AUDIT.md#legacy-club-photo-transfer). Verify access with an approved member, deny access to guests, and compare the event and scoresheet inventory with the pre-rollout checks.
+4. Configure and verify the live email sender, confirmation URL and recovery template. Obtain the CSF's review of the privacy wording before publishing it.
+5. Complete the consolidated phone checks and signed push checks, then distribute the approved app build. Review the exact cleanup list before removing any live test accounts or test posts.
