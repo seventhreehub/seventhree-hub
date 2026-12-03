@@ -232,6 +232,13 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - GitHub Desktop can pull the same launcher if the ZIP download is unavailable. The launcher prompts once for the isolated project's publishable key, verifies it against the test API, and saves it in a Git-ignored local file. The first-run prompt and later startup were verified on the local checkout.
 - Start with guest fixtures, standings and roster privacy. Continue with controlled test accounts when the guest screen is working. Native push and signing remain a separate round.
 
+## Owner iPhone test follow-up — 3 December 2026
+
+- The owner reported that the guest checks and the other available Expo Go checks passed. Negative standings entry was partial because the iPhone's numeric keyboard did not offer a minus sign. The owner accepted that limitation, and decimal standings support remains in the candidate.
+- The owner reported that the on-screen keyboard covered the sign-in fields. The shared authentication scroll view now uses iOS keyboard insets to bring the active field above the keyboard. Retest email and password entry on the iPhone.
+- Created a disposable non-admin account in the isolated Phase 3 project and verified that it can sign in. It is ready for the owner's deletion test. The earlier hosted deletion smoke test passed.
+- External confirmation and password-reset email require a configured sender. Signed-build push delivery remains a later check.
+
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
 - Removing a reported listing doesn't delete its photos from storage.

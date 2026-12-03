@@ -3946,7 +3946,11 @@ function MainApp() {
     return (
       <View style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
         <StatusBar barStyle={mode==='light'?'dark-content':'light-content'} backgroundColor={BRAND.bg} />
-        <ScrollView contentContainerStyle={styles.authContainer} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          contentContainerStyle={styles.authContainer}
+          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+          keyboardShouldPersistTaps="handled"
+        >
           <AuthBrand />
           <View style={{marginBottom:16}}><AppearancePicker /></View>
 
