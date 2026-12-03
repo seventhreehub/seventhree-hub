@@ -9,6 +9,8 @@ Built with Expo (SDK 58), React Native and Supabase.
 - Agent rules for Expo work: `AGENTS.md`
 
 ## Run it
+For Phase 3 phone testing on Windows, use the [PC test guide](PHASE3_PC_TEST.txt) and launcher. The launcher connects to the isolated test project while the live rollout is pending.
+
 1. Copy `.env.example` to `.env` and fill in the two Supabase values.
 2. `npm install`
 3. `npx expo start`, then scan the QR code with Expo Go.

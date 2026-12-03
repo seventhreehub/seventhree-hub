@@ -1,7 +1,7 @@
 # STATUS (last updated 3 Dec 2026 by ChatGPT)
 
 ## Current position
-- **Phase 3 candidate is on `phase3-security-reliability`. Stable main is `267738f`.** The branch includes scoped membership and availability access, club push deduplication, cold-start tap handling, fractional standings and request reductions. The isolated integration run and owner Expo Go checks passed for the reported flows. The hosted test backend is available. Signed-build checks and external email delivery remain open. See [OWNER_TODO.md](OWNER_TODO.md).
+- **Phase 3 source is integrated into `main`.** The tested development commit was `40f88fc`. The pre-Phase 3 source baseline is `267738f`. Phase 3 includes scoped membership and availability access, club push deduplication, cold-start tap handling, fractional standings and request reductions. The isolated integration run and owner Expo Go checks passed for the reported flows. Signed-build checks, external email delivery and live rollout remain open. See [OWNER_TODO.md](OWNER_TODO.md).
 - Verified the prior Phase 3 candidate `1b23c7b` passed strict [GitHub Checks 46948577340](https://github.com/seventhreehub/seventhree-hub/actions/runs/46948577340). Entries below describe earlier phases unless stated otherwise.
 - Phase 0 changes (privacy, safety, push, account deletion) are live on Supabase and in GitHub.
 - **Owner iPhone testing on 2 Dec 2026: 13 tests passed, 1 partial (password recovery email link points to localhost). Request-loop fix: 6/6 owner regression tests passed; automated checks passed; API logs show a substantial reduction in requests. Not launch-ready.**
@@ -252,6 +252,12 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - Saving a notification preference updates only the signed-in profile and its local state, removing a full directory refresh.
 - Local PostgreSQL checks passed for duplicate cleanup, token transfer, idempotence, guest and account boundaries, sign-out, compatibility with profile updates and service-role cleanup. The migration was applied to the isolated hosted test project. A rolled-back check there confirmed registration, transfer and release with zero duplicate bindings after the migration. Client checks covered sign-out during registration and when the cleanup request fails.
 - Signed-build verification includes using two test accounts on one phone and checking who receives each alert. Push receipt polling remains open.
+
+## Main branch integration — 3 December 2026
+
+- Integrated the Phase 3 candidate at the owner's request after the reported Expo Go passes and successful [GitHub checks on the candidate](https://github.com/seventhreehub/seventhree-hub/actions/runs/47073473856). The signed Phase 3 test build and PC launcher use the isolated test project.
+- The source integration leaves the public GitHub Pages privacy notice aligned with the live app. Publish the draft Phase 3 wording from `phase3-security-reliability` after the CSF review and once the scoped roster and availability rules are live.
+- Before release, complete the signed-build and email checks, then coordinate the four Phase 3 migrations and `send-push` deployment. See the [live rollout order](OWNER_TODO.md#live-rollout).
 
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.

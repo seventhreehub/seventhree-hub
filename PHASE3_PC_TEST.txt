@@ -1,7 +1,7 @@
 SEVENTHREE HUB - WINDOWS PC TEST GUIDE
 
 1. In GitHub Desktop, select seventhree-hub and click Fetch origin.
-   Click Current branch and choose phase3-security-reliability.
+   Click Current branch and choose main.
    Click Pull origin if it appears.
 
 2. Open Repository > Show in Explorer. In that folder, double-click
