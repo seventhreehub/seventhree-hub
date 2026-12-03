@@ -259,6 +259,14 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - The source integration leaves the public GitHub Pages privacy notice aligned with the live app. Publish the draft Phase 3 wording from `phase3-security-reliability` after the CSF review and once the scoped roster and availability rules are live.
 - Before release, complete the signed-build and email checks, then coordinate the four Phase 3 migrations and `send-push` deployment. See the [live rollout order](OWNER_TODO.md#live-rollout).
 
+## Store-readiness audit — 3 December 2026
+
+- Reviewed the app’s feature areas and both stores’ requirements. A rollback-only test against the hosted Phase 3 project verified discussions, replies, reactions, marketplace permissions, reports, blocks, follows, club approval, fractional standings, news, availability, fixture scoring and suggestions. See the [feature audit](RELEASE_AUDIT.md) for existing iPhone evidence and the remaining signed-build checks.
+- Added the web account-deletion page for Google Play and switched image selection to the system picker without full-library permission. Android prebuild generated removal entries for the broad storage and media permissions. Verify the final merged manifest and picker on real devices.
+- Replaced the donation placeholder with an optional HTTPS link that opens externally. Enable it after a SevenThree-controlled fundraising page and payout account are verified. The CSF will have no role in collecting or administering the funds.
+- A read-only live inventory counted 18 fixtures and one other event. It recorded six accounts and test-labelled content leads for review. A pre-launch cleanup must preserve the full event snapshot and its scoresheet links. The [inventory query](supabase/audits/launch-inventory.sql) reports counts and a fixture fingerprint without modifying data.
+- Store release remains pending. The audit identifies club-only photo access, incoming share links, moderation, signing, email delivery and native checks as open.
+
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
 - Removing a reported listing doesn't delete its photos from storage.

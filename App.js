@@ -114,6 +114,28 @@ const STANDINGS_SEASONS = [CURRENT_YEAR - 1, CURRENT_YEAR, CURRENT_YEAR + 1];
 const NEWS_CATEGORIES = ['General', 'Rules', 'Events', 'Cancellations'];
 const REMINDER_PREFIX = 'sth-reminder:';
 
+function getDonationPage(value) {
+  if (!value) return null;
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === 'https:' && !url.username && !url.password ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+const DONATION_PAGE = getDonationPage(process.env.EXPO_PUBLIC_DONATION_URL);
+
+async function selectPhotos(options) {
+  try {
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], ...options });
+    return result.canceled ? [] : result.assets;
+  } catch {
+    Alert.alert('Could not open photos', 'Please try again.');
+    return [];
+  }
+}
+
 const REPORT_REASONS = [
   'Spam or scam',
   'Abusive or offensive',
@@ -1401,9 +1423,6 @@ function MainApp() {
         const deleted=await supabase.from('club_logos').delete().eq('club_id',club.id).eq('object_path',oldPath).select('club_id').maybeSingle();
         if(deleted.error||!deleted.data)throw deleted.error||new Error('The logo changed. Refresh and try again.');
       }else{
-        const permission=await ImagePicker.requestMediaLibraryPermissionsAsync();
-        if(!sameIdentity())return;
-        if(permission.status!=='granted'){Alert.alert('Photo access needed','Allow access to select the club logo.');return;}
         const result=await ImagePicker.launchImageLibraryAsync({mediaTypes:['images'],allowsEditing:false,quality:1});
         if(!sameIdentity()||result.canceled||!result.assets?.length)return;
         const asset=result.assets[0];
@@ -1859,16 +1878,14 @@ function MainApp() {
   }
 
   async function pickScoresheetImages() {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') return;
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
+    const revision = authIdentity.current.revision;
+    const photos = await selectPhotos({
       allowsMultipleSelection: true,
       selectionLimit: 6,
       quality: 0.75,
     });
-    if (!result.canceled && result.assets?.length > 0) {
-      setNewScoresheetUris((prev) => [...prev, ...result.assets.map((a) => a.uri)].slice(0, 6));
+    if (authIdentity.current.revision === revision && photos.length > 0) {
+      setNewScoresheetUris((prev) => [...prev, ...photos.map((a) => a.uri)].slice(0, 6));
     }
   }
 
@@ -2117,10 +2134,10 @@ function MainApp() {
   }
 
   function handleDonatePress() {
-    Alert.alert(
-      'Support SevenThree Hub',
-      'Thank you for wanting to help keep SevenThree Hub running! The official SevenThree Hub community upkeep link will be connected here shortly.'
-    );
+    if (!DONATION_PAGE) return;
+    Linking.openURL(DONATION_PAGE).catch(() => {
+      Alert.alert('Could not open the donation page', 'Check your connection and try again.');
+    });
   }
 
   async function adminToggleGlobalBaseRole(targetProfile, roleToToggle) {
@@ -2175,27 +2192,23 @@ function MainApp() {
   }
 
   async function pickPhoto(setUriCallback) {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') return;
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
+    const revision = authIdentity.current.revision;
+    const photos = await selectPhotos({
       allowsEditing: true,
       quality: 0.7,
     });
-    if (!result.canceled && result.assets?.length > 0) setUriCallback(result.assets[0].uri);
+    if (authIdentity.current.revision === revision && photos.length > 0) setUriCallback(photos[0].uri);
   }
 
   async function pickMultipleMarketplacePhotos() {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') return;
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
+    const revision = authIdentity.current.revision;
+    const photos = await selectPhotos({
       allowsMultipleSelection: true,
       selectionLimit: 6,
       quality: 0.7,
     });
-    if (!result.canceled && result.assets?.length > 0) {
-      setItemImageUris((prev) => [...prev, ...result.assets.map((a) => a.uri)].slice(0, 6));
+    if (authIdentity.current.revision === revision && photos.length > 0) {
+      setItemImageUris((prev) => [...prev, ...photos.map((a) => a.uri)].slice(0, 6));
     }
   }
 
@@ -6495,19 +6508,19 @@ function MainApp() {
                 </TouchableOpacity>
               </View>
 
-              <View style={styles.card}>
-                <Text style={styles.cardTag}>🧡 SUPPORT THE PLATFORM</Text>
-                <Text style={styles.cardTitle}>SevenThree Hub Upkeep</Text>
-                <Text style={styles.cardSub}>
-                  SevenThree Hub is built for the Cycle Speedway community. Contributions go directly toward server hosting, push notifications, and app upkeep for SevenThree Hub.
-                </Text>
-                <TouchableOpacity
-                  style={[styles.manageClubBtn, { marginTop: 12 }]}
-                  onPress={handleDonatePress}
-                >
-                  <Text style={styles.manageClubBtnText}>🧡 Donate to SevenThree Hub Upkeep</Text>
-                </TouchableOpacity>
-              </View>
+              {DONATION_PAGE && (
+                <View style={styles.card}>
+                  <Text style={styles.cardTitle}>Support SevenThree Hub</Text>
+                  <Text style={styles.cardSub}>Optional donations help cover the app’s running costs.</Text>
+                  <TouchableOpacity
+                    accessibilityRole="link"
+                    style={[styles.manageClubBtn, { marginTop: 12 }]}
+                    onPress={handleDonatePress}
+                  >
+                    <Text style={styles.manageClubBtnText}>Open donation page ↗</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
 
               <View style={styles.card}>
                 <Text style={styles.cardTag}>DIRECT CONTACT</Text>

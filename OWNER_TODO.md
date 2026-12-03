@@ -6,6 +6,8 @@ The [PC guide](PHASE3_PC_TEST.txt) and double-click launcher are available on `m
 
 **iPhone passes recorded on 3 December 2026.** The sign-in keyboard, disposable account deletion, Join Requests in Clubs, announcements on Home, and fixtures, results and availability alerts in Matches all passed. Include any follow-up checks below in the next round for the affected features.
 
+The [store-readiness audit](RELEASE_AUDIT.md) covers the rest of the app, independent fundraising options and the live test-data cleanup.
+
 ## One consolidated phone round
 
 Run this round once the candidate app and server changes are both set up on an isolated Supabase test environment. Use Expo Go for supported app flows and a native development or standalone build for push, splash and Android appearance. Check iPhone and Android in the same round where devices are available.

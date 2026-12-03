@@ -19,6 +19,12 @@
     "android": {
       "package": "com.seventhreehub.app",
       "versionCode": 1,
+      "blockedPermissions": [
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#191919",
         "backgroundImage": "./assets/android-icon-background.png",
