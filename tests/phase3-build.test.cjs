@@ -77,3 +77,13 @@ test('other build profiles do not require Phase 3 configuration', () => {
   });
   assert.equal(result.status, 0);
 });
+
+test('the internal Android smoke build uses the isolated backend and can build without Firebase', () => {
+  const smoke = build['phase3-android-smoke'];
+  assert.equal(smoke.extends, 'phase3-test');
+  assert.equal(smoke.android.buildType, 'apk');
+  const overrides = { EAS_BUILD_PROFILE: 'phase3-android-smoke', EAS_BUILD_PLATFORM: 'android' };
+  assert.equal(preflight(overrides).status, 0);
+  assert.equal(preflight({ ...overrides, EAS_BUILD_PLATFORM: 'ios' }).status, 1);
+  assert.equal(preflight({ ...overrides, EXPO_PUBLIC_PHASE3_SUPABASE_URL: `https://${liveRef}.supabase.co` }).status, 1);
+});

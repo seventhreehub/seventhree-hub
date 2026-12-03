@@ -17,7 +17,10 @@ function isPublicKey(key, ref) {
   }
 }
 
-if (process.env.EAS_BUILD_PROFILE === 'phase3-test') {
+const buildProfile = process.env.EAS_BUILD_PROFILE;
+const androidSmokeBuild = buildProfile === 'phase3-android-smoke';
+if (buildProfile === 'phase3-test' || androidSmokeBuild) {
+  const platform = process.env.EAS_BUILD_PLATFORM;
   const ref = process.env.SEVENTHREE_TEST_SUPABASE_REF?.trim() || '';
   const url = process.env.EXPO_PUBLIC_PHASE3_SUPABASE_URL?.trim().replace(/\/$/, '');
   const key = process.env.EXPO_PUBLIC_PHASE3_SUPABASE_ANON_KEY?.trim() || '';
@@ -36,7 +39,10 @@ if (process.env.EAS_BUILD_PROFILE === 'phase3-test') {
   } else if (!isPublicKey(key, ref)) {
     console.error('Use the isolated project’s publishable or legacy anon key.');
     process.exitCode = 1;
-  } else if (process.env.EAS_BUILD_PLATFORM === 'android' && !hasAndroidConfig) {
+  } else if (androidSmokeBuild && platform !== 'android') {
+    console.error('The Phase 3 smoke build is only for Android.');
+    process.exitCode = 1;
+  } else if (!androidSmokeBuild && platform === 'android' && !hasAndroidConfig) {
     console.error('Provide GOOGLE_SERVICES_JSON as an EAS file variable for the Android notification test build.');
     process.exitCode = 1;
   } else {

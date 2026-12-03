@@ -279,6 +279,14 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - Integrated the store-readiness audit, public account-deletion instructions, system photo picker, support link configuration and private club discussion photos. The development snapshot passed regression tests, Expo validation and both mobile bundle exports. [GitHub checks](https://github.com/seventhreehub/seventhree-hub/actions/runs/47111461733)
 - The public privacy page adds a link to the account-deletion instructions. The private-photo migration, server deployment and legacy live file transfer remain part of the approved [live rollout](OWNER_TODO.md#live-rollout). The Windows PC launcher uses the isolated test project.
 
+## Sharing, moderation and internal build preparation — 3 December 2026
+
+- Expo Router now passes shared fixture, listing and discussion links to the correct screen after the app resolves the session. Restricted threads use the existing permission checks, and club thread shares omit the title and post preview. Device tests cover cold launch and repeated links.
+- The report dialog offers direct blocking. Moderator takedowns require confirmation, and the isolated database migration resolves reports and records removals in one transaction. Local and hosted checks verified permission boundaries, successful removals, duplicate reports and dismissal.
+- The isolated app opens the verified Brillay page. The owner reports Brillay confirmed the public payment name on receipts and statements. Store builds use the configured donation URL after review.
+- Prepared a signed Android internal APK profile with the isolated backend. It can test installation and shared links before Firebase credentials are available. Native iPhone signing requires the Apple Developer team.
+- Prepared SMTP and email template steps for the existing SevenThree Gmail account. Hosted delivery needs the dedicated App Password entered in the isolated project. Take the backup immediately before the live rollout.
+
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
 - Removing a reported listing doesn't delete its photos from storage.

@@ -125,7 +125,8 @@ function getDonationPage(value) {
   }
 }
 
-const DONATION_PAGE = getDonationPage(process.env.EXPO_PUBLIC_DONATION_URL);
+const TEST_DONATION_PAGE = process.env.EXPO_PUBLIC_PHASE3_TEST === '1' ? 'https://brillay.com/seventhreehub' : null;
+const DONATION_PAGE = getDonationPage(process.env.EXPO_PUBLIC_DONATION_URL || TEST_DONATION_PAGE);
 
 async function selectPhotos(options) {
   try {
@@ -177,7 +178,7 @@ async function setDevicePushBinding(userId, token, register) {
   }
 }
 
-function MainApp() {
+function MainApp({ sharedContent }) {
   const {BRAND,styles,mode}=useTheme();
   const insets = useSafeAreaInsets();
 
@@ -201,6 +202,8 @@ function MainApp() {
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [reportTarget, setReportTarget] = useState(null);
   const [adminReports, setAdminReports] = useState([]);
+  const [resolvingReport, setResolvingReport] = useState(null);
+  const reportResolutionBusy = useRef(false);
   const creatingProfileRef = useRef(false);
   const [newsPosts, setNewsPosts] = useState([]);
   const [newsTitle, setNewsTitle] = useState('');
@@ -460,6 +463,7 @@ function MainApp() {
 
   const [notificationResponse, setNotificationResponse] = useState(null);
   const handledNotification = useRef(null);
+  const handledShare = useRef(null);
   const announcementBusy = useRef(false);
   const availabilityPushBusy = useRef(false);
 
@@ -648,6 +652,8 @@ function MainApp() {
         setDismissingSuggestion(null);
         setAdminAuditLogs([]);
         setAdminReports([]);
+        setReportTarget(null);
+        setResolvingReport(null);
         setSelectedAdminUser(null);
         setEditFullName('');
         listingDetailRequest.current += 1;
@@ -711,49 +717,6 @@ function MainApp() {
     }
     loadForIdentity().catch((error) => console.warn('SevenThree Hub data load failed', error?.message)).finally(()=>{if(authIdentity.current.revision===revision)setHomeDataLoading(false);});
   }, [authReady, activeUserId]);
-
-  const routeNotification = useEffectEvent(response => {
-    const data = response.notification.request.content.data;
-    if (data?.news) {
-      setActiveSection('news');
-      fetchNews();
-    } else if (activeUserId && typeof data?.clubId === 'string') {
-      if (typeof data.eventId === 'string') {
-        jumpToClubHubById(data.clubId);
-      } else {
-        navigateToSection('home');
-        fetchClubEventsAndAvailability();
-      }
-    } else if (activeUserId && typeof data?.eventId === 'string') {
-      if (data.matchResult) openResultNotification(data.eventId);
-      else setActiveSection('hub');
-    } else if (activeUserId && typeof data?.listingId === 'string') {
-      openMarketplaceNotification(data.listingId);
-    }
-  });
-
-  // Expo also supplies the response that launched a terminated app.
-  useEffect(() => {
-    if (Platform.OS === 'web') return;
-    const subscription = Notifications.addNotificationResponseReceivedListener(setNotificationResponse);
-    return () => subscription.remove();
-  }, []);
-
-  useEffect(() => {
-    if (Platform.OS === 'web' || !authReady || homeDataLoading) return;
-    if (authIdentity.current.userId !== activeUserId) return;
-    const response = notificationResponse ?? Notifications.getLastNotificationResponse();
-    if (!response) return;
-    const request = response.notification.request;
-    if (handledNotification.current === request.identifier) return;
-    const frame = requestAnimationFrame(() => {
-      if (authIdentity.current.userId !== activeUserId) return;
-      handledNotification.current = request.identifier;
-      Notifications.clearLastNotificationResponse();
-      if (response.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER) routeNotification(response);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [authReady, homeDataLoading, notificationResponse, activeUserId, clubs]);
 
   async function registerForPushNotificationsAsync(userId) {
     const revision=authIdentity.current.revision;
@@ -1106,12 +1069,14 @@ function MainApp() {
       {text:'Follow + result alerts',onPress:()=>choose(true)},
     ]);
   }
-  async function openResultNotification(eventId){
+  /** @param {string} eventId @param {() => boolean} [current] */
+  async function openMatchById(eventId, current = () => true){
     const rev=authIdentity.current.revision;
     const {data,error}=await supabase.from('club_events').select('*').eq('id',eventId).eq('event_type','match').maybeSingle();
-    if(authIdentity.current.revision!==rev||error||!data)return;
+    if(!current()||authIdentity.current.revision!==rev||error||!data)return false;
     setClubEvents(prev=>[...prev.filter(e=>e.id!==data.id),data]);
     setActiveSection('hub');setCreatingFixtureInHub(false);openMatchDetail(data);
+    return true;
   }
   // ---- Following clubs ----
   async function fetchFollowedClubs(uid) {
@@ -1201,12 +1166,13 @@ function MainApp() {
   }
 
   async function fetchAdminReports() {
+    const revision = authIdentity.current.revision;
     const { data } = await supabase
       .from('content_reports')
       .select('*')
       .eq('status', 'open')
       .order('created_at', { ascending: false });
-    if (data) setAdminReports(data);
+    if (data && authIdentity.current.revision === revision) setAdminReports(data);
   }
 
   async function fetchAdminAuditLogs() {
@@ -2450,16 +2416,19 @@ function MainApp() {
     }
   }
 
-  async function openMarketplaceNotification(listingId) {
+  /** @param {string} listingId @param {{sellerOnly?: boolean, current?: () => boolean}} [options] */
+  async function openListingById(listingId, { sellerOnly = false, current = () => true } = {}) {
     const revision = authIdentity.current.revision;
-    if (!session?.user?.id || isGuest) return;
+    if (sellerOnly && (!session?.user?.id || isGuest)) return false;
     const { data: listing, error } = await supabase.from('marketplace_listings')
       .select('*').eq('id', listingId).maybeSingle();
-    if (authIdentity.current.revision !== revision || error || !listing) return;
+    if (!current() || authIdentity.current.revision !== revision || error || !listing) return false;
     // Only open a notification intended for the currently signed-in seller.
-    if (listing.seller_id !== session.user.id) return;
+    if (sellerOnly && listing.seller_id !== session?.user?.id) return false;
+    if (blockedUserIds.includes(listing.seller_id)) return false;
     setActiveSection('marketplace');
     await openListingDetail(listing);
+    return true;
   }
 
   async function openListingDetail(listingObj) {
@@ -2752,6 +2721,88 @@ function MainApp() {
     setPosts((currentPosts) => currentPosts.filter((post) => post.thread_id === thread.id));
     await fetchThreadPosts(thread, channel);
   }
+
+  async function openThreadById(threadId, current) {
+    const { data, error } = await supabase.from('discussion_threads')
+      .select('id,channel_id,author_id,title,created_at,discussion_channels(*)')
+      .eq('id', threadId)
+      .maybeSingle();
+    if (!current() || error || !data) return false;
+    const { discussion_channels: channel, ...thread } = data;
+    if (!channel || !canAccessChannel(channel) || blockedUserIds.includes(thread.author_id)) return false;
+    setActiveSection('forums');
+    const channelRequest = channelReadRequest.current + 1;
+    await openChannel(channel);
+    if (!current() || channelReadRequest.current !== channelRequest) return true;
+    await openThread(thread, channel);
+    return true;
+  }
+
+  const routeNotification = useEffectEvent(response => {
+    const data = response.notification.request.content.data;
+    if (data?.news) {
+      setActiveSection('news');
+      fetchNews();
+    } else if (activeUserId && typeof data?.clubId === 'string') {
+      if (typeof data.eventId === 'string') {
+        jumpToClubHubById(data.clubId);
+      } else {
+        navigateToSection('home');
+        fetchClubEventsAndAvailability();
+      }
+    } else if (activeUserId && typeof data?.eventId === 'string') {
+      if (data.matchResult) openMatchById(data.eventId);
+      else setActiveSection('hub');
+    } else if (activeUserId && typeof data?.listingId === 'string') {
+      openListingById(data.listingId, { sellerOnly: true });
+    }
+  });
+
+  const openSharedContent = useEffectEvent(async (target) => {
+    const revision = authIdentity.current.revision;
+    const current = () => authIdentity.current.revision === revision && handledShare.current === target.key;
+    let opened = false;
+    try {
+      if (target.kind === 'match') opened = await openMatchById(target.id, current);
+      if (target.kind === 'marketplace') opened = await openListingById(target.id, { current });
+      if (target.kind === 'thread') opened = await openThreadById(target.id, current);
+    } catch (_error) {
+      // Use the same message for missing, restricted and unavailable content.
+    }
+    if (current() && !opened) {
+      Alert.alert('Link unavailable', 'The item may have been removed or need access from a different account.');
+    }
+  });
+
+  useEffect(() => {
+    if (!sharedContent || !authReady || homeDataLoading || (!activeUserId && !isGuest)) return;
+    if (authIdentity.current.userId !== activeUserId || handledShare.current === sharedContent.key) return;
+    handledShare.current = sharedContent.key;
+    openSharedContent(sharedContent);
+  }, [sharedContent, authReady, homeDataLoading, activeUserId, isGuest]);
+
+  // Expo also supplies the response that launched a terminated app.
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const subscription = Notifications.addNotificationResponseReceivedListener(setNotificationResponse);
+    return () => subscription.remove();
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS === 'web' || !authReady || homeDataLoading) return;
+    if (authIdentity.current.userId !== activeUserId) return;
+    const response = notificationResponse ?? Notifications.getLastNotificationResponse();
+    if (!response) return;
+    const request = response.notification.request;
+    if (handledNotification.current === request.identifier) return;
+    const frame = requestAnimationFrame(() => {
+      if (authIdentity.current.userId !== activeUserId) return;
+      handledNotification.current = request.identifier;
+      Notifications.clearLastNotificationResponse();
+      if (response.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER) routeNotification(response);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [authReady, homeDataLoading, notificationResponse, activeUserId, clubs]);
 
   async function handleSendReply() {
     const userId = session?.user?.id;
@@ -3112,35 +3163,37 @@ function MainApp() {
   }
 
   async function resolveReport(report, removeContent) {
-    if (removeContent) {
-      const table = {
-        forum_thread: 'discussion_threads',
-        forum_post: 'discussion_posts',
-        marketplace_listing: 'marketplace_listings',
-        marketplace_comment: 'marketplace_comments',
-      }[report.content_type];
-      if (table) {
-        const { error } = await supabase.from(table).delete().eq('id', report.content_id);
-        if (error) {
-          Alert.alert('Could not remove content', error.message);
-          return;
-        }
-        await recordAuditLog('remove_reported_content', report.content_type, report.content_id, report.reason);
+    const userId = session?.user?.id;
+    if (!userId || !canModerate || reportResolutionBusy.current) return;
+    const revision = authIdentity.current.revision;
+    const current = () => authIdentity.current.revision === revision;
+    reportResolutionBusy.current = true;
+    setResolvingReport(report.id);
+    try {
+      const { data: outcome, error } = await supabase.rpc('resolve_content_report', {
+        p_report_id: report.id,
+        p_remove_content: removeContent,
+      });
+      if (!current()) return;
+      if (error) {
+        Alert.alert('Could not update report', 'Please refresh and try again.');
+        return;
       }
+      if (outcome === 'unavailable') {
+        Alert.alert('Content unavailable', 'The content may already have been removed. Review the report before dismissing it.');
+        return;
+      }
+      await fetchAdminReports();
+    } catch (_error) {
+      if (current()) Alert.alert('Could not update report', 'Please refresh and try again.');
+    } finally {
+      reportResolutionBusy.current = false;
+      setResolvingReport(null);
     }
-    const { error: updateErr } = await supabase
-      .from('content_reports')
-      .update({
-        status: removeContent ? 'actioned' : 'dismissed',
-        resolved_by: session.user.id,
-        resolved_at: new Date().toISOString(),
-      })
-      .eq('id', report.id);
-    if (updateErr) {
-      Alert.alert('Could not update report', updateErr.message);
-      return;
-    }
-    await fetchAdminReports();
+  }
+
+  function reviewReportRemoval(report) {
+    confirmDelete('reported item', () => resolveReport(report, true));
   }
 
   function handleDeleteAccount() {
@@ -4441,6 +4494,18 @@ function MainApp() {
                 <Text style={styles.photoAttachText}>{reason}</Text>
               </TouchableOpacity>
             ))}
+            {!!reportTarget?.authorId && reportTarget.authorId !== activeUserId && (
+              <TouchableOpacity style={styles.guestBtn} onPress={() => {
+                const authorId = reportTarget.authorId;
+                setReportTarget(null);
+                Alert.alert('Block this member?', 'Their posts and listings will be hidden from you. You can unblock them in your profile.', [
+                  { text: 'Cancel', style: 'cancel' },
+                  { text: 'Block member', onPress: () => blockUser(authorId) },
+                ]);
+              }}>
+                <Text style={styles.guestBtnText}>Block member</Text>
+              </TouchableOpacity>
+            )}
             <TouchableOpacity style={styles.guestBtn} onPress={() => setReportTarget(null)}>
               <Text style={styles.guestBtnText}>Cancel</Text>
             </TouchableOpacity>
@@ -6030,8 +6095,8 @@ function MainApp() {
                       <TouchableOpacity
                         onPress={() =>
                           handleShareLink(
-                            thread.title,
-                            `Post by ${author.name} in ${selectedChannel.title}`,
+                            selectedChannel.scope === 'club' ? 'Club discussion on SevenThree Hub' : thread.title,
+                            selectedChannel.scope === 'club' ? '' : `Post by ${author.name} in ${selectedChannel.title}`,
                             `thread/${thread.id}`
                           )
                         }
@@ -6114,8 +6179,8 @@ function MainApp() {
                   style={styles.smallOrangeBtn}
                   onPress={() =>
                     handleShareLink(
-                      selectedThread.title,
-                      posts[0]?.body || selectedChannel.title,
+                      selectedChannel.scope === 'club' ? 'Club discussion on SevenThree Hub' : selectedThread.title,
+                      selectedChannel.scope === 'club' ? '' : posts[0]?.body || selectedChannel.title,
                       `thread/${selectedThread.id}`
                     )
                   }
@@ -6653,10 +6718,10 @@ function MainApp() {
                         <Text style={[styles.postBody, { fontSize: 13, marginTop: 4 }]}>{r.content_preview}</Text>
                       ) : null}
                       <View style={[styles.rolePickRow, { marginTop: 8 }]}>
-                        <TouchableOpacity style={styles.smallOrangeBtn} onPress={() => resolveReport(r, true)}>
+                        <TouchableOpacity style={styles.smallOrangeBtn} disabled={!!resolvingReport} onPress={() => reviewReportRemoval(r)}>
                           <Text style={styles.smallOrangeBtnText}>Remove content</Text>
                         </TouchableOpacity>
-                        <TouchableOpacity style={styles.chip} onPress={() => resolveReport(r, false)}>
+                        <TouchableOpacity style={styles.chip} disabled={!!resolvingReport} onPress={() => resolveReport(r, false)}>
                           <Text style={styles.chipText}>Dismiss</Text>
                         </TouchableOpacity>
                       </View>
@@ -6694,10 +6759,10 @@ function MainApp() {
                         <Text style={[styles.postBody, { fontSize: 13, marginTop: 4 }]}>{r.content_preview}</Text>
                       ) : null}
                       <View style={[styles.rolePickRow, { marginTop: 8 }]}>
-                        <TouchableOpacity style={styles.smallOrangeBtn} onPress={() => resolveReport(r, true)}>
+                        <TouchableOpacity style={styles.smallOrangeBtn} disabled={!!resolvingReport} onPress={() => reviewReportRemoval(r)}>
                           <Text style={styles.smallOrangeBtnText}>Remove content</Text>
                         </TouchableOpacity>
-                        <TouchableOpacity style={styles.chip} onPress={() => resolveReport(r, false)}>
+                        <TouchableOpacity style={styles.chip} disabled={!!resolvingReport} onPress={() => resolveReport(r, false)}>
                           <Text style={styles.chipText}>Dismiss</Text>
                         </TouchableOpacity>
                       </View>
@@ -7036,10 +7101,10 @@ function MainApp() {
   );
 }
 
-export default function App() {
+export default function App({ sharedContent }) {
   return (
     <SafeAreaProvider>
-      <ThemeProvider><MainApp /></ThemeProvider>
+      <ThemeProvider><MainApp sharedContent={sharedContent} /></ThemeProvider>
     </SafeAreaProvider>
   );
 }

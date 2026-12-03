@@ -21,6 +21,12 @@
         "EXPO_PUBLIC_PHASE3_TEST": "1",
         "SEVENTHREE_TEST_SUPABASE_REF": "djinsuxoqmbuxorfiqzd"
       }
+    },
+    "phase3-android-smoke": {
+      "extends": "phase3-test",
+      "android": {
+        "buildType": "apk"
+      }
     }
   },
   "submit": {
