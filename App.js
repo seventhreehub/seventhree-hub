@@ -144,6 +144,11 @@ function MainApp() {
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const authIdentity = useRef({ userId: undefined, revision: 0 });
+  const devicePushBinding = useRef({
+    token: /** @type {string | null} */ (null),
+    pending: Promise.resolve(),
+    signingOut: false,
+  });
   const activeUserId = session?.user?.id || null;
   const [isGuest, setIsGuest] = useState(false);
   const [authMode, setAuthMode] = useState('login');
@@ -692,9 +697,28 @@ function MainApp() {
     return () => cancelAnimationFrame(frame);
   }, [authReady, homeDataLoading, notificationResponse, activeUserId, clubs]);
 
+  async function setDevicePushBinding(userId, token, register) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    try {
+      const { data, error } = await supabase.rpc('set_device_push_binding', {
+        p_user_id: userId,
+        p_token: token,
+        p_register: register,
+      }).abortSignal(controller.signal);
+      return !error && data === true;
+    } catch (_error) {
+      return false;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
   async function registerForPushNotificationsAsync(userId) {
     const revision=authIdentity.current.revision;
-    const current=()=>!!userId&&authIdentity.current.userId===userId&&authIdentity.current.revision===revision;
+    const binding = devicePushBinding.current;
+    const current = () => !!userId && !binding.signingOut &&
+      authIdentity.current.userId === userId && authIdentity.current.revision === revision;
     try {
       if(!current())return null;
       if (!Device.isDevice) return null;
@@ -718,9 +742,16 @@ function MainApp() {
       if (!projectId) return null;
 
       const tokenData = await Notifications.getExpoPushTokenAsync({ projectId });
-      if(!current()||!tokenData.data)return null;
-      const {data,error}=await supabase.from('profiles').update({expo_push_token:tokenData.data}).eq('id',userId).select('id').maybeSingle();
-      return current()&&!error&&data?tokenData.data:null;
+      const token = tokenData.data;
+      if (!current() || !token) return null;
+      const register = binding.pending.then(() => {
+        if (!current()) return false;
+        binding.token = token;
+        return setDevicePushBinding(userId, token, true);
+      });
+      binding.pending = register.then(() => {});
+      const registered = await register;
+      return registered && current() ? token : null;
     } catch (_err) {
       return null;
     }
@@ -2017,13 +2048,17 @@ function MainApp() {
   }
 
   async function toggleNotificationPreference(field, newValue) {
-    if (!session?.user || !userProfile) return;
-    if (newValue) await registerForPushNotificationsAsync(session.user.id);
-    const { error } = await supabase.from('profiles').update({ [field]: newValue }).eq('id', session.user.id);
-    if (!error) {
-      setUserProfile({ ...userProfile, [field]: newValue });
-      await fetchPublicData();
+    const { userId, revision } = authIdentity.current;
+    if (!userId || userProfile?.id !== userId) return;
+    const { data, error } = await supabase.from('profiles')
+      .update({ [field]: newValue }).eq('id', userId).select(field).maybeSingle();
+    if (authIdentity.current.revision !== revision) return;
+    if (error || !data) {
+      Alert.alert('Could not save notification preference', 'Please try again.');
+      return;
     }
+    setUserProfile(profile => profile?.id === userId ? { ...profile, [field]: data[field] } : profile);
+    if (data[field]) await registerForPushNotificationsAsync(userId);
   }
 
   async function handleSubmitSuggestion() {
@@ -3054,7 +3089,25 @@ function MainApp() {
   }
 
   async function handleSignOut() {
-    await supabase.auth.signOut();
+    const binding = devicePushBinding.current;
+    if (binding.signingOut) return;
+    const { userId, revision } = authIdentity.current;
+    binding.signingOut = true;
+    try {
+      await binding.pending;
+      if (authIdentity.current.revision !== revision) return;
+      if (userId && binding.token) {
+        await setDevicePushBinding(userId, binding.token, false);
+      }
+      if (authIdentity.current.revision !== revision) return;
+      const { error } = await supabase.auth.signOut();
+      if (error) {
+        Alert.alert('Could not sign out', 'Please try again.');
+        return;
+      }
+    } finally {
+      binding.signingOut = false;
+    }
     setBlockedUserIds([]);
     setFollowedClubIds([]);
     setMatchFollows([]);setMatchFollowsLoaded(false);setOnlyFollowedMatches(false);

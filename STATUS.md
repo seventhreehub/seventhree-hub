@@ -1,14 +1,14 @@
 # STATUS (last updated 3 Dec 2026 by ChatGPT)
 
 ## Current position
-- **Phase 3 candidate is on `phase3-security-reliability`. Stable main is `267738f`.** The branch includes scoped membership and availability access, club push deduplication, cold-start tap handling, fractional standings and request reductions. The candidate passed an isolated integration run using Supabase Auth, PostgREST, PostgreSQL and the branch's Deno push function. A device-accessible test backend and the single native device round remain open. See [OWNER_TODO.md](OWNER_TODO.md).
+- **Phase 3 candidate is on `phase3-security-reliability`. Stable main is `267738f`.** The branch includes scoped membership and availability access, club push deduplication, cold-start tap handling, fractional standings and request reductions. The isolated integration run and owner Expo Go checks passed for the reported flows. The hosted test backend is available. Signed-build checks and external email delivery remain open. See [OWNER_TODO.md](OWNER_TODO.md).
 - Verified the prior Phase 3 candidate `1b23c7b` passed strict [GitHub Checks 46948577340](https://github.com/seventhreehub/seventhree-hub/actions/runs/46948577340). Entries below describe earlier phases unless stated otherwise.
 - Phase 0 changes (privacy, safety, push, account deletion) are live on Supabase and in GitHub.
 - **Owner iPhone testing on 2 Dec 2026: 13 tests passed, 1 partial (password recovery email link points to localhost). Request-loop fix: 6/6 owner regression tests passed; automated checks passed; API logs show a substantial reduction in requests. Not launch-ready.**
 - Dependencies (commit 3d5e633): expo ~58.1.0, expo-notifications ~58.1.10, expo-splash-screen ~58.0.15 added.
 - Automated checks (GitHub Actions, 1 Dec 2026): Expo Doctor 20/20; `expo install --check` was up to date in the earlier dependency run; Android export passed; iPhone export passed.
 - Security update (commit cd7cbcd): cross-spawn updated from 7.0.6 to 7.1.2 in package-lock.json only; package.json unchanged.
-- Security audit: 3 moderate minimatch findings remain; the critical cross-spawn finding is resolved.
+- The 3 December dependency audit traced 27 moderate dependency entries to two minimatch advisories. It reported zero high or critical findings.
 
 ## What the automated checks prove, and don't
 Prove: the code bundles for both platforms, imports and images resolve, config and package versions are valid, Hermes accepted the code.
@@ -17,6 +17,7 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 ## Open security audit findings
 - cross-spawn 7.1.2: updated to a patched version (patched from 7.1.0); the critical GHSA-ghv9-86vm-4v8m finding is no longer reported.
 - Fresh npm audit on 2 Dec 2026 reports 3 moderate, 0 high and 0 critical. Two minimatch advisories ([GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) and [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4)) propagate through `@expo/fingerprint@0.22.0` to Expo. It requires `minimatch ^10.2.6`; 11.0.8 or newer is needed for both advisories. Android and iOS Metro source maps contain neither minimatch nor cross-spawn. Keep the tested lockfile and reassess when Expo ships a compatible patch.
+- Rechecked on 3 Dec 2026. npm counts 27 affected dependency entries across the Expo package chain, with the same two moderate advisories at the root. The newest compatible Expo version is still 58.1.1 and its fingerprint package still requires minimatch 10.x. npm reports no available fix for this tree.
 - Do NOT run `npm audit fix --force` (it would downgrade Expo to 52).
 
 ## Recent changes
@@ -235,15 +236,22 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 ## Owner iPhone test follow-up — 3 December 2026
 
 - The owner reported that the guest checks and the other available Expo Go checks passed. Negative standings entry was partial because the iPhone's numeric keyboard did not offer a minus sign. The owner accepted that limitation, and decimal standings support remains in the candidate.
-- The owner reported that the on-screen keyboard covered the sign-in fields. The shared authentication scroll view now uses iOS keyboard insets to bring the active field above the keyboard. Retest email and password entry on the iPhone.
-- Created a disposable non-admin account in the isolated Phase 3 project and verified that it can sign in. It is ready for the owner's deletion test. The earlier hosted deletion smoke test passed.
+- The shared authentication scroll view now uses iOS keyboard insets to bring the active field above the keyboard. The owner passed the iPhone sign-in keyboard retest.
+- The owner passed the iPhone deletion test with the disposable non-admin account. The earlier hosted deletion smoke test also passed.
 - External confirmation and password-reset email require a configured sender. Signed-build push delivery remains a later check.
 
 ## Club navigation follow-up — 3 December 2026
 
 - Join requests appear in Clubs for managers with approval permissions. The Clubs tab and affected club cards show a red dot while requests await review.
 - Club announcements appear on Home with their existing audience, dismiss and delete controls. Announcement notification taps open Home and refresh announcements. Match availability alerts remain in Matches, with a shortcut from Home. The latest news preview appears on Home.
-- The owner can recheck the new locations, badge clearance and announcement dismissal in Expo Go. Check announcement notification taps in the signed-build round.
+- The owner reported that Join Requests in Clubs, announcements on Home, and fixtures, results and availability alerts in Matches all passed on iPhone. Badge clearance and announcement dismissal were not reported separately. Check announcement notification taps in the signed-build round.
+
+## Device push registration — 3 December 2026
+
+- Five synthetic accounts on the test backend shared one Expo device token. The migration clears shared entries and adds a unique index so each token can have one owner. The app registers the device to the current signed-in account and attempts to release that exact token before signing out. The next successful registration repairs a binding if sign-out cleanup could not reach the server.
+- Saving a notification preference updates only the signed-in profile and its local state, removing a full directory refresh.
+- Local PostgreSQL checks passed for duplicate cleanup, token transfer, idempotence, guest and account boundaries, sign-out, compatibility with profile updates and service-role cleanup. The migration was applied to the isolated hosted test project. A rolled-back check there confirmed registration, transfer and release with zero duplicate bindings after the migration. Client checks covered sign-out during registration and when the cleanup request fails.
+- Signed-build verification includes using two test accounts on one phone and checking who receives each alert. Push receipt polling remains open.
 
 ## Known gaps and decisions
 - Deleting an account deletes threads that person started, including others' replies.
