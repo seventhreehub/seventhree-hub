@@ -2,7 +2,7 @@
 
 The first Phase 3 source accepted on iPhone was `034c49a`. The development branch is `phase3-security-reliability`. Use the isolated test project for device testing. Keep access credentials out of messages and commits.
 
-The [PC guide](PHASE3_PC_TEST.txt) and double-click launcher are available on `main` in GitHub Desktop. Start with guest browsing, then use synthetic accounts to verify the signed-in flows.
+The [PC guide](PHASE3_PC_TEST.txt) and double-click launcher are available on `main` in GitHub Desktop. Check the **Changes** tab on the PC before pulling. Start with guest browsing, then use synthetic accounts to verify the signed-in flows.
 
 **iPhone passes recorded on 3 December 2026.** The sign-in keyboard, disposable account deletion, Join Requests in Clubs, announcements on Home, and fixtures, results and availability alerts in Matches all passed. Include any follow-up checks below in the next round for the affected features.
 
@@ -51,3 +51,5 @@ The `phase3-test` EAS profile creates an internal standalone build with its Java
 3. Complete the approved [legacy club photo transfer](RELEASE_AUDIT.md#legacy-club-photo-transfer). Verify access with an approved member, deny access to guests, and compare the event and scoresheet inventory with the pre-rollout checks.
 4. Configure and verify the live email sender, confirmation URL and recovery template. Obtain the CSF's review of the privacy wording before publishing it.
 5. Complete the consolidated phone checks and signed push checks, then distribute the approved app build. Review the exact cleanup list before removing any live test accounts or test posts.
+
+Set `SEVENTHREE_PHASE3_LIVE_READY=1` in the EAS **production** environment only after completing the live backend rollout and verifying the release checks. The build check blocks the production profile and any EAS profile targeting the live project until that environment setting is present. The PC launcher and Phase 3 internal profiles use the isolated test project.

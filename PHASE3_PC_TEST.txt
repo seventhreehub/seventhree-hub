@@ -1,6 +1,10 @@
 SEVENTHREE HUB - WINDOWS PC TEST GUIDE
 
-1. In GitHub Desktop, select seventhree-hub and click Fetch origin.
+1. In GitHub Desktop, select seventhree-hub and open the Changes tab.
+   If it lists files, note their names before pulling or discarding anything.
+   An earlier Expo prompt may have changed package.json or package-lock.json
+   or created tsconfig.json or expo-env.d.ts on this PC.
+   When the Changes tab is clear, click Fetch origin.
    Click Current branch and choose main.
    Click Pull origin if it appears.
 

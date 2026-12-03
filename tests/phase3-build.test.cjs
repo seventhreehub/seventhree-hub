@@ -71,11 +71,36 @@ test('Android Phase 3 builds require a Firebase app configuration file', t => {
   assert.equal(preflight({ EAS_BUILD_PLATFORM: 'android', GOOGLE_SERVICES_JSON: fixture }).status, 0);
 });
 
-test('other build profiles do not require Phase 3 configuration', () => {
+test('other build profiles can use an unrelated backend', () => {
   const result = spawnSync(process.execPath, [hook], {
-    env: { EAS_BUILD_PROFILE: 'production', EAS_BUILD_PLATFORM: 'ios' },
+    env: { EAS_BUILD_PROFILE: 'preview', EXPO_PUBLIC_SUPABASE_URL: env.EXPO_PUBLIC_PHASE3_SUPABASE_URL },
   });
   assert.equal(result.status, 0);
+});
+
+test('production and any other build against live are blocked before the rollout is verified', () => {
+  const liveEnv = {
+    EXPO_PUBLIC_PHASE3_TEST: '',
+    EXPO_PUBLIC_SUPABASE_URL: `https://${liveRef}.supabase.co/rest/v1/`,
+    EXPO_PUBLIC_SUPABASE_ANON_KEY: fixtureJwt('anon', liveRef),
+  };
+  for (const profile of ['production', 'preview', 'development']) {
+    const result = preflight({ ...liveEnv, EAS_BUILD_PROFILE: profile });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /live builds are paused/);
+  }
+  assert.equal(preflight({ EAS_BUILD_PROFILE: 'production' }).status, 1);
+  assert.equal(preflight({
+    ...liveEnv, EAS_BUILD_PROFILE: 'preview', EXPO_PUBLIC_SUPABASE_URL: `https://${liveRef}.supabase.co:443/`,
+  }).status, 1);
+
+  const verified = { ...liveEnv, EAS_BUILD_PROFILE: 'production', SEVENTHREE_PHASE3_LIVE_READY: '1' };
+  assert.equal(preflight(verified).status, 0);
+  assert.equal(preflight({ ...verified, EXPO_PUBLIC_PHASE3_TEST: '1' }).status, 1);
+  const adminKey = fixtureJwt('service_role', liveRef);
+  const withAdminKey = preflight({ ...verified, EXPO_PUBLIC_SUPABASE_ANON_KEY: adminKey });
+  assert.equal(withAdminKey.status, 1);
+  assert.equal((withAdminKey.stdout + withAdminKey.stderr).includes(adminKey), false);
 });
 
 test('the internal Android smoke build uses the isolated backend and can build without Firebase', () => {
