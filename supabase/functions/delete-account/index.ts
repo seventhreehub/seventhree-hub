@@ -36,13 +36,18 @@ Deno.serve(async (req) => {
 
   // Never let the last administrator delete themselves and lock everyone out
   const admins = new Set<string>();
-  const { data: roleRows } = await db.from('user_roles').select('user_id, roles');
-  (roleRows ?? []).forEach((r) => {
-    if ((r.roles ?? []).includes('admin')) admins.add(r.user_id);
+  const [approvedRoles, profiles] = await Promise.all([
+    db.from('user_roles').select('user_id').eq('status', 'approved').contains('roles', ['admin']),
+    db.from('profiles').select('id').contains('base_roles', ['admin']),
+  ]);
+  if (approvedRoles.error || profiles.error) {
+    return json({ error: 'Could not verify administrator access. Please try again.' }, 500);
+  }
+  (approvedRoles.data ?? []).forEach((r) => {
+    admins.add(r.user_id);
   });
-  const { data: profRows } = await db.from('profiles').select('id, base_roles');
-  (profRows ?? []).forEach((p) => {
-    if ((p.base_roles ?? []).includes('admin')) admins.add(p.id);
+  (profiles.data ?? []).forEach((p) => {
+    admins.add(p.id);
   });
   if (admins.has(caller) && admins.size === 1) {
     return json(
@@ -51,23 +56,28 @@ Deno.serve(async (req) => {
     );
   }
 
+  // Delete only the caller's flat photo folders. Read the first page again
+  // after each batch because successful removal shifts the remaining files.
+  try {
+    for (const bucket of ['discussion-photos', 'club-discussion-photos']) {
+      const photos = db.storage.from(bucket);
+      const pageSize = 100;
+      for (let attempt = 0; attempt < 20; attempt++) {
+        const { data: files, error: listError } = await photos.list(caller, { limit: pageSize });
+        if (listError || !files) throw new Error('Could not list account photos');
+        if (files.length === 0) break;
+        const { error: removeError } = await photos.remove(files.map((file) => `${caller}/${file.name}`));
+        if (removeError) throw new Error('Could not remove account photos');
+      }
+      const { data: remaining, error: verifyError } = await photos.list(caller, { limit: 1 });
+      if (verifyError || !remaining || remaining.length !== 0) throw new Error('Account photos remain');
+    }
+  } catch {
+    return json({ error: 'Could not finish removing your photos. Please try again or contact support.' }, 500);
+  }
+
   const { error: scrubErr } = await db.rpc('delete_user_data', { uid: caller });
   if (scrubErr) return json({ error: 'Could not remove your data. Please contact support.' }, 500);
-
-  // Photos live under a folder named after the user id
-  for (const bucket of ['discussion-photos', 'club-discussion-photos']) {
-    try {
-      const photos = db.storage.from(bucket);
-      for (let attempt = 0; attempt < 20; attempt++) {
-        const { data: files } = await photos.list(caller, { limit: 100 });
-        if (!files || files.length === 0) break;
-        const { error: rmErr } = await photos.remove(files.map((f) => `${caller}/${f.name}`));
-        if (rmErr || files.length < 100) break;
-      }
-    } catch (_error) {
-      // Continue with the remaining account data if Storage is unavailable.
-    }
-  }
 
   const { error: delErr } = await db.auth.admin.deleteUser(caller);
   if (delErr) return json({ error: 'Could not delete the account. Please contact support.' }, 500);

@@ -2,7 +2,7 @@
 
 The first Phase 3 source accepted on iPhone was `034c49a`. The development branch is `phase3-security-reliability`. Use the isolated test project for device testing. Keep access credentials out of messages and commits. Record schema changes in `supabase/migrations/` and verify them in isolation before any approved live rollout.
 
-The [PC guide](PHASE3_PC_TEST.txt) and double-click launcher are available on `main` in GitHub Desktop. Check the **Changes** tab on the PC before pulling. Start with guest browsing, then use synthetic accounts to verify the signed-in flows.
+The [PC guide](PHASE3_PC_TEST.txt) and double-click launcher are available on `main` in GitHub Desktop. Before pulling, open the **Changes** tab on your PC. If anything is listed, keep the files and review the names before pulling, especially `tsconfig.json` and changes to `package.json` or `package-lock.json`. Start with guest browsing, then use synthetic accounts to verify the signed-in flows.
 
 **iPhone passes recorded on 3 December 2026.** The sign-in keyboard, disposable account deletion, Join Requests in Clubs, announcements on Home, and fixtures, results and availability alerts in Matches all passed. Include any follow-up checks below in the next round for the affected features.
 
@@ -22,6 +22,7 @@ Run this round against the isolated Supabase test environment. Use Expo Go for s
 | Standings and fixtures | With a test team, add 2.5 points, apply a quick points adjustment and check the fraction, ranking and saved value after restarting. Automated checks cover negative points. Played rejects fractions. Points reject more than three decimal places. Check a scoped standings admin can edit only the assigned league. Confirm existing whole-number rows, fixture editing, scoring and follows still work. |
 | Native notification delivery | Receive an announcement, availability alert, result alert, targeted news alert and seller comment alert on opted-in test accounts only. Test one tap with the app open and each route from a fully closed app. An announcement tap opens Home. On one signed-build phone, sign out of the first test account and then sign in as a second test account. Send a targeted test alert to each account and confirm that only the currently signed-in account receives its alert. Confirm that settings and blocks suppress relevant alerts and private text stays off the lock screen. Verify local match reminders separately. |
 | Discussion photos | Use synthetic accounts to attach a photo to a club thread and to a reply. Check it opens for an approved teammate and disappears after switching to a guest or account outside the club. Pull to refresh in a thread to renew its photo links. Confirm public discussion photos, marketplace photos and fixture attachments (match photos and scoresheets) still display. |
+| Account deletion with photos | On the isolated project, give a disposable account a public discussion photo, a private club photo and a marketplace listing with its optional contact field filled in. Delete the account in Settings, then verify it cannot sign in. In the isolated dashboard, confirm its objects are gone from both buckets and its listing and contact records are gone. |
 | Shared links and moderation | From the installed test app, share a fixture, a listing and a discussion, then open each link with the app running and closed. Check that a guest cannot open a club-only thread and that switching accounts respects blocked members. Use the report dialog to block without filing a report. In Moderation, review a report, confirm removal and check the original content is gone. |
 | Native appearance and launch | Check splash, Android icon masks, Light/Dark/System and glass fallback. On throwaway accounts verify confirmation, reset-code delivery and password change after the email sender is configured. Verify privacy and terms links from the app and release listing. |
 | Live logos, fixtures and account access | The owner passed the live Expo Go check for club logos, fixtures and account access. The six attachments on Northern Fours – Round 6 are match photos and were checked in the app. |
@@ -41,11 +42,25 @@ The `phase3-test` EAS profile creates an internal standalone build with its Java
 
 ## Release decisions and access
 
-- **Email setup.** The isolated test project sends as `SevenThree Hub <seventhreehub@gmail.com>` through `smtp.gmail.com` on port `587`. Keep the dedicated Google App Password in Supabase. Both the confirmation message and the recovery message reached the controlled Gmail inbox. [Isolated SMTP settings](https://supabase.com/dashboard/project/djinsuxoqmbuxorfiqzd/auth/smtp)
+- **Email setup.** Both projects use `SevenThree Hub <seventhreehub@gmail.com>` for signup confirmation and recovery through Gmail SMTP. Keep the dedicated Google App Password in Supabase. Personal Gmail can stop sending above 500 emails in a day. Supabase's Auth email rate limit can be lower, so check its dashboard before opening public registration. The isolated signup reached Hotmail Junk during the owner test. The sender's overall spam reputation has not been measured. [Gmail limits](https://support.google.com/mail/answer/22839) · [Supabase Auth rate limits](https://supabase.com/docs/guides/auth/rate-limits)
 - **Email verification.** Live signup requires email confirmation. The live signup link confirmed a disposable account and returned to `https://seventhreehub.github.io/seventhree-hub/`. Sign-in was denied before confirmation and succeeded afterwards. The live reset email delivered the one-time code using `{{ .Token }}`. The owner completed the password-change flow on the isolated iPhone app. Review Gmail's sending limits ahead of public registration. [Supabase email templates](https://supabase.com/docs/guides/auth/auth-email-templates) · [Gmail sending limits](https://support.google.com/mail/answer/22839)
 - **Moderation coverage.** The SevenThree Hub owner handles reports in **More → Moderation** or **Global Admin → Reports**, including decisions on removals and dismissals. Confirm coverage when the owner is away and review the content-filtering process before store submission.
 - **Legal review.** Ask the Cycle Speedway Federation to verify the data-controller name, safeguarding wording, contact address and updated roster privacy. The published pages are already reachable. [Privacy notice](https://seventhreehub.github.io/seventhree-hub/privacy.html) · [Terms](https://seventhreehub.github.io/seventhree-hub/terms.html)
-- **Distribution.** Keep development at £0. Verify Apple nonprofit fee-waiver eligibility and Google Play registration costs before creating any paid account. Confirm a release approach that handles the Supabase Free project inactivity pause. Android icon assets are already configured. Physical appearance and native system-theme support still need verification.
+- **Distribution.** Keep development at £0. Verify Apple nonprofit fee-waiver eligibility and Google Play registration costs before creating any paid account. Supabase may pause low-activity Free projects after seven days. Both projects were active on 4 December. Resume the isolated project from the dashboard if it pauses between test rounds. Before public launch, decide whether to accept that interruption risk for live and monitor the dashboard, or fund a plan that prevents inactivity pauses. [Supabase project pausing](https://supabase.com/docs/guides/platform/free-project-pausing)
+
+## Manual database exports
+
+Run the Windows export weekly while the live project holds operational data, and again before a migration or cleanup. Use the existing PostgreSQL tools and the live project's Session pooler connection parameters. Keep the archive outside the repository in the private SevenThree Hub backups folder. Let `pg_dump` prompt for the database password instead of putting it in the command.
+
+From Command Prompt, substitute the host and username shown in Supabase **Connect → Session pooler** and a fresh filename:
+
+```bat
+pg_dump --host=POOLER_HOST --port=5432 --username=POOLER_USERNAME --dbname=postgres --password --format=custom --file="%USERPROFILE%\SevenThreeHub-Backups\SevenThreeHub_YYYY-MM-DD.dump"
+pg_restore --list "%USERPROFILE%\SevenThreeHub-Backups\SevenThreeHub_YYYY-MM-DD.dump"
+pg_restore --file=NUL "%USERPROFILE%\SevenThreeHub-Backups\SevenThreeHub_YYYY-MM-DD.dump"
+```
+
+Check that each command exits with code 0 using `echo %ERRORLEVEL%` immediately after it. Keep the export date and verification result with the private archive. Rehearse a restore into a separate disposable PostgreSQL database. Export Storage files separately when they need protecting. A database archive carries Storage metadata, while the objects themselves are separate. [Supabase backup guidance](https://supabase.com/docs/guides/platform/backups)
 
 ## Live rollout
 

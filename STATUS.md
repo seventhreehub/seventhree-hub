@@ -1,6 +1,6 @@
 # SevenThree Hub status
 
-Updated 3 December 2026. See the [development changelog](CHANGELOG.md) for earlier changes and evidence.
+Updated 4 December 2026. Phase 3 backend and signup email confirmation are live. The signed-device and native push rounds are still open. Next, apply the verified policy changes and test the revised account deletion with a disposable account. See the [development changelog](CHANGELOG.md) for earlier changes and evidence.
 
 ## Source and live backend
 
@@ -22,6 +22,8 @@ Updated 3 December 2026. See the [development changelog](CHANGELOG.md) for earli
 | Email | The owner completed isolated signup and password reset on iPhone after finding the signup email in Hotmail's Junk folder. The development app reminds users to check Junk or Spam. Live signup requires email confirmation. Disposable live tests verified that SevenThree Gmail delivers both confirmation and six-digit recovery emails, that sign-in is blocked before confirmation, and that the confirmation link returns to the Hub website and enables sign-in. Both live test accounts were deleted. |
 
 ## Open release checks
+
+- The isolated project passed rollback-only tests for public photo upload ownership, announcement deletion and marketplace updates. Live still needs the policy migrations. Live account deletion v2 scans both photo buckets, and listings and contacts cascade from the deleted profile. The isolated v3 stops deletion when photo cleanup fails. Its authenticated test with actual photos remains open.
 
 - Follow the [phone checklist](OWNER_TODO.md#one-consolidated-phone-round). The owner handles content reports. Keep the app-store submission, public Phase 3 privacy notice and approved live test-data cleanup on the [release checklist](RELEASE_AUDIT.md).
 - Phase 3 skips signed-in requests during guest startup. Follow normal live traffic before closing the historical permission-denied finding. Signed-device push delivery and the separately scoped legacy photo transfer remain open.

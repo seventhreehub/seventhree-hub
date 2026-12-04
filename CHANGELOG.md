@@ -302,3 +302,10 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - Supabase advisor: the two "public" views are intentionally security-definer; `is_admin`, `has_club_role`, `is_approved_club_member` must stay callable because database rules use them.
 - The live legacy backend can resend an announcement within 15 minutes. The Phase 3 staging candidate claims each announcement once.
 - App.js still contains most screen logic. Broader modularisation remains outside this Phase 3 batch.
+
+## Storage and access review — 4 December 2026
+
+- The live public photo bucket contains nine objects. All nine are in their original uploaders' folders. One fixture and one club post reference the bucket. Current uploads use a flat user folder for public discussions, fixture attachments and marketplace photos. The one legacy club attachment needs a private transfer before its old public copy is retired.
+- The isolated project passed a rollback-only RLS check for own-folder uploads, cross-folder and nested-folder denials, approved club-manager announcement deletion, and marketplace permissions for sellers, global admins and ordinary members. The two policies are recorded as migrations. The live migration confirmation expired.
+- The deployed delete-account v2 reads both photo buckets but can proceed after a Storage error. Live foreign keys cascade from account to profile to marketplace listings and listing contacts. Isolated v3 verifies that both folders are empty before deleting the login and checks only approved role-based administrators. Mock tests passed for batch cleanup, Storage errors, residual files and last-admin protection. The deployed isolated endpoint returns 401 without a JWT.
+- Both Supabase projects were active. The owner runbook records weekly manual database exports, the separate Storage backup requirement, Gmail's sending cap and the Free inactivity pausing policy. The npm audit reported two underlying moderate minimatch advisories, 30 affected package entries and no high or critical findings.

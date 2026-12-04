@@ -48,6 +48,21 @@ begin
   insert into public.discussion_posts(id,thread_id,author_id,body) values(test_post,restricted_thread,host,'Synthetic opening post');
   insert into public.marketplace_listings(id,seller_id,title,price,description) values(listing,host,'Store audit listing','£10','Synthetic description');
   insert into public.listing_contacts(listing_id,seller_id,contact) values(listing,host,'seller@example.test');
+  -- Exercise the Storage policy using transaction-local metadata only.
+  insert into storage.objects(bucket_id,name,owner_id)
+    values('discussion-photos',host::text || '/' || gen_random_uuid()::text || '.jpg',host::text);
+  begin
+    insert into storage.objects(bucket_id,name,owner_id)
+      values('discussion-photos',member::text || '/' || gen_random_uuid()::text || '.jpg',host::text);
+    raise exception 'Upload metadata allowed another member folder';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    insert into storage.objects(bucket_id,name,owner_id)
+      values('discussion-photos',host::text || '/nested/' || gen_random_uuid()::text || '.jpg',host::text);
+    raise exception 'Upload metadata allowed a nested folder';
+  exception when insufficient_privilege then null;
+  end;
   update public.marketplace_listings set is_sold=true where id=listing;
   assert exists(select 1 from public.marketplace_listings where id=listing and is_sold), 'Seller can mark listing sold';
   insert into public.club_announcements(id,club_id,author_id,title,body,target_roles)
@@ -81,6 +96,9 @@ begin
   assert exists(select 1 from public.club_announcements where id=announcement), 'Targeted member sees announcement';
   insert into public.club_announcement_dismissals(announcement_id,user_id) values(announcement,member);
   assert exists(select 1 from public.club_announcement_dismissals where announcement_id=announcement and user_id=member), 'Dismissal saved';
+  delete from public.club_announcements where id=announcement;
+  get diagnostics affected = row_count;
+  assert affected=0, 'Teammate cannot delete a notice they did not author';
   update public.profiles set notify_events=false where id=member;
   assert exists(select 1 from public.profiles where id=member and notify_events=false), 'Own notification preference saved';
   assert not exists(select 1 from public.profiles where id=host), 'Other account profile hidden';
@@ -108,10 +126,20 @@ begin
   update public.league_standings set league_points=-0.125 where id=standings;
   assert exists(select 1 from public.league_standings where id=standings and league_points=-0.125), 'Scoped standings supports fractions';
   reset role;
+  -- The seeded manager has scoped grants. Add a club role for this case only.
+  insert into public.user_roles(user_id,club_id,roles,status)
+    values(manager,host_club,array['manager']::public.user_role[],'approved');
+  set local role authenticated;
+  delete from public.club_announcements where id=announcement;
+  get diagnostics affected = row_count;
+  assert affected=1, 'Approved club manager can delete a notice';
+  reset role;
 
   perform set_config('request.jwt.claim.sub', admin::text, true);
   set local role authenticated;
   assert exists(select 1 from public.content_reports where id=report and status='open'), 'Moderator sees new report';
+  update public.marketplace_listings set is_sold=false where id=listing;
+  assert exists(select 1 from public.marketplace_listings where id=listing and not is_sold), 'Global admin can edit a listing';
   update public.content_reports set status='dismissed', resolved_by=admin, resolved_at=now() where id=report;
   assert exists(select 1 from public.content_reports where id=report and status='dismissed'), 'Moderator can resolve report';
   insert into public.news_posts(id,author_id,title,body,audience_type,audience_user_ids)
