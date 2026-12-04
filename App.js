@@ -28,6 +28,7 @@ import * as Device from 'expo-device';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import { supabase } from './supabase';
+import { AutomaticFixture, AutomaticSeason, automaticFormats } from './AutomaticStandings';
 import { adjustStandingsPoints, parseStandingsPoints } from './standingsPoints';
 import {
   useTheme,
@@ -317,6 +318,24 @@ function MainApp({ sharedContent }) {
   const [selectedStandingsLeague, setSelectedStandingsLeague] = useState(
     initialSortedLeagues[0] || 'North & Scotland League'
   );
+  const [automaticSelection, setAutomaticSelection] = useState(null);
+  const [automaticRefresh, setAutomaticRefresh] = useState(0);
+  const standingsLeagueEntry = leagueCatalog.find(league => league.name === selectedStandingsLeague);
+  const automaticLeagueId = selectedStandingsSeason >= 2027 && automaticFormats[selectedStandingsLeague]
+    ? standingsLeagueEntry?.id : null;
+  const automaticKey = automaticLeagueId ? automaticLeagueId + ':' + selectedStandingsSeason : null;
+  const automaticSeason = automaticKey && automaticSelection?.key === automaticKey ? automaticSelection.season : null;
+  const autoLookup = automaticKey && automaticSelection?.key === automaticKey ? automaticSelection : null;
+  const canUseManualStandings = !automaticKey || (autoLookup && !autoLookup.error && !automaticSeason?.automatic);
+  useEffect(() => {
+    if (activeSection !== 'standings' || !automaticLeagueId) return;
+    let current = true;
+    supabase.from('standings_seasons').select('*').eq('league_id', automaticLeagueId)
+      .eq('season_year', selectedStandingsSeason).maybeSingle().then(({ data, error }) => {
+        if (current) setAutomaticSelection({ key: automaticKey, season: data, error });
+      });
+    return () => { current = false; };
+  }, [activeSection, automaticLeagueId, automaticKey, selectedStandingsSeason, automaticRefresh]);
   const [addingStandingRow, setAddingStandingRow] = useState(false);
   const [stTeamName, setStTeamName] = useState('');
   const [stPlayed, setStPlayed] = useState('0');
@@ -3300,6 +3319,11 @@ function MainApp({ sharedContent }) {
   ];
   const followedMatchIds=new Set(matchFollows.map(f=>f.event_id));
   const activeMatchFollow=activeViewingMatch?matchFollows.find(f=>f.event_id===activeViewingMatch.id):null;
+  const automaticFixtureLeague = activeViewingMatch?.event_type === 'match' &&
+    activeViewingMatch.event_timestamp && new Date(activeViewingMatch.event_timestamp).getUTCFullYear() >= 2027 &&
+    automaticFormats[activeViewingMatch.competition]
+    ? leagueCatalog.find(league => league.name === activeViewingMatch.competition) : null;
+
   const matchesMyClubs = (ev) => (!onlyMyClubs || myFixtureClubIds.some((cid) => eventInvolvesClub(ev, cid))) && (!onlyFollowedMatches||followedMatchIds.has(ev.id));
 
   const upcomingMatches = allMatchEvents
@@ -4944,6 +4968,16 @@ function MainApp({ sharedContent }) {
                     </View>
                   )}
 
+                {automaticFixtureLeague && <AutomaticFixture
+                  key={activeViewingMatch.id + ':' + (session?.user?.id || 'guest')}
+                  styles={styles} fixture={activeViewingMatch} league={automaticFixtureLeague}
+                  canScore={canEditMatchOrLiveScore(activeViewingMatch)}
+                  canConfigure={!isGuest && !!session?.user?.id && hasGrant('manage_standings', null, automaticFixtureLeague.name)}
+                  onPublished={async notify => {
+                    if (notify) requestServerPush({ kind: 'match_result', event_id: activeViewingMatch.id });
+                    await fetchClubEventsAndAvailability();
+                  }} />}
+
                 {activeViewingMatch.match_report ? (
                   <View style={styles.secretaryBox}>
                     <Text style={styles.cardTag}>MATCH REPORT</Text>
@@ -5176,7 +5210,10 @@ function MainApp({ sharedContent }) {
             <View>
               <View style={styles.rowBetween}>
                 <Text style={styles.sectionTitle}>League Standings</Text>
-                <TouchableOpacity disabled={savingStandings} onPress={fetchLeagueStandings}>
+                <TouchableOpacity disabled={savingStandings} onPress={() => {
+                  fetchLeagueStandings();
+                  setAutomaticRefresh(value => value + 1);
+                }}>
                   <Text style={styles.backBtnText}>↻ Refresh</Text>
                 </TouchableOpacity>
               </View>
@@ -5227,6 +5264,18 @@ function MainApp({ sharedContent }) {
                 }} />
               <SearchPicker label="League" options={activeRegionLeaguesSorted.map(name => ({id:name,label:name}))}
                 selected={selectedStandingsLeague} onSelect={name=>{if(!standingsWriteBusy.current){resetStandingDraft();setSelectedStandingsLeague(name);}}} />
+              {automaticKey && !autoLookup &&
+                <Text style={styles.cardSub}>Checking standings mode…</Text>}
+              {!!autoLookup?.error && <Text style={styles.cardSub}>Standings mode is unavailable. Refresh to try again.</Text>}
+              {automaticKey && autoLookup && !autoLookup.error && <AutomaticSeason
+                key={automaticKey + ':' + String(!!automaticSeason?.automatic) + ':' + (session?.user?.id || 'guest') + ':' + automaticRefresh}
+                styles={styles} season={automaticSeason} league={standingsLeagueEntry} year={selectedStandingsSeason}
+                canManage={!isGuest && !!session?.user?.id && canManageSelectedStandings}
+                clubs={clubs} SearchPicker={SearchPicker} onChanged={() => {
+                  resetStandingDraft();
+                  setAutomaticRefresh(value => value + 1);
+                }} />}
+              {canUseManualStandings && <>
               {!isGuest&&canManageSelectedStandings&&(
                 <TouchableOpacity style={styles.primaryBtn} disabled={savingStandings}
                   onPress={()=>{if(addingStandingRow)resetStandingDraft();else{resetStandingDraft();setAddingStandingRow(true);}}}>
@@ -5362,6 +5411,7 @@ function MainApp({ sharedContent }) {
                   ))
                 )}
               </View>
+              </>}
             </View>
           )}
 
