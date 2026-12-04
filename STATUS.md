@@ -2,6 +2,10 @@
 
 Updated 3 December 2026. See the [development changelog](CHANGELOG.md) for earlier changes and evidence.
 
+## Automatic standings
+
+The `feature/automatic-standings` branch implements opt-in standings from 2027 for North & Scotland League and Northern Fours. The migrations are installed on the isolated test project. The 2026 live data remains manual pending reconciliation. [Handover and acceptance checklist](AUTOMATIC_STANDINGS.md)
+
 ## Source and live backend
 
 - `main` contains the Phase 3 source. The `pre-phase3-stable` tag points to `267738f`, the last Phase 2 source accepted after device testing and independent CI. [Rollback tag](https://github.com/seventhreehub/seventhree-hub/tree/pre-phase3-stable)
