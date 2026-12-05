@@ -2,6 +2,10 @@
 
 Updated 3 December 2026. See the [development changelog](CHANGELOG.md) for earlier changes and evidence.
 
+## International club directory
+
+The directory branch replaces the Australia and Poland placeholders with country-filtered club hubs. The seed adds four South Australian clubs and nine Polish entrants from the 2026 Leszno draw while preserving the two national squads. The complete seed and the country filters passed isolated testing.
+
 ## Source and live backend
 
 - `main` contains the Phase 3 source. The `pre-phase3-stable` tag points to `267738f`, the last Phase 2 source accepted after device testing and independent CI. [Rollback tag](https://github.com/seventhreehub/seventhree-hub/tree/pre-phase3-stable)
