@@ -4710,13 +4710,13 @@ function MainApp({ sharedContent }) {
                   style={[styles.toggleBtn, matchCentreTab === 'upcoming' && styles.toggleBtnActive]}
                   onPress={() => setMatchCentreTab('upcoming')}
                 >
-                  <Text style={styles.toggleText}>Upcoming ({upcomingMatches.length})</Text>
+                  <Text style={styles.toggleText}>Upcoming</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[styles.toggleBtn, matchCentreTab === 'past' && styles.toggleBtnActive]}
                   onPress={() => setMatchCentreTab('past')}
                 >
-                  <Text style={styles.toggleText}>Past Matches ({allPastMatches.length})</Text>
+                  <Text style={styles.toggleText}>Past Matches</Text>
                 </TouchableOpacity>
               </View>
 
