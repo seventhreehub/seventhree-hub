@@ -28,6 +28,7 @@ import * as Device from 'expo-device';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import { supabase } from './supabase';
+import { clubsForDirectory } from './clubDirectory';
 import { adjustStandingsPoints, parseStandingsPoints } from './standingsPoints';
 import {
   useTheme,
@@ -3773,6 +3774,26 @@ function MainApp({ sharedContent }) {
     );
   }
 
+  function renderDirectoryClubCards(directoryClubs) {
+    if (!directoryClubs.length) return <Text style={styles.cardSub}>No clubs listed yet.</Text>;
+    return directoryClubs.map(club => (
+      <TouchableOpacity key={club.id} style={styles.card} onPress={() => {
+        setRosterRoleFilter('all');
+        setViewingClub(club);
+        fetchClubEventsAndAvailability();
+      }}>
+        <View style={styles.rowBetween}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+            <ClubBadge name={club.name} logoUrl={clubLogoUrl(club.id)} size={44} />
+            <Text style={[styles.cardTitle, { flex: 1 }]}>{club.name}</Text>
+          </View>
+          <Text style={styles.backBtnText}>Open Club Hub →</Text>
+        </View>
+        {!!club.track_address && <Text style={styles.cardSub}>{club.track_address}</Text>}
+      </TouchableOpacity>
+    ));
+  }
+
   function renderClubHubView(backLabel) {
     const secretaries = getClubLeaders(viewingClub.id, 'club_secretary');
     const managers = getClubLeaders(viewingClub.id, 'manager');
@@ -5495,9 +5516,9 @@ function MainApp({ sharedContent }) {
             <View>
               <Text style={styles.sectionTitle}>Club Directory</Text>
               {[
-                { name: 'United Kingdom', sub: '4 CSF Regions (30 Clubs) & Home Nations Squads' },
-                { name: 'Australia', sub: 'Cycle Speedway Australia — Coming soon' },
-                { name: 'Poland', sub: 'CS Polska — Coming soon' },
+                { name: 'United Kingdom', sub: 'CSF regions and home nations squads' },
+                { name: 'Australia', sub: 'Cycle Speedway Australia' },
+                { name: 'Poland', sub: 'CS Polska' },
               ].map((country) => (
                 <TouchableOpacity
                   key={country.name}
@@ -5514,7 +5535,7 @@ function MainApp({ sharedContent }) {
             </View>
           )}
 
-          {activeSection === 'directory' && selectedCountry && !selectedClubRegion && (
+          {activeSection === 'directory' && selectedCountry && !selectedClubRegion && !viewingClub && !managingClub && (
             <View>
               <TouchableOpacity style={styles.backBtn} onPress={() => setSelectedCountry(null)}>
                 <Text style={styles.backBtnText}>← Back to Countries</Text>
@@ -5522,9 +5543,7 @@ function MainApp({ sharedContent }) {
               <Text style={styles.sectionTitle}>{selectedCountry}</Text>
               {selectedCountry === 'United Kingdom' ? (
                 UK_REGIONS.map((region) => {
-                  const count = clubs.filter(
-                    (c) => c.region === region && c.name !== 'Australia' && c.name !== 'Poland'
-                  ).length;
+                  const count = clubsForDirectory(clubs, selectedCountry, region).length;
                   return (
                     <TouchableOpacity
                       key={region}
@@ -5543,10 +5562,7 @@ function MainApp({ sharedContent }) {
                   );
                 })
               ) : (
-                <View style={styles.card}>
-                  <Text style={styles.cardTitle}>{selectedCountry} Clubs</Text>
-                  <Text style={styles.cardSub}>Regional divisions coming soon.</Text>
-                </View>
+                renderDirectoryClubCards(clubsForDirectory(clubs, selectedCountry))
               )}
             </View>
           )}
@@ -5557,35 +5573,12 @@ function MainApp({ sharedContent }) {
                 <Text style={styles.backBtnText}>← Back to {selectedCountry} Regions</Text>
               </TouchableOpacity>
               <Text style={styles.sectionTitle}>{selectedClubRegion}</Text>
-              {clubs
-                .filter(
-                  (c) =>
-                    c.region === selectedClubRegion &&
-                    c.name !== 'Australia' &&
-                    c.name !== 'Poland'
-                )
-                .map((club) => (
-                  <TouchableOpacity
-                    key={club.id}
-                    style={styles.card}
-                    onPress={() => {
-                      setRosterRoleFilter('all');
-                      setViewingClub(club);
-                      fetchClubEventsAndAvailability();
-                    }}
-                  >
-                    <View style={styles.rowBetween}>
-                      <View style={{flexDirection:'row',alignItems:'center',gap:10,flex:1}}><ClubBadge name={club.name} logoUrl={clubLogoUrl(club.id)} size={44}/><Text style={[styles.cardTitle,{flex:1}]}>{club.name}</Text></View>
-                      <Text style={styles.backBtnText}>Open Club Hub →</Text>
-                    </View>
-                    <Text style={styles.cardSub}>{club.track_address}</Text>
-                  </TouchableOpacity>
-                ))}
+              {renderDirectoryClubCards(clubsForDirectory(clubs, selectedCountry, selectedClubRegion))}
             </View>
           )}
 
           {activeSection === 'directory' && viewingClub && !managingClub &&
-            renderClubHubView(`← Back to ${selectedClubRegion || 'Directory'}`)}
+            renderClubHubView(`← Back to ${selectedClubRegion || selectedCountry || 'Directory'}`)}
           {activeSection === 'directory' && managingClub && renderManageClubView()}
 
           {/* SECTION 5: CS MARKETPLACE */}
