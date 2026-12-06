@@ -3,6 +3,7 @@
 // Everything else they created (posts, listings, memberships...) is removed
 // automatically by the database when the login is deleted.
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { completeDeletion, LIST_LIMIT, referencesUserAttachment } from './cleanup.ts';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -30,47 +31,74 @@ Deno.serve(async (req) => {
   } catch {
     return json({ error: 'Bad request' }, 400);
   }
-  if (body.confirm !== 'DELETE') return json({ error: 'Deletion was not confirmed.' }, 400);
+  if (body?.confirm !== 'DELETE') return json({ error: 'Deletion was not confirmed.' }, 400);
 
   const db = createClient(url, serviceKey, { auth: { persistSession: false } });
 
-  // Never let the last administrator delete themselves and lock everyone out
-  const admins = new Set<string>();
-  const { data: roleRows } = await db.from('user_roles').select('user_id, roles');
-  (roleRows ?? []).forEach((r) => {
-    if ((r.roles ?? []).includes('admin')) admins.add(r.user_id);
-  });
-  const { data: profRows } = await db.from('profiles').select('id, base_roles');
-  (profRows ?? []).forEach((p) => {
-    if ((p.base_roles ?? []).includes('admin')) admins.add(p.id);
-  });
-  if (admins.has(caller) && admins.size === 1) {
-    return json(
-      { error: 'You are the only administrator. Make someone else an admin before deleting this account.' },
-      409,
-    );
-  }
-
-  const { error: scrubErr } = await db.rpc('delete_user_data', { uid: caller });
-  if (scrubErr) return json({ error: 'Could not remove your data. Please contact support.' }, 500);
-
-  // Photos live under a folder named after the user id
-  for (const bucket of ['discussion-photos', 'club-discussion-photos']) {
-    try {
-      const photos = db.storage.from(bucket);
-      for (let attempt = 0; attempt < 20; attempt++) {
-        const { data: files } = await photos.list(caller, { limit: 100 });
-        if (!files || files.length === 0) break;
-        const { error: rmErr } = await photos.remove(files.map((f) => `${caller}/${f.name}`));
-        if (rmErr || files.length < 100) break;
-      }
-    } catch (_error) {
-      // Continue with the remaining account data if Storage is unavailable.
+  try {
+    // Read all pages and fail closed on lookup errors. One user can hold
+    // administrative roles in both stores, so deduplicate by account ID.
+    const admins = new Set<string>();
+    for (let offset = 0;; offset += LIST_LIMIT) {
+      const { data, error } = await db.from('user_roles').select('user_id, roles')
+        .contains('roles', ['admin']).eq('status', 'approved').order('user_id').order('id').range(offset, offset + LIST_LIMIT - 1);
+      if (error || !data) throw new Error('Could not read account roles.');
+      for (const row of data) admins.add(row.user_id);
+      if (data.length < LIST_LIMIT) break;
     }
+    for (let offset = 0;; offset += LIST_LIMIT) {
+      const { data, error } = await db.from('profiles').select('id, base_roles')
+        .contains('base_roles', ['admin']).order('id').range(offset, offset + LIST_LIMIT - 1);
+      if (error || !data) throw new Error('Could not read profile roles.');
+      for (const row of data) admins.add(row.id);
+      if (data.length < LIST_LIMIT) break;
+    }
+    if (admins.has(caller) && admins.size === 1) {
+      return json(
+        { error: 'You are the only administrator. Make someone else an admin before deleting this account.' },
+        409,
+      );
+    }
+
+    const result = await completeDeletion(caller, {
+      protectedFixture: async () => {
+        for (let offset = 0;; offset += LIST_LIMIT) {
+          const { data, error } = await db.from('club_events').select('id, scoresheet_urls')
+            .not('scoresheet_urls', 'is', null).order('id').range(offset, offset + LIST_LIMIT - 1);
+          if (error || !data) throw new Error('Could not verify fixture attachments.');
+          if (data.some((row) => (row.scoresheet_urls ?? []).some(
+            (value: string) => referencesUserAttachment(value, caller),
+          ))) return true;
+          if (data.length < LIST_LIMIT) return false;
+        }
+      },
+      list: async (bucket) => {
+        const { data, error } = await db.storage.from(bucket)
+          .list(caller, { limit: LIST_LIMIT, sortBy: { column: 'name', order: 'asc' } });
+        if (error || !data) throw new Error('Could not verify account photos.');
+        return data;
+      },
+      remove: async (bucket, paths) => {
+        const { error } = await db.storage.from(bucket).remove(paths);
+        if (error) throw new Error('Could not remove account photos.');
+      },
+      scrub: async () => {
+        const { error } = await db.rpc('delete_user_data', { uid: caller });
+        if (error) throw new Error('Could not remove account data.');
+      },
+      deleteLogin: async () => {
+        const { error } = await db.auth.admin.deleteUser(caller);
+        if (error) throw new Error('Could not delete the login.');
+      },
+    });
+
+    if (result === 'protected-fixture') {
+      return json({
+        error: 'Your account has an official fixture attachment. Please contact support to arrange deletion without losing the match record.',
+      }, 409);
+    }
+    return json({ ok: true });
+  } catch {
+    return json({ error: 'Account deletion could not be completed. Please retry or contact support.' }, 500);
   }
-
-  const { error: delErr } = await db.auth.admin.deleteUser(caller);
-  if (delErr) return json({ error: 'Could not delete the account. Please contact support.' }, 500);
-
-  return json({ ok: true });
 });
