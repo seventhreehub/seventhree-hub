@@ -7,6 +7,9 @@ Expo APIs can change between SDK releases. Before writing any code that touches 
 1. Read the major version of the `expo` package in `package.json`.
 2. Fetch the matching versioned docs: `https://docs.expo.dev/versions/v<major>.0.0/`
 3. For anything else, fetch https://docs.expo.dev/llms.txt and follow the index to the relevant documentation.
+4. Use the official Expo skills when available. Use Context7 for versions and examples from other dependencies, and cross-check behaviour against the installed version and vendor documentation.
+
+Keep changes focused. For behaviour changes, reproduce the issue or add a failing check when practical, then verify the fix. Use the isolated backend or synthetic data for write tests. See [development tooling](DEVELOPMENT.md) for the browser and device checks.
 
 ## Commands
 

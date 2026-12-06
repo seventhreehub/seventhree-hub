@@ -2,6 +2,10 @@
 
 Updated 3 December 2026. See the [development changelog](CHANGELOG.md) for earlier changes and evidence.
 
+## Development tooling
+
+The development tooling branch adds automated public website checks and Dependabot configuration, and prepares a local Android guest smoke flow. Use the existing GitHub and Supabase connections. [Developer setup and owner actions](DEVELOPMENT.md)
+
 ## Source and live backend
 
 - `main` contains the Phase 3 source. The `pre-phase3-stable` tag points to `267738f`, the last Phase 2 source accepted after device testing and independent CI. [Rollback tag](https://github.com/seventhreehub/seventhree-hub/tree/pre-phase3-stable)

@@ -4,6 +4,8 @@ node_modules/
 dist/
 web-build/
 *.log
+/e2e/site/playwright-report/
+/e2e/site/test-results/
 .env
 .env.*
 !.env.example
