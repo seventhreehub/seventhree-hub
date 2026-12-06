@@ -56,6 +56,7 @@ import { HomeDashboard, BottomDock, HubIcon, FixtureCard, MonthHeader, AuthBrand
 import { BlurTargetView } from 'expo-blur';
 import { selectHaptic, useGlassPreferences } from './GlassSurface';
 import { PRIVACY_SECTIONS, TERMS_SECTIONS } from './legal';
+import { getPreviewDonationPage } from './donationLink';
 
 function SearchPicker({ label, options, selected, onSelect, multiple = false }) {
   const {BRAND,styles,mode}=useTheme();
@@ -115,18 +116,10 @@ const STANDINGS_SEASONS = [CURRENT_YEAR - 1, CURRENT_YEAR, CURRENT_YEAR + 1];
 const NEWS_CATEGORIES = ['General', 'Rules', 'Events', 'Cancellations'];
 const REMINDER_PREFIX = 'sth-reminder:';
 
-function getDonationPage(value) {
-  if (!value) return null;
-  try {
-    const url = new URL(value.trim());
-    return url.protocol === 'https:' && !url.username && !url.password ? url.href : null;
-  } catch {
-    return null;
-  }
-}
-
-const TEST_DONATION_PAGE = process.env.EXPO_PUBLIC_PHASE3_TEST === '1' ? 'https://brillay.com/seventhreehub' : null;
-const DONATION_PAGE = getDonationPage(process.env.EXPO_PUBLIC_DONATION_URL || TEST_DONATION_PAGE);
+const DONATION_PAGE = getPreviewDonationPage(
+  process.env.EXPO_PUBLIC_PHASE3_TEST,
+  process.env.EXPO_PUBLIC_DONATION_URL,
+);
 
 async function selectPhotos(options) {
   try {
