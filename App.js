@@ -2651,25 +2651,16 @@ function MainApp({ sharedContent }) {
         Alert.alert('Could not upload photo', 'Choose the photo again or remove it to post without a photo.');
         return;
       }
-      const { data: threadData, error } = await supabase.from('discussion_threads')
-        .insert({ channel_id: channel.id, author_id: userId, title: newThreadTitle.trim() })
-        .select()
-        .single();
+      const { data: threadData, error } = await supabase.rpc('create_discussion_with_first_post', {
+        p_channel_id: channel.id,
+        p_title: newThreadTitle.trim(),
+        p_body: newThreadFirstPost.trim(),
+        p_image_url: uploadedImageUrl,
+      }).single();
       if (authIdentity.current.revision !== revision) return;
       if (error || !threadData) {
-        Alert.alert('Could not create discussion', 'Please try again.');
-        return;
-      }
-      const { error: postError } = await supabase.from('discussion_posts').insert({
-        thread_id: threadData.id,
-        author_id: userId,
-        body: newThreadFirstPost.trim(),
-        image_url: uploadedImageUrl,
-      });
-      if (authIdentity.current.revision !== revision) return;
-      if (postError) {
-        Alert.alert('Could not save the first post', 'The discussion was created. Open it to add the first post again.');
-        await openChannel(channel);
+        Alert.alert('Could not create discussion', error?.message === 'Please reword this text before posting.'
+          ? error.message : 'Please try again.');
         return;
       }
       await recordAuditLog(
@@ -2829,7 +2820,8 @@ function MainApp({ sharedContent }) {
       });
       if (authIdentity.current.revision !== revision || threadReadRequest.current !== request) return;
       if (error) {
-        Alert.alert('Could not send reply', 'Please try again.');
+        Alert.alert('Could not send reply', error.message === 'Please reword this text before posting.'
+          ? error.message : 'Please try again.');
         return;
       }
       setReplyText('');
