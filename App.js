@@ -56,6 +56,8 @@ import { HomeDashboard, BottomDock, HubIcon, FixtureCard, MonthHeader, AuthBrand
 import { BlurTargetView } from 'expo-blur';
 import { selectHaptic, useGlassPreferences } from './GlassSurface';
 import { PRIVACY_SECTIONS, TERMS_SECTIONS } from './legal';
+import { Featured } from './src/featured/Featured';
+import FeaturedEditor from './src/featured/FeaturedEditor';
 
 function SearchPicker({ label, options, selected, onSelect, multiple = false }) {
   const {BRAND,styles,mode}=useTheme();
@@ -97,6 +99,7 @@ const GRANT_OPTIONS = [
   {id:'manage_fixtures',label:'Manage fixtures',scopes:['club','league','region','global']},
   {id:'manage_standings',label:'Manage standings',scopes:['league','region','global']},
   {id:'post_news',label:'Post news',scopes:['global']},
+  {id:'manage_featured_content',label:'Manage Featured Content',scopes:['global']},
   {id:'moderate_content',label:'Moderate content',scopes:['global']},
   {id:'manage_members',label:'Manage membership requests and roles',scopes:['club','region','global']},
   {id:'manage_clubs',label:'Manage club contact details',scopes:['club','region','global']},
@@ -239,6 +242,7 @@ function MainApp({ sharedContent }) {
   const slideAnim = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
   const pageMotion=useRef(new Animated.Value(1)).current;
   const mainScroll=useRef(null);
+  const [featuredRefresh,setFeaturedRefresh]=useState(0);
   const [reduceMotion,setReduceMotion]=useState(true);
   const [keyboardVisible,setKeyboardVisible]=useState(false);
   const blurTarget=useRef(null);
@@ -602,6 +606,7 @@ function MainApp({ sharedContent }) {
       }
       if (sectionKey === 'settings') setSettingsSubPage('menu');
       if (sectionKey === 'news') fetchNews();
+      if (sectionKey === 'manage_featured') fetchAdminGrants();
       if (sectionKey === 'moderation') fetchAdminReports();
       if (sectionKey === 'admin') {
         setSelectedAdminUser(null);
@@ -1285,6 +1290,7 @@ function MainApp({ sharedContent }) {
   }
   const canModerate=hasGrant('moderate_content');
   const canPostNews=hasGrant('post_news');
+  const canManageFeatured=!isGuest&&!!activeUserId&&hasGrant('manage_featured_content');
   const canManageSelectedStandings=!!selectedStandingsLeague&&hasGrant('manage_standings',null,selectedStandingsLeague);
   function isApprovedMemberOfClub(clubId) {
     if (isGlobalAdmin) return true;
@@ -2766,6 +2772,7 @@ function MainApp({ sharedContent }) {
       if (target.kind === 'match') opened = await openMatchById(target.id, current);
       if (target.kind === 'marketplace') opened = await openListingById(target.id, { current });
       if (target.kind === 'thread') opened = await openThreadById(target.id, current);
+      if (target.kind === 'club' || target.kind === 'league') opened = openFeaturedAssociation(target.kind,target.id,false);
     } catch (_error) {
       // Use the same message for missing, restricted and unavailable content.
     }
@@ -3229,6 +3236,7 @@ function MainApp({ sharedContent }) {
   }
 
   async function handleRefresh() {
+    if (activeSection === 'featured') { setFeaturedRefresh(value => value + 1); return; }
     setRefreshing(true);
     try {
       await Promise.all([
@@ -3440,6 +3448,7 @@ function MainApp({ sharedContent }) {
     { key: 'home', label: 'Home', icon: 'home' },
     { key: 'hub', label: 'Results & Match Centre', icon: 'calendar' },
     { key: 'news', label: 'News & Notices', icon: 'news' },
+    { key: 'featured', label: 'Featured', icon: 'news' },
     { key: 'standings', label: 'League Standings', icon: 'trophy' },
     { key: 'my_clubs', label: 'My Clubs', icon: 'clubs', count: userClubMemberships.length },
     { key: 'directory', label: 'Club Directory', icon: 'directory' },
@@ -3450,6 +3459,42 @@ function MainApp({ sharedContent }) {
   if (isGlobalAdmin && !isGuest) {
     drawerMenuItems.push({ key: 'admin', label: 'Global Admin', icon: 'admin' });
   } else if(canModerate&&!isGuest) drawerMenuItems.push({key:'moderation',label:'Moderation',icon:'admin'});
+
+  if (canManageFeatured) drawerMenuItems.push({key:'manage_featured',label:'Manage Featured Content',icon:'admin'});
+
+  function openFeaturedAssociation(kind,id,notify = true) {
+    if (kind === 'match') {
+      const match = allMatchEvents.find(event => event.id === id);
+      if (match) { navigateToSection('hub'); openMatchDetail(match); return true; }
+    }
+    if (kind === 'club') {
+      const club = clubs.find(item => item.id === id);
+      if (club) {
+        navigateToSection('directory');
+        setSelectedCountry('United Kingdom');
+        setSelectedClubRegion(club.region);
+        setRosterRoleFilter('all');
+        setViewingClub(club);
+        return true;
+      }
+    }
+    if (kind === 'league') {
+      const league = leagueCatalog.find(item => item.id === id);
+      if (league) {
+        if (league.in_standings) {
+          navigateToSection('standings');
+          setSelectedStandingsRegion(league.standings_group);
+          setSelectedStandingsLeague(league.name);
+        } else {
+          navigateToSection('hub');
+          setLeagueCategoryFilter(league.standings_group || getCompetitionCategory(league.name));
+        }
+        return true;
+      }
+    }
+    if (notify) Alert.alert('Related content unavailable', 'Return to Featured or browse the Hub.');
+    return false;
+  }
 
   // Signed-in members see only fixtures relevant to their approved or followed
   // clubs, or a match they have marked Going. Guests retain a public preview.
@@ -4542,6 +4587,20 @@ function MainApp({ sharedContent }) {
               hapticsEnabled={hapticsEnabled}
             />
           ))}
+          {activeSection === 'featured' && <Featured key={activeUserId || 'guest'}
+            canManage={canManageFeatured} onManage={() => navigateToSection('manage_featured')}
+            onRelated={openFeaturedAssociation} scrollTop={() => mainScroll.current?.scrollTo({y:0,animated:false})}
+            refreshKey={featuredRefresh} />}
+          {activeSection === 'manage_featured' && canManageFeatured && <FeaturedEditor key={activeUserId}
+            isAdmin={isGlobalAdmin} Picker={SearchPicker} clubs={clubs} matches={allMatchEvents} leagues={leagueCatalog}
+            scrollTop={() => mainScroll.current?.scrollTo({y:0,animated:false})}
+            onBack={() => navigateToSection('featured')} />}
+          {activeSection === 'manage_featured' && !canManageFeatured && <View style={styles.card}>
+            <Text style={styles.cardSub}>You do not have Featured editing access.</Text>
+            <TouchableOpacity accessibilityRole="button" onPress={() => navigateToSection('featured')}>
+              <Text style={styles.backBtnText}>Back to Featured</Text>
+            </TouchableOpacity>
+          </View>}
           {/* SECTION 1: MATCH CENTRE & RESULTS */}
           {activeSection === 'news' && (
             <View>

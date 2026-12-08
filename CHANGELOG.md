@@ -302,3 +302,7 @@ Don't prove: the app runs correctly; sign-in, database rules, server functions, 
 - Supabase advisor: the two "public" views are intentionally security-definer; `is_admin`, `has_club_role`, `is_approved_club_member` must stay callable because database rules use them.
 - The live legacy backend can resend an announcement within 15 minutes. The Phase 3 staging candidate claims each announcement once.
 - App.js still contains most screen logic. Broader modularisation remains outside this Phase 3 batch.
+
+## 8 December 2026 · Featured development
+
+- Added a curated Featured section across the app and GitHub Pages with one Supabase editorial workflow. Added a standalone editorial grant, audit entries, publication windows and independent opt-in provider players. See the [Featured handover](FEATURED_HANDOVER.md).
