@@ -1,3 +1,4 @@
+import { fixtureDisplay } from './fixtureTimes.mjs';
 import React,{useRef,useEffect,useState} from 'react';
 import {View,Text,StyleSheet,Pressable,Animated,Image} from 'react-native';
 import {DARK,LIGHT,useTheme} from './theme';
@@ -86,12 +87,11 @@ function ClubMark({name,index,logoUrl}){
   const {mode}=useTheme();const {s}=HUB_STYLES[mode];
   return <View style={s.team}><ClubBadge name={name} logoUrl={logoUrl} alternate={index%2===1}/><Text style={s.teamName} numberOfLines={2}>{name}</Text></View>;
 }
-export function HomeDashboard({guest,name,match,matchNames,matchLogos=[],hasInterests,latestNews,announcements,availabilityCount=0,navigate,openMatch,hapticsEnabled}){
+export function HomeDashboard({viewerZone,guest,name,match,matchNames,matchLogos=[],hasInterests,latestNews,announcements,availabilityCount=0,navigate,openMatch,hapticsEnabled}){
   const {BRAND,mode}=useTheme();const {s}=HUB_STYLES[mode];
-  const date=match?.event_timestamp?new Date(match.event_timestamp):null;
-  const dateValid=date&&Number.isFinite(date.getTime());
-  const time=dateValid?date.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):'TBC';
-  const day=dateValid?date.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'}):'Date TBC';
+  const display=fixtureDisplay(match,viewerZone);
+  const time=display.time||'TBC';
+  const day=display.shortDate||display.compact;
   return <View style={s.dashboard}>
     <View style={s.intro}>
       <Text style={s.eyebrow}>YOUR CYCLE SPEEDWAY COMMUNITY</Text>
@@ -104,7 +104,7 @@ export function HomeDashboard({guest,name,match,matchNames,matchLogos=[],hasInte
       <View pointerEvents="none" style={s.featureGlow}/>
       <View style={s.between}><Text style={s.eyebrow}>{guest?'NEXT FIXTURE':'YOUR NEXT FIXTURE'}</Text><HubIcon name="arrow" color={BRAND.accent}/></View>
       {match?<><Text style={s.caption}>{match.competition||'Cycle Speedway fixture'}</Text>
-      {matchNames.length===2?<View style={s.matchLine}><ClubMark name={matchNames[0]} index={0} logoUrl={matchLogos[0]}/><View style={s.matchClock}><Text style={s.time}>{time}</Text><Text style={s.caption}>{day}</Text></View><ClubMark name={matchNames[1]} index={1} logoUrl={matchLogos[1]}/></View>:<View style={{paddingVertical:15}}><Text style={s.headline}>{match.title||'Upcoming fixture'}</Text><Text style={s.body}>{day} · {time}</Text>{matchNames.length>0&&<Text style={s.caption}>{matchNames.join(' / ')}</Text>}</View>}
+      {matchNames.length===2?<View style={s.matchLine}><ClubMark name={matchNames[0]} index={0} logoUrl={matchLogos[0]}/><View style={s.matchClock}><Text style={s.time}>{time}</Text><Text style={s.caption}>{day}</Text></View><ClubMark name={matchNames[1]} index={1} logoUrl={matchLogos[1]}/></View>:<View style={{paddingVertical:15}}><Text style={s.headline}>{match.title||'Upcoming fixture'}</Text><Text style={s.body}>{display.compact}</Text>{matchNames.length>0&&<Text style={s.caption}>{matchNames.join(' / ')}</Text>}</View>}
       {match.venue&&<View style={[s.between,{justifyContent:'flex-start',gap:8,borderTopWidth:1,borderTopColor:BRAND.featureBorder,paddingTop:12}]}><HubIcon name="pin" color={BRAND.accent} size={18}/><Text style={[s.caption,{flex:1}]}>{match.venue}</Text></View>}</>:<View style={{paddingVertical:14}}><Text style={s.headline}>{guest?'The next race is on its way.':hasInterests?'No upcoming fixtures for you yet.':'Make the Hub yours.'}</Text><Text style={s.body}>{guest?'Browse the Match Centre for fixtures and results.':hasInterests?'Fixtures for your clubs and followed matches will appear here. Browse the Match Centre for all racing.':'Join a club, follow a club or follow an individual match to see your next fixture here.'}</Text></View>}
     </Pressable>
     <View style={s.shortcuts}>{SHORTCUTS.map(item=><Pressable accessibilityRole="button" key={item.key} onPress={()=>{selectHaptic(hapticsEnabled);navigate(item.key);}} style={({pressed})=>[s.shortcut,{opacity:pressed?0.75:1}]}>
@@ -172,10 +172,9 @@ export function MonthHeader({label,count,expanded,onPress,reduceMotion,hapticsEn
     <Animated.View style={{transform:[{rotate:v.interpolate({inputRange:[0,1],outputRange:['0deg','90deg']})}]}}><HubIcon name="arrow" color={BRAND.muted} size={21}/></Animated.View>
   </Pressable>;
 }
-export function FixtureCard({match,names,logos=[],past=false,onOpen,onShare}){
+export function FixtureCard({viewerZone,match,names,logos=[],past=false,onOpen,onShare}){
   const {BRAND,mode}=useTheme();const {s,extra}=HUB_STYLES[mode];
-  const date=match.event_timestamp?new Date(match.event_timestamp):null;
-  const valid=date&&Number.isFinite(date.getTime());
+  const timing=fixtureDisplay(match,viewerZone);
   const score=match.result_summary;
   const report=!!match.match_report||!!match.scoresheet_urls?.length;
   return <View style={[extra.fixture,match.is_live&&{borderColor:BRAND.green}]}>
@@ -188,10 +187,10 @@ export function FixtureCard({match,names,logos=[],past=false,onOpen,onShare}){
     </View>
     <Pressable accessibilityRole="button" accessibilityLabel={'Open '+match.title} onPress={onOpen} style={({pressed})=>({opacity:pressed?0.7:1})}>
       <Text style={extra.fixtureTitle}>{match.title}</Text>
-      {names.length===2?<View style={[s.matchLine,{paddingVertical:13}]}><ClubMark name={names[0]} index={0} logoUrl={logos[0]}/><View style={s.matchClock}><Text style={[s.time,{fontSize:19}]}>{score?'Result':past?'Past':valid?date.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):'TBC'}</Text><Text style={[s.caption,{textAlign:'center'}]}>{valid?date.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'}):'Date TBC'}</Text></View><ClubMark name={names[1]} index={1} logoUrl={logos[1]}/></View>:names.length>0?<Text style={extra.meta}>{names.join(' / ')}</Text>:null}
+      {names.length===2?<View style={[s.matchLine,{paddingVertical:13}]}><ClubMark name={names[0]} index={0} logoUrl={logos[0]}/><View style={s.matchClock}><Text style={[s.time,{fontSize:19}]}>{score?'Result':past?'Past':timing.time||'TBC'}</Text><Text style={[s.caption,{textAlign:'center'}]}>{timing.shortDate||'Date TBC'}</Text></View><ClubMark name={names[1]} index={1} logoUrl={logos[1]}/></View>:names.length>0?<Text style={extra.meta}>{names.join(' / ')}</Text>:null}
       {score&&<View style={extra.score}><Text style={extra.meta}>RESULT</Text><Text style={extra.scoreText}>{score}</Text></View>}
       <View style={{marginTop:8,gap:5}}>
-        <Text style={extra.meta}>{match.event_date||'Date TBC'}</Text>
+        <Text style={extra.meta}>{(timing.local?'Your local time · ':'')+timing.compact}</Text>
         {match.venue&&<View style={{flexDirection:'row',alignItems:'center',gap:5}}><HubIcon name="pin" size={16} color={BRAND.muted}/><Text style={[extra.meta,{flex:1}]}>{match.venue}</Text></View>}
       </View>
       <View style={[extra.fixtureTop,{borderTopWidth:1,borderTopColor:BRAND.border,marginTop:12,paddingTop:10}]}><Text style={extra.meta}>{match.match_report?'Match report':match.scoresheet_urls?.length?'Scoresheets':past?'Match details':'Fixture details'}</Text><Text style={{color:BRAND.accent,fontWeight:'700',fontSize:13}}>{report?'Open report':'View match'} →</Text></View>
