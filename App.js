@@ -4984,7 +4984,7 @@ function MainApp({ sharedContent }) {
 
                 {activeViewingMatch.venue ? (
                   <TouchableOpacity
-                    style={[styles.secretaryBox, { borderColor: BRAND.orange, borderWidth: 1 }]}
+                    style={styles.secretaryBox}
                     onPress={() =>
                       openExternalMapDirections(
                         activeViewingMatch.venue,
