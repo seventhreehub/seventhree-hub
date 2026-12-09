@@ -5706,7 +5706,7 @@ function MainApp({ sharedContent }) {
                 {[
                   { key: 'available', label: `For Sale (${listings.filter((l) => !l.is_sold).length})` },
                   { key: 'all', label: `All (${listings.length})` },
-                  { key: 'sold', label: `Sold (${listings.filter((l) => l.is_sold).length})` },
+                  { key: 'sold', label: 'Sold' },
                 ].map((tab) => (
                   <TouchableOpacity
                     key={tab.key}
