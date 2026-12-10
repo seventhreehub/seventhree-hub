@@ -2,6 +2,10 @@
 
 Updated 3 December 2026. See the [development changelog](CHANGELOG.md) for earlier changes and evidence.
 
+## International mobile work
+
+External fixture reports, Rules & Regulations, championship management, scoped international permissions and sharing tools are under review in focused development PRs. Development writes and synthetic tests use the isolated Phase 3 project. See [mobile architecture, rollout dependencies and device checklist](MOBILE_CHAMPIONSHIPS.md), and [international sources](INTERNATIONAL_COMPETITION_SOURCES.md).
+
 ## Source and live backend
 
 - `main` contains the Phase 3 source. The `pre-phase3-stable` tag points to `267738f`, the last Phase 2 source accepted after device testing and independent CI. [Rollback tag](https://github.com/seventhreehub/seventhree-hub/tree/pre-phase3-stable)

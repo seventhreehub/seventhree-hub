@@ -29,6 +29,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import { supabase } from './supabase';
 import FixtureReports from './src/resources/FixtureReports';
+import FixtureExports from './src/exports/FixtureExports';
+import ResultsExports from './src/exports/ResultsExports';
+import { weekendSchedule } from './src/exports/report.mjs';
+import { fixtureDisplay, trackDateKey } from './fixtureTimes.mjs';
 import RegulationsLibrary from './src/resources/RegulationsLibrary';
 import ChampionshipHub, { ChampionshipCards, useChampionshipIndex, pushChampionship } from './src/championships/ChampionshipHub';
 import { adjustStandingsPoints, parseStandingsPoints } from './standingsPoints';
@@ -3382,6 +3386,8 @@ function MainApp({ sharedContent }) {
       return ta - tb;
     });
 
+  const weekendFixtures=weekendSchedule(upcomingMatches,trackDateKey);
+
   // Group upcoming matches by calendar month in chronological order
   const upcomingMonthGroups = upcomingMatches.reduce((acc, ev) => {
     const monthLabel = ev.event_timestamp
@@ -4824,6 +4830,12 @@ function MainApp({ sharedContent }) {
               )}
               <SearchPicker label="Category" options={SORTED_LEAGUE_FILTERS.map(c => ({id:c,label:c}))} selected={leagueCategoryFilter} onSelect={setLeagueCategoryFilter} />
 
+              {matchCentreTab==='upcoming' && weekendFixtures.length>0 && (
+                <ResultsExports styles={styles} brand={BRAND} report={{
+                  title:'Weekend fixtures',subtitle:'Upcoming Cycle Speedway',columns:['Fixture','Track time','Venue'],
+                  rows:weekendFixtures.map(f=>[f.title,fixtureDisplay(f).track,f.venue]),footer:'Track times shown',
+                }}/>
+              )}
               {matchCentreTab === 'upcoming' ? (
                 upcomingMonthGroups.length === 0 ? (
                   <View style={styles.card}>
@@ -5048,6 +5060,10 @@ function MainApp({ sharedContent }) {
                     eventId={activeViewingMatch.id} canEdit={canEditFixtureDetails(activeViewingMatch)}
                     styles={styles} brand={BRAND}/>
                 )}
+
+                <FixtureExports key={activeViewingMatch.id} fixture={activeViewingMatch} clubs={clubs}
+                  clubNames={getParticipatingClubNames(activeViewingMatch)} styles={styles} brand={BRAND}
+                  canEdit={canEditFixtureDetails(activeViewingMatch)} localLink={buildAppDeepLink('match/'+activeViewingMatch.id)}/>
 
                 {(activeViewingMatch.scoresheet_urls || []).length > 0 && (
                   <View style={styles.secretaryBox}>
@@ -5378,6 +5394,11 @@ function MainApp({ sharedContent }) {
                 <Text style={styles.cardTag}>
                   {selectedStandingsSeason} SEASON • {selectedStandingsRegion.toUpperCase()} • {selectedStandingsLeague.toUpperCase()}
                 </Text>
+
+                {filteredStandingsRows.length>0 && <ResultsExports styles={styles} brand={BRAND} report={{
+                  title:selectedStandingsLeague,subtitle:selectedStandingsSeason+' league standings',columns:['Position','Team','Played','Points'],
+                  rows:filteredStandingsRows.map((r,i)=>[i+1,r.team_name,r.played,r.league_points]),footer:'Published league standings',
+                }}/>}
 
                 {/* Table Header (Team, P, Pts) */}
                 <View
