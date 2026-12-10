@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useEffectEvent, useRef } from 'react';
 import {
+  AppState,
   Text,
   View,
   TextInput,
@@ -32,7 +33,6 @@ import FixtureReports from './src/resources/FixtureReports';
 import FixtureExports from './src/exports/FixtureExports';
 import ResultsExports from './src/exports/ResultsExports';
 import { weekendSchedule } from './src/exports/report.mjs';
-import { fixtureDisplay, trackDateKey } from './fixtureTimes.mjs';
 import RegulationsLibrary from './src/resources/RegulationsLibrary';
 import ChampionshipHub, { ChampionshipCards, useChampionshipIndex, pushChampionship } from './src/championships/ChampionshipHub';
 import { adjustStandingsPoints, parseStandingsPoints } from './standingsPoints';
@@ -58,19 +58,24 @@ import {
 } from './constants';
 import LegalText from './LegalText';
 import { selectHomeFixture } from './fixtureSelection';
+import { clockLabel, defaultFixtureZone, deviceZone, fixtureDisplay, legacyTrackLabel, reminderSlots,
+  trackMonth, trackYear, wallCandidates, wallFromInstant, wallInput, zoneOptions , trackDateKey } from './fixtureTimes.mjs';
+import { shareFixtureCalendar } from './fixtureCalendar';
 import { CLUB_DISCUSSION_PHOTO_BUCKET, createClubPhotoObjectName, resolveDiscussionPhotos } from './discussionPhotos';
 import { HomeDashboard, BottomDock, HubIcon, FixtureCard, MonthHeader, AuthBrand, DashboardSkeleton, SectionSkeleton, AppearancePicker, ClubBadge, ClubNotificationDot } from './HubUI';
 import { BlurTargetView } from 'expo-blur';
 import { selectHaptic, useGlassPreferences } from './GlassSurface';
 import { PRIVACY_SECTIONS, TERMS_SECTIONS } from './legal';
 
-function SearchPicker({ label, options, selected, onSelect, multiple = false }) {
+function SearchPicker({ label, options, selected, onSelect, multiple = false, maxOptions }) {
   const {BRAND,styles,mode}=useTheme();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const ids = multiple ? selected : [selected];
   const labels = ids.map(id => options.find(o => o.id === id)?.label || id).filter(Boolean);
-  const matches = options.filter(o => o.label.toLowerCase().includes(search.trim().toLowerCase()));
+  const query=search.trim().toLowerCase();
+  const filtered=options.filter(o=>o.label.toLowerCase().includes(query)||(maxOptions&&o.id.toLowerCase().includes(query)));
+  const matches=maxOptions?filtered.slice(0,maxOptions):filtered;
   return (
     <View style={{ marginBottom: 8 }}>
       <TouchableOpacity style={styles.manageClubBtn} accessibilityRole="button"
@@ -83,6 +88,7 @@ function SearchPicker({ label, options, selected, onSelect, multiple = false }) 
             value={search} onChangeText={setSearch} autoCapitalize="none" />
           <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={{ maxHeight: 240 }}>
             {matches.length === 0 && <Text style={styles.cardSub}>No matching options.</Text>}
+            {filtered.length>matches.length&&<Text style={styles.cardSub}>Search for more locations.</Text>}
             {matches.map(o => (
               <TouchableOpacity key={o.id} style={{ paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: BRAND.border }}
                 accessibilityRole="button" accessibilityState={{ selected: ids.includes(o.id) }}
@@ -98,6 +104,21 @@ function SearchPicker({ label, options, selected, onSelect, multiple = false }) 
       )}
     </View>
   );
+}
+
+function fixtureShareTime(event) {
+  const times=fixtureDisplay(event,event.event_timezone);
+  return times.track||times.compact;
+}
+
+function FixtureStart({event,viewer}) {
+  const {styles}=useTheme();
+  const times=fixtureDisplay(event,viewer);
+  return <View>
+    <Text style={styles.cardSub}>{times.local?'Track time · ':''}{times.track||times.compact}</Text>
+    {!!times.local&&<Text style={styles.cardSub}>Your local time · {times.local}</Text>}
+    {!!event.timezone_review_reason&&<Text style={styles.cardSub}>Track timezone awaiting confirmation</Text>}
+  </View>;
 }
 
 const GRANT_OPTIONS = [
@@ -429,11 +450,29 @@ function MainApp({ sharedContent }) {
   const [newEventTitle, setNewEventTitle] = useState('');
   const [selectedCompetition, setSelectedCompetition] = useState(SORTED_COMPETITIONS[0]);
   const [customCompetition, setCustomCompetition] = useState('');
-  const [eventDateTime, setEventDateTime] = useState(() => {
-    const d = new Date();
-    d.setHours(14, 0, 0, 0);
-    return d;
-  });
+  const [fixtureDay,setFixtureDay]=useState(()=>wallFromInstant(new Date(),deviceZone()).toISOString().slice(0,10));
+  const [fixtureTime,setFixtureTime]=useState('14:00');
+  const [fixtureZoneOverride,setFixtureZoneOverride]=useState('');
+  const [fixtureFold,setFixtureFold]=useState('');
+  const [fixtureTimingEdited,setFixtureTimingEdited]=useState(false);
+  const [clock,setClock]=useState(()=>({zone:deviceZone(),now:Date.now()}));
+  const [timezoneTarget,setTimezoneTarget]=useState('');
+  const eventDateTime=wallInput(fixtureDay,fixtureTime);
+  useEffect(()=>{
+    const sync=()=>setClock({zone:deviceZone(),now:Date.now()});
+    const app=AppState.addEventListener('change',state=>{if(state==='active')sync();});
+    const timer=setInterval(sync,60000);
+    return ()=>{app.remove();clearInterval(timer);};
+  },[]);
+  function resetFixtureTime() {
+    setFixtureDay(wallFromInstant(new Date(),clock.zone).toISOString().slice(0,10));
+    setFixtureTime('14:00');
+    setFixtureTimingEdited(false);
+    setFixtureZoneOverride('');
+    setFixtureFold('');
+    setShowDatePicker(false);
+    setShowTimePicker(false);
+  }
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
   const [newEventVenue, setNewEventVenue] = useState('');
@@ -493,10 +532,12 @@ function MainApp({ sharedContent }) {
 
   async function handleShareLink(title, summary, routePath) {
     const deepLink = buildAppDeepLink(routePath);
+    const webLink=process.env.EXPO_PUBLIC_PHASE3_TEST!=='1'&&routePath.startsWith('match/')
+      ? '\nView fixture: https://seventhree-hub-web.stripedsnipe17.chatgpt.site/#matches/'+encodeURIComponent(routePath.slice(6)) : '';
     try {
       await Share.share({
         title,
-        message: `${title}\n${summary ? `${summary}\n` : ''}Open in SevenThree Hub: ${deepLink}`,
+        message: `${title}\n${summary ? `${summary}\n` : ''}Open in SevenThree Hub: ${deepLink}${webLink}`,
         url: deepLink,
       });
     } catch (_err) {}
@@ -832,8 +873,19 @@ function MainApp({ sharedContent }) {
   }
 
   async function fetchLeagueCatalog() {
-    const { data, error } = await supabase.from('leagues').select('id,name,standings_group,region,in_standings').order('name');
+    const { data, error } = await supabase.from('leagues').select('id,name,standings_group,region,in_standings,fixture_timezone').order('name');
     if (!error && data) setLeagueCatalog(data);
+  }
+
+  async function saveTimezone(table,id,zone) {
+    const column=table==='clubs'?'track_timezone':'fixture_timezone';
+    const { data,error }=await supabase.from(table).update({[column]:zone||null}).eq('id',id).select('id').maybeSingle();
+    if(error||!data) return Alert.alert('Could not save timezone',error?.message||'You do not have permission to update this setting.');
+    await recordAuditLog('update_fixture_timezone_default',table,id,zone||'Default cleared');
+    if(table==='clubs') {
+      setClubs(current=>current.map(club=>club.id===id?{...club,track_timezone:zone||null}:club));
+      setManagingClub(current=>current?.id===id?{...current,track_timezone:zone||null}:current);
+    } else await fetchLeagueCatalog();
   }
 
   async function handleCreateLeague() {
@@ -848,7 +900,7 @@ function MainApp({ sharedContent }) {
       const { data, error } = await supabase.from('leagues').insert({
         name, standings_group: leagueGroupDraft, region: leagueRegionDraft || null,
         in_standings: leagueStandingsDraft, created_by: session.user.id,
-      }).select('id,name,standings_group,region,in_standings').single();
+      }).select('id,name,standings_group,region,in_standings,fixture_timezone').single();
       if (authIdentity.current.revision !== revision) return;
       if (error || !data) return Alert.alert('Could not create league', error?.message || 'Please try again.');
       await recordAuditLog('create_league', 'league', data.id, data.name);
@@ -1171,10 +1223,6 @@ function MainApp({ sharedContent }) {
       if (!perms.granted) return;
 
       const now = Date.now();
-      const slots = [
-        { tag: 'day', ms: 24 * 60 * 60 * 1000, text: 'tomorrow' },
-        { tag: 'hours', ms: 2 * 60 * 60 * 1000, text: 'in 2 hours' },
-      ];
       const reminders = new Map(championshipReminderMeetings.map(m=>[m.event_id,m.edition_id]));
       for (const a of eventAvailability) {
         if (a.user_id===session.user.id && a.status==='going' && !reminders.has(a.event_id)) reminders.set(a.event_id,null);
@@ -1182,11 +1230,7 @@ function MainApp({ sharedContent }) {
       for (const [eventId,championshipId] of reminders) {
         const ev = clubEvents.find((e) => e.id === eventId);
         if (!ev?.event_timestamp) continue;
-        const start = new Date(ev.event_timestamp).getTime();
-        if (!(start > now)) continue;
-        for (const slot of slots) {
-          const when = start - slot.ms;
-          if (when <= now + 60 * 1000) continue;
+        for (const slot of reminderSlots(ev.event_timestamp,now)) {
           if (!isCurrent()) return;
           await Notifications.scheduleNotificationAsync({
             identifier: `${REMINDER_PREFIX}${ev.id}:${slot.tag}`,
@@ -1197,7 +1241,7 @@ function MainApp({ sharedContent }) {
             },
             trigger: {
               type: Notifications.SchedulableTriggerInputTypes.DATE,
-              date: new Date(when),
+              date: new Date(slot.when),
             },
           });
         }
@@ -1359,14 +1403,21 @@ function MainApp({ sharedContent }) {
 
   function beginEditFixture(match) {
     if (!canEditFixtureDetails(match)) return;
-    const date = match.event_timestamp ? new Date(match.event_timestamp) : new Date();
-    if (!Number.isFinite(date.getTime())) return Alert.alert('Invalid date', 'Please check this fixture in the database.');
+    const host=clubs.find(c=>c.id===match.club_id);
+    const competition=leagueCatalog.find(l=>l.name===match.competition);
+    const zone=defaultFixtureZone(host,competition,match.event_timezone)||clock.zone;
+    setFixtureTimingEdited(false);
+    const wall=wallFromInstant(match.event_timestamp,zone);
+    const stamp=wall?.toISOString() || '';
+    setFixtureDay(stamp.slice(0,10));
+    setFixtureTime(stamp.slice(11,16));
+    setFixtureZoneOverride(match.event_timezone || '');
+    setFixtureFold(wall&&match.event_timezone?String(Math.trunc(new Date(match.event_timestamp).getTime()/60000)*60000):'');
     setEditingMatchReport(false);
     setNewEventType('match');
     setNewEventTitle(match.title || '');
     setSelectedCompetition(match.competition || SORTED_COMPETITIONS[0]);
     setCustomCompetition('');
-    setEventDateTime(date);
     setFixtureClubIds([...new Set([...(match.club_id ? [match.club_id] : []), ...(match.participating_club_ids || [])])]);
     setFixtureScoreMode(match.score_mode || 'team');
     setNewEventVenue(match.venue || '');
@@ -1483,6 +1534,8 @@ function MainApp({ sharedContent }) {
   function openManageClubPanel(clubObj) {
     if(!canOpenClubAdmin(clubObj.id))return;
     setManagingClub(clubObj);
+    setFixtureClubIds([]);
+    resetFixtureTime();
     setEditSecretaryContact(clubObj.secretary_contact || '');
     setAnnTitle('');
     setAnnBody('');
@@ -1630,20 +1683,33 @@ function MainApp({ sharedContent }) {
 
   function onChangeNativeDate(event, selectedDate) {
     if (Platform.OS === 'android') setShowDatePicker(false);
-    if (selectedDate) {
-      const updated = new Date(eventDateTime);
-      updated.setFullYear(selectedDate.getFullYear(), selectedDate.getMonth(), selectedDate.getDate());
-      setEventDateTime(updated);
+    if (event.type==='set'&&selectedDate) {
+      setFixtureDay(selectedDate.toISOString().slice(0,10));
+      setFixtureTimingEdited(true);
+      setFixtureFold('');
     }
   }
 
   function onChangeNativeTime(event, selectedTime) {
     if (Platform.OS === 'android') setShowTimePicker(false);
-    if (selectedTime) {
-      const updated = new Date(eventDateTime);
-      updated.setHours(selectedTime.getHours(), selectedTime.getMinutes(), 0, 0);
-      setEventDateTime(updated);
+    if (event.type==='set'&&selectedTime) {
+      setFixtureTime(selectedTime.toISOString().slice(11,16));
+      setFixtureTimingEdited(true);
+      setFixtureFold('');
     }
+  }
+
+  function scheduleTime(host,compName,existing) {
+    const competition=leagueCatalog.find(l=>l.name===compName);
+    const configured=defaultFixtureZone(host,competition,fixtureZoneOverride);
+    const zone=configured||clock.zone;
+    const candidates=wallCandidates(eventDateTime,zone);
+    const instant=candidates.length===1?candidates[0]:candidates.find(candidate=>String(+candidate)===fixtureFold);
+    const sameLegacy=existing&&!existing.event_timezone&&!fixtureTimingEdited;
+    const sameVerified=existing?.event_timezone===zone&&instant&&
+      Math.trunc(new Date(existing.event_timestamp).getTime()/60000)===Math.trunc(+instant/60000);
+    return {zone,candidates,instant,keepOriginal:Boolean(sameLegacy||sameVerified),
+      needsConfirmation:!configured||Boolean(existing&&!existing.event_timezone&&fixtureTimingEdited&&!fixtureZoneOverride)};
   }
 
   async function handleCreateEventOrFixture(forcedClubIds = null, forcedType = null) {
@@ -1663,7 +1729,20 @@ function MainApp({ sharedContent }) {
     const primaryClubId = linkedClubs.length > 0 ? linkedClubs[0] : null;
     const primaryClubObj = primaryClubId ? clubs.find((c) => c.id === primaryClubId) : null;
 
-    const formattedDateTime = formatEventDateTime(eventDateTime);
+    const previous=clubEvents.find(e=>e.id===editingFixtureDetails);
+    const schedule=scheduleTime(primaryClubObj,compName,previous);
+    if (!schedule.keepOriginal&&schedule.needsConfirmation) {
+      return Alert.alert('Confirm the track timezone','Choose the host track timezone before saving this start time.');
+    }
+    if (!schedule.keepOriginal&&!schedule.instant) {
+      return Alert.alert('Check the start time',schedule.candidates.length>1
+        ? 'Choose which occurrence of this repeated track time to use.'
+        : 'Enter a valid date and start time. A clock change can skip some local times.');
+    }
+    const formattedDateTime=schedule.keepOriginal?previous.event_date:legacyTrackLabel(eventDateTime);
+    const timing=schedule.keepOriginal?{}:{
+      event_date:formattedDateTime,event_timestamp:schedule.instant.toISOString(),event_timezone:schedule.zone,
+    };
     const revision = authIdentity.current.revision;
     if (creatingEvent) return;
     if (editingFixtureDetails) {
@@ -1676,7 +1755,7 @@ function MainApp({ sharedContent }) {
       try {
         const { data, error } = await supabase.from('club_events').update({
           club_id: primaryClubId, participating_club_ids: linkedClubs, competition: compName,
-          title: newEventTitle.trim(), event_date: formattedDateTime, event_timestamp: eventDateTime.toISOString(),
+          title: newEventTitle.trim(), ...timing,
           venue: newEventVenue.trim(), venue_lat: selectedVenueCoords?.lat ?? null, venue_lng: selectedVenueCoords?.lng ?? null,
         }).eq('id', current.id).eq('event_type', 'match').select('id').maybeSingle();
         if (authIdentity.current.revision !== revision) return;
@@ -1709,8 +1788,7 @@ function MainApp({ sharedContent }) {
         event_type: effectiveType,
         competition: compName,
         title: newEventTitle.trim(),
-        event_date: formattedDateTime,
-        event_timestamp: eventDateTime.toISOString(),
+        ...timing,
         venue: newEventVenue.trim() || primaryClubObj?.track_address || '',
         venue_lat: selectedVenueCoords?.lat || null,
         venue_lng: selectedVenueCoords?.lng || null,
@@ -1730,7 +1808,8 @@ function MainApp({ sharedContent }) {
         `${newEventTitle.trim()} (${formattedDateTime})`
       );
 
-      const isPast = eventDateTime.getTime() < Date.now();
+      const isPast = +schedule.instant < Date.now();
+      const seasonYear=eventDateTime.getUTCFullYear();
       setNewEventTitle('');
       setNewEventVenue('');
       setVenueSearchResults([]);
@@ -1744,10 +1823,10 @@ function MainApp({ sharedContent }) {
 
       if (effectiveType === 'match' && isPast) {
         setMatchCentreTab('past');
-        setSelectedArchiveYear(eventDateTime.getFullYear());
+        setSelectedArchiveYear(seasonYear);
         Alert.alert(
           'Past Match Added',
-          `Added to Past Matches (${eventDateTime.getFullYear()} Season). Tap the match card to add the final score, match report, or scoresheet photos.`
+          `Added to Past Matches (${seasonYear} Season). Tap the match card to add the final score, match report, or scoresheet photos.`
         );
       } else {
         Alert.alert(
@@ -3353,7 +3432,7 @@ function MainApp({ sharedContent }) {
     setChampionshipRefresh(value=>value+1);
   }
 
-  const nowMs = Date.now();
+  const nowMs = clock.now;
   const allMatchEvents = clubEvents.filter((ev) => ev.event_type === 'match');
   const activeViewingMatch = viewingMatchId
     ? allMatchEvents.find((m) => m.id === viewingMatchId) || null
@@ -3386,16 +3465,11 @@ function MainApp({ sharedContent }) {
       return ta - tb;
     });
 
-  const weekendFixtures=weekendSchedule(upcomingMatches,trackDateKey);
+  const weekendFixtures=weekendSchedule(upcomingMatches,trackDateKey,new Date(nowMs));
 
   // Group upcoming matches by calendar month in chronological order
   const upcomingMonthGroups = upcomingMatches.reduce((acc, ev) => {
-    const monthLabel = ev.event_timestamp
-      ? new Date(ev.event_timestamp).toLocaleDateString('en-GB', {
-          month: 'long',
-          year: 'numeric',
-        })
-      : 'Date TBC';
+    const monthLabel = trackMonth(ev);
     const existingGroup = acc.find((g) => g.monthLabel === monthLabel);
     if (existingGroup) {
       existingGroup.matches.push(ev);
@@ -3416,7 +3490,7 @@ function MainApp({ sharedContent }) {
   const archiveYears = [
     ...new Set([
       new Date().getFullYear(),
-      ...allPastMatches.map((m) => new Date(m.event_timestamp).getFullYear()),
+      ...allPastMatches.map((m) => trackYear(m)),
     ]),
   ].sort((a, b) => b - a);
 
@@ -3425,7 +3499,7 @@ function MainApp({ sharedContent }) {
     : archiveYears[0];
 
   const filteredPastMatches = allPastMatches.filter((m) => {
-    const yearMatch = new Date(m.event_timestamp).getFullYear() === effectiveArchiveYear;
+    const yearMatch = trackYear(m) === effectiveArchiveYear;
     const categoryMatch =
       leagueCategoryFilter === 'All' ||
       (leagueCatalog.find(l => l.name === m.competition)?.standings_group || getCompetitionCategory(m.competition)) === leagueCategoryFilter;
@@ -3433,7 +3507,7 @@ function MainApp({ sharedContent }) {
   });
 
   const pastMonthGroups=filteredPastMatches.reduce((groups,m)=>{
-    const monthLabel=new Date(m.event_timestamp).toLocaleDateString('en-GB',{month:'long',year:'numeric'});
+    const monthLabel=trackMonth(m);
     const group=groups.find(g=>g.monthLabel===monthLabel);
     if(group)group.matches.push(m);else groups.push({monthLabel,matches:[m]});
     return groups;
@@ -3542,17 +3616,8 @@ function MainApp({ sharedContent }) {
   }
 
   function renderScheduleForm({ defaultHostClubId, allowClubPick, allowTrainingToggle }) {
-    const dateLabel = eventDateTime.toLocaleDateString('en-GB', {
-      weekday: 'short',
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-    });
-    const timeLabel = eventDateTime.toLocaleTimeString('en-GB', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-
+    const dateLabel=eventDateTime?.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})||'Choose date';
+    const timeLabel=fixtureTime||'Choose time';
     const effectiveType = allowTrainingToggle ? newEventType : 'match';
     const primaryClubObj =
       fixtureClubIds.length > 0
@@ -3561,6 +3626,13 @@ function MainApp({ sharedContent }) {
           ? clubs.find((c) => c.id === defaultHostClubId)
           : null;
 
+    const host=allowClubPick?primaryClubObj:clubs.find(c=>c.id===defaultHostClubId);
+    const competition=effectiveType==='match'?customCompetition.trim()||selectedCompetition:null;
+    const previous=clubEvents.find(e=>e.id===editingFixtureDetails);
+    const timing=scheduleTime(host,competition,previous);
+    const preview=timing.instant?fixtureDisplay({event_timestamp:timing.instant,event_timezone:timing.zone},clock.zone):null;
+    const choices=zoneOptions([timing.zone]);
+    const defaultLabel=choices.find(zone=>zone.id===timing.zone)?.label||timing.zone;
     return (
       <View style={[styles.card, allowClubPick && styles.cardHighlight]}>
         <Text style={styles.cardTag}>
@@ -3650,8 +3722,17 @@ function MainApp({ sharedContent }) {
           onChangeText={setNewEventTitle}
         />
 
+        <SearchPicker maxOptions={35} label="Track timezone" options={[{id:'',label:'Use host or competition default'},...choices]}
+          selected={fixtureZoneOverride} onSelect={zone=>{setFixtureZoneOverride(zone);setFixtureFold('');setFixtureTimingEdited(true);}} />
+        {!fixtureZoneOverride&&<Text style={styles.cardSub}>{timing.needsConfirmation?'Choose a timezone · Suggested ': 'Default · '}{defaultLabel}</Text>}
+        {previous?.timezone_review_reason&&<Text style={styles.cardSub}>Legacy start time needs review. Confirm the track timezone before changing the start.</Text>}
         <Text style={styles.label}>Date & Tapes-Up Time</Text>
-        <View style={{ flexDirection: 'row', gap: 10 }}>
+        {Platform.OS === 'web' ? <View style={{flexDirection:'row',gap:10}}>
+          <TextInput accessibilityLabel="Track date" placeholder="YYYY-MM-DD" placeholderTextColor={BRAND.muted}
+            style={[styles.input,{flex:1,minWidth:0}]} value={fixtureDay} onChangeText={value=>{setFixtureDay(value);setFixtureFold('');setFixtureTimingEdited(true);}} />
+          <TextInput accessibilityLabel="Track start time" placeholder="HH:MM" placeholderTextColor={BRAND.muted}
+            style={[styles.input,{flex:1,minWidth:0}]} value={fixtureTime} onChangeText={value=>{setFixtureTime(value);setFixtureFold('');setFixtureTimingEdited(true);}} />
+        </View> : <View style={{ flexDirection: 'row', gap: 10 }}>
           <TouchableOpacity
             style={styles.pickerTriggerBtn}
             onPress={() => {
@@ -3673,12 +3754,13 @@ function MainApp({ sharedContent }) {
             <Text style={styles.pickerTriggerLabel}>TIME</Text>
             <Text style={styles.pickerTriggerValue}>⏰ {timeLabel}</Text>
           </TouchableOpacity>
-        </View>
+        </View>}
 
         {showDatePicker && (
           <View style={styles.nativePickerBox}>
             <DateTimePicker
-              value={eventDateTime}
+              value={eventDateTime||new Date()}
+              timeZoneName="UTC"
               mode="date"
               display={Platform.OS === 'ios' ? 'inline' : 'calendar'}
               themeVariant={mode}
@@ -3699,7 +3781,8 @@ function MainApp({ sharedContent }) {
         {showTimePicker && (
           <View style={styles.nativePickerBox}>
             <DateTimePicker
-              value={eventDateTime}
+              value={eventDateTime||new Date()}
+              timeZoneName="UTC"
               mode="time"
               is24Hour
               display="spinner"
@@ -3718,6 +3801,11 @@ function MainApp({ sharedContent }) {
           </View>
         )}
 
+        {timing.candidates.length>1&&<SearchPicker label="Repeated track time" selected={fixtureFold}
+          options={timing.candidates.map((instant,index)=>({id:String(+instant),label:(index===0?'First':'Second')+' occurrence · '+clockLabel(instant,timing.zone)}))}
+          onSelect={setFixtureFold}/>}
+        {preview ? <Text style={styles.cardSub}>Your local time · {preview.local||preview.track}</Text>
+          : eventDateTime&&timing.candidates.length===0&&<Text style={styles.cardSub}>This start time does not occur in the selected timezone. Choose another time.</Text>}
         <Text style={styles.label}>Venue Address Search (Links to Native Maps)</Text>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <TextInput keyboardAppearance={mode}
@@ -3974,7 +4062,7 @@ function MainApp({ sharedContent }) {
                       {ev.event_type === 'training'
                         ? 'TRAINING SESSION'
                         : (ev.competition || 'MATCH / FIXTURE').toUpperCase()}{' '}
-- {ev.event_date}
+- {fixtureDisplay(ev,clock.zone).compact}
                     </Text>
                     <Text style={styles.cardTitle}>{ev.title}</Text>
                     {ev.venue ? <Text style={styles.cardSub}>{ev.venue}</Text> : null}
@@ -4179,6 +4267,12 @@ function MainApp({ sharedContent }) {
           </View>
         )}
 
+        {canManageClub(managingClub.id)||hasGrant('manage_clubs',managingClub.id) ? <View style={styles.card}>
+          <SearchPicker maxOptions={35} label="Host track timezone" selected={managingClub.track_timezone||''}
+            options={[{id:'',label:'Use competition default'},...zoneOptions([managingClub.track_timezone])]}
+            onSelect={zone=>saveTimezone('clubs',managingClub.id,zone)}/>
+        </View> : null}
+
         {(canScheduleForClub(managingClub.id)||canSendClubNotifications(managingClub.id))&&<View style={styles.card}>
           <Text style={styles.cardTag}>LINKED FIXTURES, SESSIONS & AVAILABILITY CALLS</Text>
           {linkedClubEvents.length === 0 ? (
@@ -4199,7 +4293,7 @@ function MainApp({ sharedContent }) {
                 <View key={ev.id} style={styles.adminMemberBox}>
                   <View style={styles.rowBetween}>
                     <Text style={styles.cardTag}>
-                      {ev.event_type === 'training' ? 'TRAINING' : (ev.competition || 'FIXTURE').toUpperCase()} • {ev.event_date}
+                      {ev.event_type === 'training' ? 'TRAINING' : (ev.competition || 'FIXTURE').toUpperCase()} • {fixtureDisplay(ev,clock.zone).compact}
                     </Text>
                     {ev.notification_sent_at && <Text style={styles.statusText}>Availability open ✓</Text>}
                   </View>
@@ -4599,7 +4693,7 @@ function MainApp({ sharedContent }) {
         >
           {sectionLoading?<SectionSkeleton title={sectionLoadingTitle} reduceMotion={reduceMotion}/>:<>
           {activeSection === 'home' && (homeDataLoading ? <DashboardSkeleton reduceMotion={reduceMotion} /> : (
-            <HomeDashboard
+            <HomeDashboard viewerZone={clock.zone}
               guest={isGuest}
               name={userProfile?.full_name}
               match={homeMatch}
@@ -4710,7 +4804,7 @@ function MainApp({ sharedContent }) {
 
           {activeSection === 'hub' && !activeViewingMatch && viewingChampionshipId && (
             <ChampionshipHub key={viewingChampionshipId + ':' + (session?.user?.id || 'guest')}
-              id={viewingChampionshipId} startEditing={editChampionshipOnOpen} userId={session?.user?.id}
+              id={viewingChampionshipId} startEditing={editChampionshipOnOpen} userId={session?.user?.id} nowMs={nowMs}
               canCreate={canCreateChampionship} close={closeChampionship} openEdition={openChampionship}
               openFixture={openMatchDetail} fixtures={allMatchEvents} clubs={clubs} leagues={leagueCatalog}
               styles={styles} brand={BRAND} SearchPicker={SearchPicker} onFollowChange={fetchChampionshipReminders}
@@ -4738,7 +4832,7 @@ function MainApp({ sharedContent }) {
                           🔔 {clubNames.toUpperCase()} • {ev.event_type === 'training' ? 'TRAINING' : 'FIXTURE'}
                         </Text>
                         <Text style={styles.cardTitle}>{ev.title}</Text>
-                        <Text style={styles.cardSub}>{ev.event_date}</Text>
+                        <Text style={styles.cardSub}>{fixtureDisplay(ev,clock.zone).compact}</Text>
                         <View style={[styles.rolePickRow, { marginTop: 12 }]}>
                           <TouchableOpacity
                             style={[styles.availChoiceBtn, myResp === 'going' && styles.availGoingActive]}
@@ -4769,6 +4863,7 @@ function MainApp({ sharedContent }) {
                     onPress={() => {
                       setEditingFixtureDetails(null);
                       setNewEventType('match');
+                      resetFixtureTime();
                       setNewEventTitle('');
                       setNewEventVenue('');
                       setVenueSearchResults([]);
@@ -4851,8 +4946,8 @@ function MainApp({ sharedContent }) {
                       <MonthHeader label={group.monthLabel} count={group.matches.length} expanded={!!expandedMonths['upcoming:'+group.monthLabel]} reduceMotion={reduceMotion} hapticsEnabled={hapticsEnabled}
                         onPress={()=>setExpandedMonths(prev=>({...prev,['upcoming:'+group.monthLabel]:!prev['upcoming:'+group.monthLabel]}))}/>
                       {expandedMonths['upcoming:'+group.monthLabel]&&group.matches.map(m=>(
-                        <FixtureCard key={m.id} match={m} names={getParticipatingClubNames(m)} logos={getParticipatingClubLogos(m)} onOpen={()=>openMatchDetail(m)}
-                          onShare={()=>handleShareLink(m.title,`${m.competition||'Fixture'} • ${m.event_date}`,`match/${m.id}`)}/>
+                        <FixtureCard viewerZone={clock.zone} key={m.id} match={m} names={getParticipatingClubNames(m)} logos={getParticipatingClubLogos(m)} onOpen={()=>openMatchDetail(m)}
+                          onShare={()=>handleShareLink(m.title,`${m.competition||'Fixture'} • ${fixtureShareTime(m)}`,`match/${m.id}`)}/>
                       ))}
                     </View>
                   ))
@@ -4874,8 +4969,8 @@ function MainApp({ sharedContent }) {
                         <MonthHeader label={group.monthLabel} count={group.matches.length} expanded={!!expandedMonths['past:'+group.monthLabel]} reduceMotion={reduceMotion} hapticsEnabled={hapticsEnabled}
                           onPress={()=>setExpandedMonths(prev=>({...prev,['past:'+group.monthLabel]:!prev['past:'+group.monthLabel]}))}/>
                         {expandedMonths['past:'+group.monthLabel]&&group.matches.map(m=>(
-                          <FixtureCard key={m.id} match={m} names={getParticipatingClubNames(m)} logos={getParticipatingClubLogos(m)} past onOpen={()=>openMatchDetail(m)}
-                            onShare={()=>handleShareLink(`${m.title}${m.result_summary?' — '+m.result_summary:''}`,`${m.competition||'Match'} • ${m.event_date}`,`match/${m.id}`)}/>
+                          <FixtureCard viewerZone={clock.zone} key={m.id} match={m} names={getParticipatingClubNames(m)} logos={getParticipatingClubLogos(m)} past onOpen={()=>openMatchDetail(m)}
+                            onShare={()=>handleShareLink(`${m.title}${m.result_summary?' — '+m.result_summary:''}`,`${m.competition||'Match'} • ${fixtureShareTime(m)}`,`match/${m.id}`)}/>
                         ))}
                       </View>
                     ))
@@ -4905,7 +5000,7 @@ function MainApp({ sharedContent }) {
                   onPress={() =>
                     handleShareLink(
                       `${activeViewingMatch.title}${activeViewingMatch.result_summary ? ` — ${activeViewingMatch.result_summary}` : ''}`,
-                      `${activeViewingMatch.competition || 'Fixture'} • ${activeViewingMatch.event_date}`,
+                      `${activeViewingMatch.competition || 'Fixture'} • ${fixtureShareTime(activeViewingMatch)}`,
                       `match/${activeViewingMatch.id}`
                     )
                   }
@@ -4965,7 +5060,12 @@ function MainApp({ sharedContent }) {
                 <Text style={[styles.sectionTitle, { marginTop: 10, marginBottom: 4 }]}>
                   {activeViewingMatch.title}
                 </Text>
-                <Text style={styles.cardSub}>{activeViewingMatch.event_date}</Text>
+                <FixtureStart event={activeViewingMatch} viewer={clock.zone} />
+                {!!activeViewingMatch.event_timezone&&<TouchableOpacity accessibilityRole="button" style={styles.chip}
+                  onPress={async()=>{try { if(!await shareFixtureCalendar(activeViewingMatch)) Alert.alert('Calendar export unavailable'); }
+                    catch { Alert.alert('Could not export fixture'); }}}>
+                  <Text style={styles.chipText}>Add to calendar</Text>
+                </TouchableOpacity>}
                 {getParticipatingClubs(activeViewingMatch).length>0&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:10,marginTop:12}}>{getParticipatingClubs(activeViewingMatch).map(c=><View key={c.id} style={{flexDirection:'row',alignItems:'center',gap:7,maxWidth:'100%',paddingRight:5}}><ClubBadge name={c.name} logoUrl={clubLogoUrl(c.id)} size={34}/><Text style={[styles.membershipClub,{flexShrink:1}]}>{c.name}</Text></View>)}</View>}
                 {!isGuest&&session?.user&&(
                   <View style={[styles.secretaryBox,{marginTop:12,gap:8}]}>
@@ -4987,7 +5087,7 @@ function MainApp({ sharedContent }) {
 
                 {activeViewingMatch.venue ? (
                   <TouchableOpacity
-                    style={[styles.secretaryBox, { borderColor: BRAND.orange, borderWidth: 1 }]}
+                    style={styles.secretaryBox}
                     onPress={() =>
                       openExternalMapDirections(
                         activeViewingMatch.venue,
@@ -5061,7 +5161,7 @@ function MainApp({ sharedContent }) {
                     styles={styles} brand={BRAND}/>
                 )}
 
-                <FixtureExports key={activeViewingMatch.id} fixture={activeViewingMatch} clubs={clubs}
+                <FixtureExports key={activeViewingMatch.id} fixture={activeViewingMatch} clubs={clubs} nowMs={nowMs}
                   clubNames={getParticipatingClubNames(activeViewingMatch)} styles={styles} brand={BRAND}
                   canEdit={canEditFixtureDetails(activeViewingMatch)} localLink={buildAppDeepLink('match/'+activeViewingMatch.id)}/>
 
@@ -7006,6 +7106,16 @@ function MainApp({ sharedContent }) {
                     </View>
                   ))
                 )}
+              </View>
+
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Fixture timezone defaults</Text>
+                <SearchPicker label="Competition" selected={timezoneTarget} onSelect={setTimezoneTarget}
+                  options={leagueCatalog.map(l=>({id:l.id,label:l.name}))}/>
+                {timezoneTarget&&<SearchPicker maxOptions={35} label="Competition timezone"
+                  selected={leagueCatalog.find(l=>l.id===timezoneTarget)?.fixture_timezone||''}
+                  options={[{id:'',label:'Use host track timezone'},...zoneOptions([leagueCatalog.find(l=>l.id===timezoneTarget)?.fixture_timezone])]}
+                  onSelect={zone=>saveTimezone('leagues',timezoneTarget,zone)}/>}
               </View>
 
               <Text style={styles.sectionTitle}>All Users</Text>

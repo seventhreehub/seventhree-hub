@@ -5,7 +5,7 @@ import { fixtureDisplay } from '../../fixtureTimes.mjs';
 import ResultsExports from './ResultsExports';
 import { legacyResultRows } from './report.mjs';
 
-export default function FixtureExports({ fixture, clubs, clubNames, styles, brand, localLink, canEdit }) {
+export default function FixtureExports({ fixture, clubs, clubNames, styles, brand, localLink, canEdit, nowMs }) {
   const [published,setPublished]=useState(false);
   useEffect(()=>{
     let active=true;
@@ -16,7 +16,7 @@ export default function FixtureExports({ fixture, clubs, clubNames, styles, bran
   },[fixture.id,fixture.is_live,fixture.result_summary,fixture.individual_scores]);
   const times=fixtureDisplay(fixture);
   if (fixture.is_live) return null;
-  const isFuture=fixture.event_timestamp && Date.parse(fixture.event_timestamp)>=Date.now();
+  const isFuture=fixture.event_timestamp && Date.parse(fixture.event_timestamp)>=nowMs;
   if (isFuture && !fixture.result_summary && !fixture.individual_scores?.length) {
     const report={title:fixture.title,subtitle:'Upcoming fixture · '+(fixture.competition || 'Cycle Speedway'),
       columns:['Fixture','Track time','Venue'],rows:[[clubNames.length?clubNames.join(' / '):fixture.title,times.track||times.compact,fixture.venue]],

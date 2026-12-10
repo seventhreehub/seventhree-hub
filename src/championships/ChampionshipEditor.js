@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Alert, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { supabase } from '../../supabase';
 import { optionalDate, sourceUrl } from '../resources/links.mjs';
@@ -16,6 +16,7 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
   const [page,setPage] = useState(edition ? 'Categories' : 'Details');
   const [form,setForm] = useState(edition || {});
   const [draft,setDraft] = useState({});
+  const [regulations,setRegulations] = useState([]);
   const [busy,setBusy] = useState(false);
   const [requested,setRequested] = useState(false);
   const structure = !edition || permissions.includes('manage_championships');
@@ -61,6 +62,13 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
   const selectCategory = category && chooser('Category','category',(data.categories || []).map(c=>({id:c.id,label:c.title})),category.id);
   const editableConfiguration = structure && edition?.status==='draft';
   const canEditEntries = entriesAllowed && ['draft','published'].includes(edition?.status);
+  useEffect(()=>{
+    if (!edition?.id || !structure || page!=='Preview') return;
+    let current=true;
+    supabase.from('regulation_documents').select('id,title,issuer,version,source_url').in('status',['current','superseded'])
+      .order('title').then(({data})=>{if (current) setRegulations(data || []);});
+    return ()=>{current=false;};
+  },[edition?.id,structure,page]);
   const allowedPages=edition ? pages.filter(name=>structure || name==='Entries & draws') : ['Details'];
   const step = allowedPages.includes(page) ? page : allowedPages[0];
 
@@ -174,17 +182,27 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
         <Text style={styles.cardTitle}>Entries</Text>
         {field('code','Unique entry code')}
         {!category.protected_entries && field('name','Public sporting name (optional)')}
-        {category.format==='team' && field('teamName','Team name (optional)')}
+        {category.format!=='individual' && <>
+          {field('teamName',category.format==='pairs'?'Pair name (optional)':'Team name (optional)')}
+          {chooser('Representation','teamKind',asOptions({club:'Club team',regional:'Regional team',national:'National team',
+            combined:'Combined clubs',temporary:'Competition-only entry'}),'temporary')}
+        </>}
         {chooser('Parent club (optional)','club',clubs.map(c=>({id:c.id,label:c.name})))}
         {chooser('Entry status','entryStatus',asOptions(entryStates),'entered')}
         {button('Add entry',()=>run(async ()=>{
           const code=requireValue(draft.code?.trim());
           if (!/^[A-Za-z0-9-]{1,24}$/.test(code)) throw new Error('Use up to 24 letters, numbers or hyphens for the code.');
           let teamId=null;
-          if (category.format==='team' && draft.teamName?.trim()) {
-            const options={name:draft.teamName.trim(),kind:draft.club?'club':'temporary',parent_club_id:draft.club||null,edition_id:edition.id};
-            let query=supabase.from('competition_teams').select('id').eq('edition_id',edition.id).eq('name',options.name).eq('kind',options.kind);
-            query=draft.club?query.eq('parent_club_id',draft.club):query.is('parent_club_id',null);
+          if (category.format!=='individual' && draft.teamName?.trim()) {
+            const kind=draft.teamKind || 'temporary';
+            if (kind==='club' && !draft.club) throw new Error('Choose the parent club for this entry.');
+            const options={name:draft.teamName.trim(),kind,parent_club_id:kind==='club'?draft.club:null,
+              country_code:['regional','national'].includes(kind)?edition.country_code:null,
+              region:kind==='regional'?edition.region:null,edition_id:edition.id};
+            let query=supabase.from('competition_teams').select('id').eq('edition_id',edition.id).eq('name',options.name).eq('kind',kind);
+            query=options.parent_club_id?query.eq('parent_club_id',options.parent_club_id):query.is('parent_club_id',null);
+            query=options.country_code?query.eq('country_code',options.country_code):query.is('country_code',null);
+            query=options.region?query.eq('region',options.region):query.is('region',null);
             const {data:known,error}=await query.maybeSingle();
             if (error) throw error;
             teamId=(known || await write(supabase.from('competition_teams').insert(options))).id;
@@ -268,6 +286,15 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
       <Text style={styles.cardSub}>{(data.categories || []).length} categories · {(data.stages || []).length} stages · {(data.meetings || []).length} linked meetings</Text>
       <Text style={styles.cardSub}>{(data.entries || []).length} entries · {(data.draws || []).length} confirmed riding numbers</Text>
       <Text style={styles.cardSub}>{(data.routes || []).length} qualification routes</Text>
+      {!!regulations.length && <>
+        {chooser('Regulation version','regulation',regulations.map(r=>({id:r.id,label:r.title+' · '+r.version})))}
+        {button('Link regulation version',()=>run(async ()=>{
+          const r=regulations.find(item=>item.id===draft.regulation);
+          if (!r) throw new Error('Choose a published regulation version.');
+          await create('championship_resources',{title:r.title,publisher:r.issuer,url:r.source_url,
+            content_type:'regulations',regulation_id:r.id});
+        }))}
+      </>}
       {field('resourceTitle','Resource title')}{field('publisher','Source or publisher')}{field('url','Official resource URL',false,{autoCapitalize:'none',keyboardType:'url'})}
       {chooser('Resource type','resourceType',asOptions({report:'Report',video:'Video',draw:'Draw',regulations:'Regulations',entry_form:'Entry form',
         organiser:'Organiser site',results:'Results',preview:'Preview'}),'report')}

@@ -1,6 +1,10 @@
 # SevenThree Hub status
 
-Updated 3 December 2026. See the [development changelog](CHANGELOG.md) for earlier changes and evidence.
+Updated 9 December 2026. See the [development changelog](CHANGELOG.md) for earlier changes and evidence.
+
+## Fixture timezones
+
+The app and separate SevenThree Hub website source use the same fixture time module. The migration is applied in Phase 3. The read-only live audit verified 37 of 39 scheduled or historical rows against their UK wall-time labels and identified two for review. Native acceptance and browser QA in the Sites preview remain pending. [Timezone handover](FIXTURE_TIMEZONES.md)
 
 ## International mobile work
 

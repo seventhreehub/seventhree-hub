@@ -63,7 +63,7 @@ export function ChampionshipCards({ editions, meetings, events, open, create, ca
   </View>;
 }
 
-export default function ChampionshipHub({ id, userId, canCreate, startEditing, close, openEdition, openFixture, fixtures, clubs, leagues,
+export default function ChampionshipHub({ id, userId, canCreate, startEditing, nowMs, close, openEdition, openFixture, fixtures, clubs, leagues,
   styles, brand, SearchPicker, beginFixture, onFollowChange }) {
   const [view,setView] = useState('Overview');
   const [edition,setEdition] = useState(null);
@@ -99,14 +99,16 @@ export default function ChampionshipHub({ id, userId, canCreate, startEditing, c
     return () => { active = false; };
   }, [id,userId,version]);
 
+  const featuredEditionId=edition?.id;
+  const featuredEditionStatus=edition?.status;
   useEffect(()=>{
-    if (!edition || edition.status==='draft' || view!=='Overview') return;
+    if (!featuredEditionId || featuredEditionStatus==='draft' || view!=='Overview') return;
     let current=true;
     supabase.rpc('featured_page').then(({data:page})=>{
       if (current) setFeatured(page?.settings?.enabled ? page.posts || [] : []);
     });
     return ()=>{current=false;};
-  },[edition?.id,edition?.status,view]);
+  },[featuredEditionId,featuredEditionStatus,view]);
 
   async function changeFollow(changes) {
     if (busy) return;
@@ -131,14 +133,14 @@ export default function ChampionshipHub({ id, userId, canCreate, startEditing, c
   })).sort((a,b)=>(Date.parse(a.fixture?.event_timestamp)||0)-(Date.parse(b.fixture?.event_timestamp)||0));
   const versions = currentResults(data.result_revisions || []);
   const entries = new Map((data.entries || []).map(entry=>[entry.id, entry.display_name || entry.entry_code]));
-  const next = matches.find(m=>m.fixture?.event_timestamp && Date.parse(m.fixture.event_timestamp)>Date.now() && m.status==='scheduled');
+  const next = matches.find(m=>m.fixture?.event_timestamp && Date.parse(m.fixture.event_timestamp)>nowMs && m.status==='scheduled');
   const live = matches.filter(m=>m.fixture?.is_live && m.status==='scheduled');
   function meetingLink(m) {
     if (!m?.fixture) return null;
     const time = fixtureDisplay(m.fixture);
     return <TouchableOpacity key={m.id} accessibilityRole="button" style={styles.adminMemberBox} onPress={()=>openFixture(m.fixture)}>
       <Text style={styles.cardTitle}>{m.fixture.title}</Text>
-      <Text style={styles.cardSub}>{[m.group_name,m.fixture.venue,scheduleStatus(m,m.fixture,versions.has(m.id))].filter(Boolean).join(' · ')}</Text>
+      <Text style={styles.cardSub}>{[m.group_name,m.fixture.venue,scheduleStatus(m,m.fixture,versions.has(m.id),nowMs)].filter(Boolean).join(' · ')}</Text>
       <Text style={styles.cardSub}>{time.track ? 'Track time · '+time.track : time.compact}</Text>
       {!!time.local && <Text style={styles.cardSub}>Your local time · {time.local}</Text>}
     </TouchableOpacity>;
@@ -195,6 +197,13 @@ export default function ChampionshipHub({ id, userId, canCreate, startEditing, c
       {view==='Schedule' && <View style={styles.card}>
         {matches.length ? matches.map(meetingLink) : <Text style={styles.cardSub}>Schedule to be confirmed.</Text>}
       </View>}
+      {view==='Schedule' && edition.status!=='draft' && <ResultsExports styles={styles} brand={brand} report={{
+        title:edition.name,subtitle:(category?.title || 'Championship')+' · Confirmed riding numbers',
+        columns:['Meeting','Number','Entry'],rows:matches.filter(m=>m.status==='scheduled').flatMap(m=>
+          (data.draws || []).filter(d=>d.meeting_id===m.id).sort((a,b)=>a.riding_number-b.riding_number)
+            .map(d=>[m.fixture?.title || m.group_name || 'Meeting',d.riding_number,entries.get(d.entry_id)])),
+        footer:'Confirmed draw',
+      }}/>}
       {view==='Progression' && stages.map(stage=><View key={stage.id} style={styles.card}>
         <Text accessibilityRole="header" style={styles.cardTitle}>{stage.stage_no}. {stage.title}</Text>
         {matches.filter(m=>m.stage_id===stage.id).map(meetingLink)}
@@ -228,7 +237,7 @@ export default function ChampionshipHub({ id, userId, canCreate, startEditing, c
           .sort((a,b)=>(a.finishing_position ?? 1000)-(b.finishing_position ?? 1000));
         return <View key={m.id} style={styles.card}>
           <Text accessibilityRole="header" style={styles.cardTitle}>{m.fixture?.title || m.group_name || 'Meeting'}</Text>
-          <Text style={styles.cardSub}>{scheduleStatus(m,m.fixture,!!official)}</Text>
+          <Text style={styles.cardSub}>{scheduleStatus(m,m.fixture,!!official,nowMs)}</Text>
           {rows.map(r=><Text key={r.entry_id} style={styles.postBody}>
             {[r.finishing_position,entries.get(r.entry_id),r.points==null?r.outcome:r.points+' pts'].filter(x=>x!==null).join(' · ')}
           </Text>)}

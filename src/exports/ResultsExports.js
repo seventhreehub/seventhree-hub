@@ -25,6 +25,10 @@ export default function ResultsExports({ report, styles, brand, allowNote=false 
     catch(error) { Alert.alert('Could not export',error?.message || 'Try again.'); }
     finally { setBusy(false); }
   }
+  function exportGraphic() {
+    const preview=capture.current;
+    if (preview) void run(()=>shareGraphic(preview));
+  }
   const button=(label,onPress)=><TouchableOpacity accessibilityRole="button" style={styles.backBtn} onPress={onPress} disabled={busy}>
     <Text style={styles.backBtnText}>{label}</Text>
   </TouchableOpacity>;
@@ -66,7 +70,8 @@ export default function ResultsExports({ report, styles, brand, allowNote=false 
           {current>0 && button('Previous graphic page',()=>setPage(current-1))}
           {current+1<pageCount && button('Next graphic page',()=>setPage(current+1))}
         </View>}
-        {Platform.OS!=='web' && button('Share PNG',()=>run(()=>shareGraphic(capture.current)))}
+        {Platform.OS!=='web' && <TouchableOpacity accessibilityRole="button" style={styles.backBtn}
+          onPress={exportGraphic} disabled={busy}><Text style={styles.backBtnText}>Share PNG</Text></TouchableOpacity>}
       </>}
     </View>
   );
