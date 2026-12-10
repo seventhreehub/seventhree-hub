@@ -1,0 +1,306 @@
+import React, { useState } from 'react';
+import { Alert, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { supabase } from '../../supabase';
+import { optionalDate, sourceUrl } from '../resources/links.mjs';
+import { routeMethods, templates } from './model.mjs';
+
+const kinds = {qualifier:'Qualifier', preliminary:'Preliminary', quarter_final:'Quarter-final', semi_final:'Semi-final',
+  final:'Final', consolation:'Consolation final', run_off:'Run-off', custom:'Custom'};
+const scoringModes = {manual:'Manual official result',fixture_individual:'Individual fixture scoring',fixture_team:'Team fixture scoring'};
+const entryStates = {entered:'Entered',seeded:'Seeded',reserve:'Reserve',withdrawn:'Withdrawn',replaced:'Replaced'};
+const pages = ['Details','Categories','Stages','Schedule','Entries & draws','Qualification','Preview'];
+const asOptions = object => Object.entries(object).map(([id,label])=>({id,label}));
+
+export default function ChampionshipEditor({ edition, data, permissions, fixtures, clubs, leagues, styles, brand,
+  SearchPicker, refresh, cancel, onCreated, beginFixture }) {
+  const [page,setPage] = useState(edition ? 'Categories' : 'Details');
+  const [form,setForm] = useState(edition || {});
+  const [draft,setDraft] = useState({});
+  const [busy,setBusy] = useState(false);
+  const [requested,setRequested] = useState(false);
+  const structure = !edition || permissions.includes('manage_championships');
+  const entriesAllowed = permissions.includes('manage_championship_entries');
+  const template = draft.template || 'Custom championship';
+  const category = (data.categories || []).find(c=>c.id===draft.category) || data.categories?.[0];
+  const stageOptions = (data.stages || []).filter(s=>s.category_id===category?.id).sort((a,b)=>a.stage_no-b.stage_no).map(s=>({id:s.id,label:s.title}));
+  const scheduleOptions = (data.meetings || []).filter(m=>m.category_id===category?.id).map(m=>({id:m.id,label:fixtures.find(f=>f.id===m.event_id)?.title || m.group_name || 'Meeting'}));
+  const entryOptions = (data.entries || []).filter(e=>e.category_id===category?.id).map(e=>({id:e.id,label:e.display_name||e.entry_code}));
+
+  function update(key,value) { setDraft(d=>({...d,[key]:value})); }
+  function field(key,label,details=false,options={}) {
+    const state=details?form:draft;
+    return <TextInput key={key} style={styles.input} accessibilityLabel={label} placeholder={label} placeholderTextColor={brand.muted}
+      editable={!busy} value={String(state[key] ?? '')} onChangeText={value=>details?setForm(f=>({...f,[key]:value})):update(key,value)} {...options}/>;
+  }
+  function button(label,onPress,primary=false) {
+    return <TouchableOpacity accessibilityRole="button" style={primary?styles.primaryBtn:styles.backBtn} onPress={onPress} disabled={busy}>
+      <Text style={primary?styles.primaryBtnText:styles.backBtnText}>{label}</Text>
+    </TouchableOpacity>;
+  }
+  function chooser(label, key, options, fallback='', multiple=false) {
+    return <SearchPicker label={label} options={options} selected={draft[key] ?? fallback}
+      multiple={multiple} onSelect={value=>update(key,value)}/>;
+  }
+  function requireValue(value,message='Complete the required fields.') {
+    if (!value) throw new Error(message);
+    return value;
+  }
+  async function run(work) {
+    if (busy) return;
+    setBusy(true);
+    try { await work(); refresh(); }
+    catch (error) { Alert.alert('Could not save the championship',error.message); }
+    finally { setBusy(false); }
+  }
+  async function write(query, selected='id') {
+    const {data:row,error} = await query.select(selected).maybeSingle();
+    if (error || !row) throw new Error(error?.message || 'Nothing was saved. Check your permissions or reload the current version.');
+    return row;
+  }
+  function create(name,values) { return write(supabase.from(name).insert({edition_id:edition.id,...values})); }
+  const selectCategory = category && chooser('Category','category',(data.categories || []).map(c=>({id:c.id,label:c.title})),category.id);
+  const editableConfiguration = structure && edition?.status==='draft';
+  const canEditEntries = entriesAllowed && ['draft','published'].includes(edition?.status);
+  const allowedPages=edition ? pages.filter(name=>structure || name==='Entries & draws') : ['Details'];
+  const step = allowedPages.includes(page) ? page : allowedPages[0];
+
+  return <View>
+    <View style={styles.card}>
+      <Text style={styles.sectionTitle} accessibilityRole="header">{edition?.name || 'Create a championship'}</Text>
+      {button(edition?'← Championship details':'← Match Centre',cancel)}
+      <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>
+        {allowedPages.map((name,i)=><TouchableOpacity key={name} accessibilityRole="tab" accessibilityState={{selected:step===name}}
+          style={[styles.chip,step===name&&styles.chipSelected]} onPress={()=>{setPage(name);setDraft({});}}>
+          <Text style={styles.chipText}>{i+1}. {name}</Text>
+        </TouchableOpacity>)}
+      </View>
+    </View>
+    {step==='Details' && <View style={styles.card}>
+      {field('name','Championship name',true)}{field('season','Season, e.g. 2027 or 2027/28',true)}
+      {field('organiser','Organising authority',true)}{!edition && field('country_code','Country code, e.g. AU (optional)',true)}
+      {!edition && field('region','State or region (optional)',true)}
+      {!edition && <SearchPicker label="Host club (optional)" options={[{id:'',label:'None'},...clubs.map(c=>({id:c.id,label:c.name}))]}
+        selected={form.host_club_id || ''} onSelect={host_club_id=>setForm(f=>({...f,host_club_id}))}/>}
+      {!edition && <SearchPicker label="Existing competition (optional)" options={[{id:'',label:'None'},...leagues.map(l=>({id:l.id,label:l.name}))]}
+        selected={form.league_id || ''} onSelect={league_id=>setForm(f=>({...f,league_id}))}/>}
+      {field('starts_on','Start date (YYYY-MM-DD)',true)}{field('ends_on','End date (YYYY-MM-DD)',true)}
+      {field('entry_deadline','Entry deadline (ISO date/time + offset, optional)',true)}
+      {field('entry_url','Official entry form URL (optional)',true,{autoCapitalize:'none',keyboardType:'url'})}
+      {field('description','Description (optional)',true,{multiline:true})}
+      {button(edition?'Save details':'Save draft and continue',()=>run(async ()=>{
+        const link=form.entry_url?.trim() ? requireValue(sourceUrl(form.entry_url),'Use the official HTTPS entry link.') : null;
+        const deadline=form.entry_deadline || null;
+        if (deadline && (!/T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(deadline) || !Number.isFinite(Date.parse(deadline)))) {
+          throw new Error('Include the UTC offset or Z for the entry deadline.');
+        }
+        const values={ name:requireValue(form.name?.trim()), season:requireValue(form.season?.trim()), organiser:requireValue(form.organiser?.trim()),
+          starts_on:requireValue(optionalDate(form.starts_on)),ends_on:requireValue(optionalDate(form.ends_on)),description:form.description || null,
+          entry_deadline:deadline,entry_url:link };
+        if (edition) await write(supabase.from('championship_editions').update(values).eq('id',edition.id).eq('revision',edition.revision));
+        else {
+          const newEdition=await write(supabase.from('championship_editions').insert({...values,country_code:form.country_code?.toUpperCase() || null,
+            region:form.region || null,league_id:form.league_id || null,host_club_id:form.host_club_id || null}));
+          onCreated(newEdition.id,true);
+        }
+      }),true)}
+    </View>}
+    {step==='Categories' && <View style={styles.card}>
+      <Text style={styles.cardTitle}>Competition categories</Text>
+      {(data.categories || []).map(c=><Text key={c.id} style={styles.cardSub}>{c.title} · {c.format}{c.protected_entries?' · protected entries':''}</Text>)}
+      {editableConfiguration && <>
+        {field('title','Category name')}
+        {chooser('Format','format',asOptions({individual:'Individual',pairs:'Pairs',team:'Team'}),'individual')}
+        {chooser('Public rider names','publicNames',asOptions({protected:'Use entry codes',reviewed:'Use reviewed sporting names'}),'protected')}
+        {button('Add category',()=>run(async ()=>{
+          await create('championship_categories',{title:requireValue(draft.title?.trim()),format:draft.format||'individual',protected_entries:draft.publicNames!=='reviewed'});
+          setDraft({});
+        }))}
+      </>}
+    </View>}
+    {step==='Stages' && <View style={styles.card}>
+      {selectCategory}
+      {(data.stages || []).filter(s=>s.category_id===category?.id).sort((a,b)=>a.stage_no-b.stage_no).map(s=><Text key={s.id} style={styles.cardSub}>
+        {s.stage_no}. {s.title} · {scoringModes[s.scoring_mode]}
+      </Text>)}
+      {editableConfiguration && category && <>
+        {!stageOptions.length && <>
+          {chooser('Template','template',Object.keys(templates).map(id=>({id,label:id})),template)}
+          {templates[template].length>0 && button('Add template stages',()=>run(async ()=>{
+            const {error}=await supabase.from('championship_stages').insert(templates[template].map(([title,kind],i)=>({
+              edition_id:edition.id,category_id:category.id,title,kind,stage_no:i+1,
+            })));
+            if (error) throw error;
+          }))}
+        </>}
+        {field('title','Stage name')}{field('order','Stage order',false,{keyboardType:'number-pad'})}
+        {chooser('Stage type','kind',asOptions(kinds),'custom')}
+        {chooser('Scoring','scoring',asOptions(scoringModes),'manual')}
+        {button('Add stage',()=>run(async ()=>{
+          await create('championship_stages',{category_id:category.id,title:requireValue(draft.title?.trim()),kind:draft.kind||'custom',
+            stage_no:requireValue(Number(draft.order),'Enter the stage order.'),scoring_mode:draft.scoring || 'manual'});
+          setDraft({});
+        }))}
+      </>}
+    </View>}
+    {step==='Schedule' && <View style={styles.card}>
+      {selectCategory}
+      {scheduleOptions.map(item=><Text key={item.id} style={styles.cardSub}>{item.label}</Text>)}
+      {structure && ['draft','published'].includes(edition?.status) && category && <>
+        {button('Create a timezone-aware fixture in Match Centre',beginFixture)}
+        {chooser('Stage','stage',stageOptions)}
+        {chooser('Existing fixture','fixture',fixtures.filter(f=>f.event_timezone && !f.timezone_review_reason)
+          .map(f=>({id:f.id,label:f.title+' · '+f.event_date})))}
+        {field('group','Group name (optional)')}
+        {button('Link fixture to stage',()=>run(async ()=>{
+          await create('championship_meetings',{category_id:category.id,stage_id:requireValue(draft.stage),
+            event_id:requireValue(draft.fixture),group_name:draft.group || null});
+          setDraft({});
+        }))}
+        {chooser('Change meeting status','statusMeeting',scheduleOptions)}
+        {chooser('Schedule status','meetingStatus',asOptions({scheduled:'Scheduled',postponed:'Postponed',cancelled:'Cancelled'}),'scheduled')}
+        {button('Save meeting status',()=>run(async ()=>{
+          await write(supabase.from('championship_meetings').update({status:draft.meetingStatus || 'scheduled'}).eq('id',requireValue(draft.statusMeeting)));
+          await supabase.functions.invoke('send-push',{body:{kind:'championship',edition_id:edition.id,notice_kind:'schedule'}});
+        }))}
+      </>}
+    </View>}
+    {step==='Entries & draws' && <View style={styles.card}>
+      {selectCategory}
+      {!category && <Text style={styles.cardSub}>Add a category first.</Text>}
+      {(data.entries || []).filter(e=>e.category_id===category?.id).map(e=><Text key={e.id} style={styles.cardSub}>
+        {e.entry_code}{e.display_name?' · '+e.display_name:''} · {entryStates[e.status]}
+      </Text>)}
+      {canEditEntries && category && <>
+        <Text style={styles.cardTitle}>Entries</Text>
+        {field('code','Unique entry code')}
+        {!category.protected_entries && field('name','Public sporting name (optional)')}
+        {category.format==='team' && field('teamName','Team name (optional)')}
+        {chooser('Parent club (optional)','club',clubs.map(c=>({id:c.id,label:c.name})))}
+        {chooser('Entry status','entryStatus',asOptions(entryStates),'entered')}
+        {button('Add entry',()=>run(async ()=>{
+          const code=requireValue(draft.code?.trim());
+          if (!/^[A-Za-z0-9-]{1,24}$/.test(code)) throw new Error('Use up to 24 letters, numbers or hyphens for the code.');
+          let teamId=null;
+          if (category.format==='team' && draft.teamName?.trim()) {
+            const options={name:draft.teamName.trim(),kind:draft.club?'club':'temporary',parent_club_id:draft.club||null,edition_id:edition.id};
+            let query=supabase.from('competition_teams').select('id').eq('edition_id',edition.id).eq('name',options.name).eq('kind',options.kind);
+            query=draft.club?query.eq('parent_club_id',draft.club):query.is('parent_club_id',null);
+            const {data:known,error}=await query.maybeSingle();
+            if (error) throw error;
+            teamId=(known || await write(supabase.from('competition_teams').insert(options))).id;
+          }
+          await create('championship_entries',{category_id:category.id,entry_code:code,
+            display_name:category.protected_entries?null:draft.name?.trim()||null,club_id:draft.club||null,
+            status:draft.entryStatus||'entered',team_id:teamId});
+          setDraft({});
+        }))}
+        {chooser('Existing entry','editEntry',entryOptions)}
+        {button('Update existing entry status',()=>run(async ()=>{
+          await write(supabase.from('championship_entries').update({status:draft.entryStatus||'entered'}).eq('id',requireValue(draft.editEntry)));
+        }))}
+        {field('riderName','Private roster rider label (optional)')}
+        {button('Add rider to selected private roster',()=>run(async ()=>{
+          await create('championship_entry_members',{category_id:category.id,entry_id:requireValue(draft.editEntry),
+            rider_label:requireValue(draft.riderName?.trim()),club_id:draft.club||null});
+        }))}
+        <Text style={styles.cardTitle}>Confirmed draw</Text>
+        {chooser('Draw meeting','drawMeeting',scheduleOptions)}
+        {chooser('Draw entry','drawEntry',entryOptions)}
+        {field('number','Riding number',false,{keyboardType:'number-pad'})}
+        {(data.draws || []).filter(d=>d.meeting_id===draft.drawMeeting).map(d=><Text key={d.entry_id} style={styles.cardSub}>
+          {d.riding_number}. {entryOptions.find(item=>item.id===d.entry_id)?.label}
+        </Text>)}
+        {button('Save riding number',()=>run(async ()=>{
+          const meeting_id=requireValue(draft.drawMeeting);
+          const entry_id=requireValue(draft.drawEntry);
+          const riding_number=requireValue(Number(draft.number),'Enter a riding number.');
+          const {error}=await supabase.from('championship_draws').upsert({edition_id:edition.id,category_id:category.id,meeting_id,entry_id,riding_number},{onConflict:'meeting_id,entry_id'});
+          if (error) throw error;
+        }))}
+      </>}
+    </View>}
+    {step==='Qualification' && <View style={styles.card}>
+      {selectCategory}
+      {(data.routes || []).filter(r=>r.category_id===category?.id).map(r=><Text key={r.id} style={styles.cardSub}>
+        {r.title} · {routeMethods[r.method]} · {r.places}
+      </Text>)}
+      {editableConfiguration && category && <>
+        {chooser('Existing route','sourceRoute',(data.routes || []).filter(r=>r.category_id===category.id)
+          .map(r=>({id:r.id,label:r.title})))}
+        {draft.sourceRoute && <>
+          {(data.route_sources || []).filter(link=>link.route_id===draft.sourceRoute).map(link=>
+            <View key={link.source_meeting_id}>
+              {button('Remove source · '+(scheduleOptions.find(m=>m.id===link.source_meeting_id)?.label || 'Meeting'),()=>run(async ()=>{
+                const {error}=await supabase.from('championship_route_sources').delete()
+                  .eq('route_id',link.route_id).eq('source_meeting_id',link.source_meeting_id);
+                if (error) throw error;
+              }))}
+            </View>)}
+          {chooser('Link source meetings','sourceMeetings',scheduleOptions,[],true)}
+          {button('Save source meetings',()=>run(async ()=>{
+            const existing=(data.route_sources || []).filter(link=>link.route_id===draft.sourceRoute).map(link=>link.source_meeting_id);
+            const {error}=await supabase.rpc('set_championship_route_sources',{p_route:draft.sourceRoute,
+              p_meetings:[...new Set([...existing,...(draft.sourceMeetings || [])])]});
+            if (error) throw error;
+          }))}
+        </>}
+        {field('title','Route name')}{chooser('Destination stage','target',stageOptions)}
+        {chooser('Qualification method','method',asOptions(routeMethods),'manual')}
+        {chooser('Source meetings','sources',scheduleOptions,[],true)}
+        {field('places','Qualifying places',false,{keyboardType:'number-pad'})}
+        {field('ruleSource','Verified rules URL for calculated routes',false,{autoCapitalize:'none',keyboardType:'url'})}
+        {button('Add qualification route',()=>run(async ()=>{
+          const title=requireValue(draft.title?.trim()), method=draft.method||'manual';
+          const places=requireValue(Number(draft.places),'Enter the qualifying places.');
+          const rule_source=sourceUrl(draft.ruleSource);
+          if (!['manual','direct','seeded'].includes(method) && (!rule_source || !draft.sources?.length)) {
+            throw new Error('Select the source meetings and verify this method against official rules.');
+          }
+          const {data:route,error}=await supabase.rpc('add_championship_route',{p_edition:edition.id,p_category:category.id,
+            p_target:requireValue(draft.target),p_title:title,p_method:method,p_places:places,p_source:rule_source,p_meetings:draft.sources||[]});
+          if (error || !route) throw error || new Error('No route was saved.');
+          setDraft({});
+        }))}
+      </>}
+    </View>}
+    {step==='Preview' && <View style={styles.card}>
+      <Text style={styles.cardTitle}>Review the championship</Text>
+      <Text style={styles.cardSub}>{(data.categories || []).length} categories · {(data.stages || []).length} stages · {(data.meetings || []).length} linked meetings</Text>
+      <Text style={styles.cardSub}>{(data.entries || []).length} entries · {(data.draws || []).length} confirmed riding numbers</Text>
+      <Text style={styles.cardSub}>{(data.routes || []).length} qualification routes</Text>
+      {field('resourceTitle','Resource title')}{field('publisher','Source or publisher')}{field('url','Official resource URL',false,{autoCapitalize:'none',keyboardType:'url'})}
+      {chooser('Resource type','resourceType',asOptions({report:'Report',video:'Video',draw:'Draw',regulations:'Regulations',entry_form:'Entry form',
+        organiser:'Organiser site',results:'Results',preview:'Preview'}),'report')}
+      {button('Add external resource',()=>run(async ()=>{
+        await create('championship_resources',{title:requireValue(draft.resourceTitle?.trim()),publisher:requireValue(draft.publisher?.trim()),
+          url:requireValue(sourceUrl(draft.url),'Use a valid public HTTPS URL.'),content_type:draft.resourceType||'report'});
+      }))}
+      {structure && <>
+        <Text style={styles.cardTitle}>Copy this structure to another season</Text>
+        {field('copyName','New championship name')}{field('copySeason','New season')}
+        {field('copyStart','Start date (YYYY-MM-DD)')}{field('copyEnd','End date (YYYY-MM-DD)')}
+        {button('Create a copy as draft',()=>run(async ()=>{
+          const {data:copy,error}=await supabase.rpc('duplicate_championship_structure',{p_source:edition.id,
+            p_name:requireValue(draft.copyName?.trim()),p_season:requireValue(draft.copySeason?.trim()),
+            p_start:requireValue(optionalDate(draft.copyStart)),p_end:requireValue(optionalDate(draft.copyEnd))});
+          if (error || !copy) throw error || new Error('No draft was created.');
+          onCreated(copy,true);
+        }))}
+      </>}
+      {edition.status==='draft' && button(requested?'Confirm publication':'Preview publication',()=>{
+        if (!requested) { setRequested(true); return; }
+        run(async ()=>{
+          const {error}=await supabase.rpc('set_championship_status',{p_edition:edition.id,p_status:'published',p_revision:edition.revision});
+          if (error) throw error;
+          cancel();
+        });
+      },true)}
+      {edition.status==='published' && button('Confirm championship complete',()=>run(async ()=>{
+        const {error}=await supabase.rpc('set_championship_status',{p_edition:edition.id,p_status:'completed',p_revision:edition.revision});
+        if (error) throw error;
+        await supabase.functions.invoke('send-push',{body:{kind:'championship',edition_id:edition.id,notice_kind:'winners'}});
+        cancel();
+      }))}
+    </View>}
+  </View>;
+}

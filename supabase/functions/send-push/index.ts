@@ -189,6 +189,39 @@ Deno.serve(async (req) => {
     title='SevenThree Hub • Match result';
     message=clip(match.title+': the result is now available.',200);
     data={eventId,matchResult:true};
+  } else if (kind === 'championship') {
+    const editionId = String(body.edition_id ?? '');
+    const noticeKind = String(body.notice_kind ?? '');
+    const content: Record<string, string> = {
+      live: 'Live scoring has started.',
+      schedule: 'The schedule has changed.',
+      result: 'Official results are available.',
+      qualification: 'A qualification decision has been confirmed.',
+      winners: 'The championship classifications are available.',
+    };
+    if (!isId(editionId) || !Object.hasOwn(content, noticeKind)) return json({ error: 'Invalid championship alert' }, 400);
+    const since = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+    const { data: notice, error: noticeError } = await db.from('championship_notifications').select('id')
+      .eq('edition_id', editionId).eq('actor_id', caller).eq('kind', noticeKind).is('claimed_at', null)
+      .gte('created_at', since).order('created_at', { ascending:false }).limit(1).maybeSingle();
+    if (noticeError) return json({ error: 'Could not verify championship update' }, 503);
+    if (!notice) return json({ ok:true, recipients:0, sent:0 });
+    const all: string[] = [];
+    for (let offset = 0; offset < 20000; offset += 1000) {
+      const { data: batch, error } = await db.rpc('championship_notification_tokens', { p_notice:notice.id })
+        .range(offset, offset + 999);
+      if (error) return json({ error: 'Could not resolve championship subscribers' }, 503);
+      all.push(...(batch ?? []).map((row: { token: string }) => row.token).filter(isToken));
+      if (!batch || batch.length < 1000) break;
+    }
+    const { data: claim, error: claimError } = await db.from('championship_notifications')
+      .update({ claimed_at:new Date().toISOString() }).eq('id',notice.id).is('claimed_at',null).select('id').maybeSingle();
+    if (claimError) return json({ error: 'Could not claim championship alert' }, 503);
+    if (!claim) return json({ ok:true, duplicate:true, recipients:0, sent:0 });
+    tokens = all;
+    title = 'SevenThree Hub • Championship update';
+    message = content[noticeKind];
+    data = { championshipId:editionId };
   } else if (kind === 'listing_comment') {
     // Only the author of a specific recent comment may request one alert.
     const commentId = String(body.comment_id ?? '');

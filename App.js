@@ -30,6 +30,7 @@ import Constants from 'expo-constants';
 import { supabase } from './supabase';
 import FixtureReports from './src/resources/FixtureReports';
 import RegulationsLibrary from './src/resources/RegulationsLibrary';
+import ChampionshipHub, { ChampionshipCards, useChampionshipIndex, pushChampionship } from './src/championships/ChampionshipHub';
 import { adjustStandingsPoints, parseStandingsPoints } from './standingsPoints';
 import {
   useTheme,
@@ -98,6 +99,12 @@ function SearchPicker({ label, options, selected, onSelect, multiple = false }) 
 const GRANT_OPTIONS = [
   {id:'manage_fixtures',label:'Manage fixtures',scopes:['club','league','region','global']},
   {id:'manage_regulations',label:'Manage Rules & Regulations',scopes:['global']},
+  ...[
+    ['manage_championships','Manage championships'],
+    ['manage_championship_entries','Manage championship entries and draws'],
+    ['publish_championship_results','Publish championship results'],
+    ['confirm_championship_progression','Confirm championship progression'],
+  ].map(([id,label])=>({id,label,scopes:['championship','country','country_region','league','club','global']})),
   {id:'manage_standings',label:'Manage standings',scopes:['league','region','global']},
   {id:'post_news',label:'Post news',scopes:['global']},
   {id:'moderate_content',label:'Moderate content',scopes:['global']},
@@ -279,6 +286,11 @@ function MainApp({ sharedContent }) {
   const [leagueCategoryFilter, setLeagueCategoryFilter] = useState('All');
   const [selectedArchiveYear, setSelectedArchiveYear] = useState(new Date().getFullYear());
   const [viewingMatchId, setViewingMatchId] = useState(null);
+  const [viewingChampionshipId, setViewingChampionshipId] = useState(null);
+  const [resumeChampionship, setResumeChampionship] = useState(null);
+  const [editChampionshipOnOpen, setEditChampionshipOnOpen] = useState(false);
+  const [championshipRefresh, setChampionshipRefresh] = useState(0);
+  const [championshipReminderMeetings, setChampionshipReminderMeetings] = useState([]);
   const [editingMatchReport, setEditingMatchReport] = useState(false);
   const [editResultSummary, setEditResultSummary] = useState('');
   const [editMatchReportText, setEditMatchReportText] = useState('');
@@ -452,13 +464,14 @@ function MainApp({ sharedContent }) {
   // Serialise native reminder writes so a refresh cannot overlap sign-out or a
   // newer availability response.
   const reminderSync = useRef(Promise.resolve());
+  useEffect(() => { void fetchChampionshipReminders(); }, [activeUserId,clubEvents,championshipRefresh]);
   useEffect(() => {
     const revision = authIdentity.current.revision;
     let cancelled = false;
     const isCurrent = () => !cancelled && authIdentity.current.revision === revision;
     reminderSync.current = reminderSync.current.then(() => syncMatchReminders(isCurrent));
     return () => { cancelled = true; };
-  }, [clubEvents, eventAvailability, matchRemindersOn, activeUserId]);
+  }, [clubEvents, eventAvailability, matchRemindersOn, activeUserId, championshipReminderMeetings]);
   const [replyingToPost, setReplyingToPost] = useState(null);
   const [replyText, setReplyText] = useState('');
   const [replyImageUri, setReplyImageUri] = useState(null);
@@ -569,12 +582,16 @@ function MainApp({ sharedContent }) {
       Keyboard.dismiss();
       setActiveSection(sectionKey);
       if(sectionKey==='home'){
+        setViewingChampionshipId(null);
+        setResumeChampionship(null);
         setViewingMatchId(null);
         setEditingFixtureDetails(null);
         setCreatingFixtureInHub(false);
         fetchNews();
       }
       if (sectionKey === 'hub') {
+        setViewingChampionshipId(null);
+        setResumeChampionship(null);
         setViewingMatchId(null);
         setCreatingFixtureInHub(false);
         setEditingFixtureDetails(null);
@@ -1120,6 +1137,21 @@ function MainApp({ sharedContent }) {
     AsyncStorage.setItem('sth.matchReminders', val ? 'on' : 'off').catch(() => {});
   }
 
+  async function fetchChampionshipReminders() {
+    const revision = authIdentity.current.revision;
+    if (!authIdentity.current.userId) {
+      setChampionshipReminderMeetings([]);
+      return;
+    }
+    const {data:follows} = await supabase.from('championship_follows').select('edition_id').eq('notify',true);
+    if (authIdentity.current.revision!==revision) return;
+    if (!follows?.length) { setChampionshipReminderMeetings([]); return; }
+    const {data:meetings} = await supabase.from('championship_meetings')
+      .select('event_id,edition_id,championship_editions!inner(status)').eq('status','scheduled').eq('championship_editions.status','published')
+      .in('edition_id',follows.map(f=>f.edition_id));
+    if (authIdentity.current.revision===revision) setChampionshipReminderMeetings(meetings || []);
+  }
+
   async function syncMatchReminders(isCurrent) {
     try {
       if (Platform.OS === 'web' || !isCurrent()) return;
@@ -1139,11 +1171,12 @@ function MainApp({ sharedContent }) {
         { tag: 'day', ms: 24 * 60 * 60 * 1000, text: 'tomorrow' },
         { tag: 'hours', ms: 2 * 60 * 60 * 1000, text: 'in 2 hours' },
       ];
-      const going = eventAvailability.filter(
-        (a) => a.user_id === session.user.id && a.status === 'going'
-      );
-      for (const a of going) {
-        const ev = clubEvents.find((e) => e.id === a.event_id);
+      const reminders = new Map(championshipReminderMeetings.map(m=>[m.event_id,m.edition_id]));
+      for (const a of eventAvailability) {
+        if (a.user_id===session.user.id && a.status==='going' && !reminders.has(a.event_id)) reminders.set(a.event_id,null);
+      }
+      for (const [eventId,championshipId] of reminders) {
+        const ev = clubEvents.find((e) => e.id === eventId);
         if (!ev?.event_timestamp) continue;
         const start = new Date(ev.event_timestamp).getTime();
         if (!(start > now)) continue;
@@ -1156,7 +1189,7 @@ function MainApp({ sharedContent }) {
             content: {
               title: ev.event_type === 'training' ? 'Training reminder' : 'Fixture reminder',
               body: `${ev.title} ${slot.text}${ev.venue ? ` • ${ev.venue}` : ''}`,
-              data: { eventId: ev.id },
+              data: championshipId ? {championshipId} : {eventId:ev.id},
             },
             trigger: {
               type: Notifications.SchedulableTriggerInputTypes.DATE,
@@ -1898,6 +1931,8 @@ function MainApp({ sharedContent }) {
       if(error||!data){Alert.alert('Save failed',error?.message||'Match is unavailable or permission was revoked.');return;}
       const indSummary=editScoreMode==='individual'&&editIndividualScores.length>0?' | Top: '+editIndividualScores[0].rider+' ('+editIndividualScores[0].points+'pts)':'';
       await recordAuditLog(editIsLive?'live_score_update':'update_match_report','club_event',activeMatch.id,activeMatch.title+(cleanScore?' — '+cleanScore:'')+indSummary);
+      const championshipMeeting=championshipIndex.meetings.find(m=>m.event_id===activeMatch.id);
+      if (editIsLive && championshipMeeting) void pushChampionship(championshipMeeting.edition_id,'live');
       if(authIdentity.current.revision!==rev)return;
       // Server validates a recent, genuine result publication recorded by the DB trigger.
       if(!editIsLive&&(cleanScore||editIndividualScores.length>0))requestServerPush({kind:'match_result',event_id:activeMatch.id});
@@ -2753,6 +2788,8 @@ function MainApp({ sharedContent }) {
         navigateToSection('home');
         fetchClubEventsAndAvailability();
       }
+    } else if (activeUserId && typeof data?.championshipId === 'string') {
+      openChampionship(data.championshipId);
     } else if (activeUserId && typeof data?.eventId === 'string') {
       if (data.matchResult) openMatchById(data.eventId);
       else setActiveSection('hub');
@@ -3275,6 +3312,8 @@ function MainApp({ sharedContent }) {
     closeDiscussionThread();
     setSelectedListing(null);
     setViewingMatchId(null);
+    setViewingChampionshipId(null);
+    setResumeChampionship(null);
     setSelectedCountry(null);
     setSelectedClubRegion(null);
     setViewingClub(null);
@@ -3288,6 +3327,27 @@ function MainApp({ sharedContent }) {
     .filter((m) => m.status === 'approved')
     .map((m) => clubs.find((c) => c.id === m.club_id)?.name)
     .filter(Boolean);
+
+  const championshipIndex = useChampionshipIndex(activeSection==='hub' || activeSection==='admin',
+    session?.user?.id, championshipRefresh);
+  const canCreateChampionship = !isGuest && !!session?.user?.id && (isGlobalAdmin ||
+    ownGrants.some(g=>g.permission==='manage_championships' && g.scope_type!=='championship'));
+  const groupedMeetingIds = new Set(championshipIndex.meetings.filter(m =>
+    championshipIndex.editions.some(c=>c.id===m.edition_id && c.status!=='draft')).map(m=>m.event_id));
+
+  function openChampionship(id, edit=false) {
+    setViewingMatchId(null);
+    setCreatingFixtureInHub(false);
+    setEditChampionshipOnOpen(edit);
+    setViewingChampionshipId(id);
+    setActiveSection('hub');
+    mainScroll.current?.scrollTo({y:0,animated:false});
+  }
+  function closeChampionship() {
+    setViewingChampionshipId(null);
+    setEditChampionshipOnOpen(false);
+    setChampionshipRefresh(value=>value+1);
+  }
 
   const nowMs = Date.now();
   const allMatchEvents = clubEvents.filter((ev) => ev.event_type === 'match');
@@ -3311,6 +3371,7 @@ function MainApp({ sharedContent }) {
         leagueCategoryFilter === 'All' ||
         (leagueCatalog.find(l => l.name === ev.competition)?.standings_group || getCompetitionCategory(ev.competition)) === leagueCategoryFilter;
       if (!categoryMatch) return false;
+      if (!onlyMyClubs && !onlyFollowedMatches && leagueCategoryFilter==='All' && groupedMeetingIds.has(ev.id)) return false;
       if (!matchesMyClubs(ev)) return false;
       if (!ev.event_timestamp) return true;
       return new Date(ev.event_timestamp).getTime() >= nowMs;
@@ -3342,6 +3403,7 @@ function MainApp({ sharedContent }) {
     .filter(
       (ev) =>
         ev.event_timestamp && new Date(ev.event_timestamp).getTime() < nowMs && matchesMyClubs(ev)
+          && (onlyMyClubs || onlyFollowedMatches || !groupedMeetingIds.has(ev.id))
     )
     .sort((a, b) => new Date(b.event_timestamp).getTime() - new Date(a.event_timestamp).getTime());
 
@@ -4640,7 +4702,21 @@ function MainApp({ sharedContent }) {
             </View>
           )}
 
-          {activeSection === 'hub' && !activeViewingMatch && (
+          {activeSection === 'hub' && !activeViewingMatch && viewingChampionshipId && (
+            <ChampionshipHub key={viewingChampionshipId + ':' + (session?.user?.id || 'guest')}
+              id={viewingChampionshipId} startEditing={editChampionshipOnOpen} userId={session?.user?.id}
+              canCreate={canCreateChampionship} close={closeChampionship} openEdition={openChampionship}
+              openFixture={openMatchDetail} fixtures={allMatchEvents} clubs={clubs} leagues={leagueCatalog}
+              styles={styles} brand={BRAND} SearchPicker={SearchPicker} onFollowChange={fetchChampionshipReminders}
+              beginFixture={()=>{
+                setResumeChampionship(viewingChampionshipId);
+                closeChampionship();
+                setNewEventType('match');
+                setNewEventTitle('');
+                setCreatingFixtureInHub(true);
+              }}/>
+          )}
+          {activeSection === 'hub' && !activeViewingMatch && !viewingChampionshipId && (
             <View>
               {!isGuest && myNotifiedEvents.length > 0 && (
                 <View style={{ marginBottom: 14 }}>
@@ -4708,6 +4784,11 @@ function MainApp({ sharedContent }) {
                   allowTrainingToggle: false,
                 })}
 
+              {resumeChampionship && <TouchableOpacity accessibilityRole="button" style={styles.backBtn}
+                onPress={()=>{openChampionship(resumeChampionship,true);setResumeChampionship(null);}}>
+                <Text style={styles.backBtnText}>← Return to championship scheduling</Text>
+              </TouchableOpacity>}
+
               {/* Upcoming vs Past Matches Toggle */}
               <View style={styles.toggleRow}>
                 <TouchableOpacity
@@ -4723,6 +4804,13 @@ function MainApp({ sharedContent }) {
                   <Text style={styles.toggleText}>Past Matches ({allPastMatches.length})</Text>
                 </TouchableOpacity>
               </View>
+              <ChampionshipCards
+                editions={championshipIndex.editions.filter(c=>c.status==='draft' ||
+                  (matchCentreTab==='upcoming' ? c.status==='published' && c.ends_on>=new Date().toISOString().slice(0,10)
+                    : c.status!=='published' || c.ends_on<new Date().toISOString().slice(0,10)))}
+                meetings={championshipIndex.meetings} events={allMatchEvents} open={openChampionship}
+                create={()=>openChampionship('new',true)} canCreate={canCreateChampionship} styles={styles}/>
+
 
               {!isGuest && (
                 <View style={styles.rolePickRow}>
@@ -4797,7 +4885,7 @@ function MainApp({ sharedContent }) {
                     setEditingFixtureDetails(null);
                   }}
                 >
-                  <Text style={styles.backBtnText}>← Back to Match Centre</Text>
+                  <Text style={styles.backBtnText}>{viewingChampionshipId?'← Back to championship':'← Back to Match Centre'}</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -6972,7 +7060,15 @@ function MainApp({ sharedContent }) {
                 ))}
                 <SearchPicker label="Permission" selected={grantPermission} options={GRANT_OPTIONS} onSelect={id=>{setGrantPermission(id);setGrantScope(GRANT_OPTIONS.find(p=>p.id===id)?.scopes[0]||'global');setGrantValue('');}} />
                 <SearchPicker label="Scope" selected={grantScope} options={(GRANT_OPTIONS.find(p=>p.id===grantPermission)?.scopes||[]).map(s=>({id:s,label:s==='global'?'All scopes':s}))} onSelect={s=>{setGrantScope(s);setGrantValue('');}} />
-                {grantScope!=='global'&&<SearchPicker label={grantScope} selected={grantValue} options={grantScope==='club'?clubs.map(c=>({id:c.id,label:c.name})):grantScope==='league'?leagueCatalog.map(l=>({id:l.id,label:l.name})):UK_REGIONS.map(r=>({id:r,label:r}))} onSelect={setGrantValue} />}
+                {['country','country_region'].includes(grantScope) ? <TextInput style={styles.input}
+                  accessibilityLabel={grantScope==='country'?'Country code':'Country code and region'}
+                  placeholder={grantScope==='country'?'Country code, e.g. AU':'Country and region, e.g. AU:South Australia'}
+                  placeholderTextColor={BRAND.muted} value={grantValue} onChangeText={setGrantValue}/>
+                  :grantScope!=='global'&&<SearchPicker label={grantScope} selected={grantValue}
+                    options={grantScope==='club'?clubs.map(c=>({id:c.id,label:c.name}))
+                      :grantScope==='league'?leagueCatalog.map(l=>({id:l.id,label:l.name}))
+                      :grantScope==='championship'?championshipIndex.editions.map(c=>({id:c.id,label:c.name+' · '+c.season}))
+                      :UK_REGIONS.map(r=>({id:r,label:r}))} onSelect={setGrantValue}/>}
                 <TouchableOpacity style={styles.primaryBtn} disabled={savingGrant} onPress={saveAdminGrant}><Text style={styles.primaryBtnText}>{savingGrant?'Saving...':'Grant Permission'}</Text></TouchableOpacity>
               </View>
               <View style={styles.card}>
