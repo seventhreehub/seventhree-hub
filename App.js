@@ -29,6 +29,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import { supabase } from './supabase';
 import FixtureReports from './src/resources/FixtureReports';
+import RegulationsLibrary from './src/resources/RegulationsLibrary';
 import { adjustStandingsPoints, parseStandingsPoints } from './standingsPoints';
 import {
   useTheme,
@@ -96,6 +97,7 @@ function SearchPicker({ label, options, selected, onSelect, multiple = false }) 
 
 const GRANT_OPTIONS = [
   {id:'manage_fixtures',label:'Manage fixtures',scopes:['club','league','region','global']},
+  {id:'manage_regulations',label:'Manage Rules & Regulations',scopes:['global']},
   {id:'manage_standings',label:'Manage standings',scopes:['league','region','global']},
   {id:'post_news',label:'Post news',scopes:['global']},
   {id:'moderate_content',label:'Moderate content',scopes:['global']},
@@ -3444,6 +3446,7 @@ function MainApp({ sharedContent }) {
     { key: 'standings', label: 'League Standings', icon: 'trophy' },
     { key: 'my_clubs', label: 'My Clubs', icon: 'clubs', count: userClubMemberships.length },
     { key: 'directory', label: 'Club Directory', icon: 'directory' },
+    { key: 'regulations', label: 'Rules & Regulations', icon: 'news' },
     { key: 'marketplace', label: 'CS Marketplace', icon: 'market', count: listings.filter((l) => !l.is_sold).length },
     { key: 'forums', label: 'Discussions', icon: 'chat' },
     { key: 'settings', label: 'Settings & Help', icon: 'settings' },
@@ -5596,6 +5599,11 @@ function MainApp({ sharedContent }) {
           {activeSection === 'directory' && managingClub && renderManageClubView()}
 
           {/* SECTION 5: CS MARKETPLACE */}
+          {activeSection === 'regulations' && (
+            <RegulationsLibrary key={session?.user?.id || 'guest'} canEdit={!isGuest && hasGrant('manage_regulations')}
+              leagues={leagueCatalog} brand={BRAND} styles={styles} SearchPicker={SearchPicker}/>
+          )}
+
           {activeSection === 'marketplace' && !selectedListing && (
             <View>
               <View style={styles.rowBetween}>
