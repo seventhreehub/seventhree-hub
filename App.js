@@ -28,6 +28,7 @@ import * as Device from 'expo-device';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import { supabase } from './supabase';
+import FixtureReports from './src/resources/FixtureReports';
 import { adjustStandingsPoints, parseStandingsPoints } from './standingsPoints';
 import {
   useTheme,
@@ -4950,6 +4951,12 @@ function MainApp({ sharedContent }) {
                     <Text style={styles.postBody}>{activeViewingMatch.match_report}</Text>
                   </View>
                 ) : null}
+
+                {activeViewingMatch.event_type === 'match' && (
+                  <FixtureReports key={activeViewingMatch.id + ':' + (session?.user?.id || 'guest')}
+                    eventId={activeViewingMatch.id} canEdit={canEditFixtureDetails(activeViewingMatch)}
+                    styles={styles} brand={BRAND}/>
+                )}
 
                 {(activeViewingMatch.scoresheet_urls || []).length > 0 && (
                   <View style={styles.secretaryBox}>
