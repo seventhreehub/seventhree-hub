@@ -10,6 +10,10 @@ The [PC guide](PHASE3_PC_TEST.txt) and double-click launcher are available on `m
 
 The [store-readiness audit](RELEASE_AUDIT.md) covers the rest of the app, independent fundraising options and the live test-data cleanup.
 
+## International mobile acceptance
+
+Use the [consolidated international device round](MOBILE_CHAMPIONSHIPS.md#consolidated-device-acceptance) after PR integration. Confirm Australian organisers, current national/state rules, active clubs and the 2027 calendar before publishing data. Review the permission set before nominating an Australian administrator. Review content reuse, safeguarding and store declarations before activating embeds or public championship data.
+
 ## One consolidated phone round
 
 Run this round against the isolated Supabase test environment. Use Expo Go for supported app flows and a native development or standalone build for push, splash and Android appearance. The owner has an iPhone. Record the Android device checks as pending until a device is available.

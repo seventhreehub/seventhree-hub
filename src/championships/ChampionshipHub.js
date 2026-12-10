@@ -6,6 +6,7 @@ import { sourceUrl } from '../resources/links.mjs';
 import { currentResults, routeMethods, scheduleStatus } from './model.mjs';
 import ChampionshipEditor from './ChampionshipEditor';
 import ChampionshipDecisions from './ChampionshipDecisions';
+import ResultsExports from '../exports/ResultsExports';
 
 const tableColumns = {
   championship_categories:'*', championship_stages:'*', championship_meetings:'*',
@@ -73,6 +74,7 @@ export default function ChampionshipHub({ id, userId, canCreate, startEditing, c
   const [editing,setEditing] = useState(id==='new' || startEditing);
   const [selected,setSelected] = useState(null);
   const [error,setError] = useState('');
+  const [featured,setFeatured] = useState([]);
   const [loading,setLoading] = useState(id!=='new');
   const [version,setVersion] = useState(0);
   const refresh = ()=>setVersion(x=>x+1);
@@ -96,6 +98,15 @@ export default function ChampionshipHub({ id, userId, canCreate, startEditing, c
     });
     return () => { active = false; };
   }, [id,userId,version]);
+
+  useEffect(()=>{
+    if (!edition || edition.status==='draft' || view!=='Overview') return;
+    let current=true;
+    supabase.rpc('featured_page').then(({data:page})=>{
+      if (current) setFeatured(page?.settings?.enabled ? page.posts || [] : []);
+    });
+    return ()=>{current=false;};
+  },[edition?.id,edition?.status,view]);
 
   async function changeFollow(changes) {
     if (busy) return;
@@ -173,6 +184,10 @@ export default function ChampionshipHub({ id, userId, canCreate, startEditing, c
         {live.map(meetingLink)}
         {next && <Text style={styles.cardTitle}>Next meeting</Text>}{meetingLink(next)}
         {(data.resources || []).map(r=><Link key={r.id} label={r.title+' · '+r.publisher} url={r.url} styles={styles}/>)}
+        {featured.filter(post=>post.source_url && (post.match_id && (data.meetings || []).some(m=>m.event_id===post.match_id)
+          || post.league_id && post.league_id===edition.league_id || post.club_id && post.club_id===edition.host_club_id))
+          .map(post=><Link key={post.id} label={[post.title,post.attribution].filter(Boolean).join(' · ')} url={post.source_url} styles={styles}/>)}
+
         {edition.status==='completed' && <TouchableOpacity accessibilityRole="button" onPress={()=>setView('Results')}>
           <Text style={styles.backBtnText}>View confirmed classifications →</Text>
         </TouchableOpacity>}
@@ -194,6 +209,19 @@ export default function ChampionshipHub({ id, userId, canCreate, startEditing, c
           </View>;
         })}
       </View>)}
+      {view==='Overview' && edition.status==='published' && matches.some(m=>m.status==='scheduled' && m.fixture &&
+        stages.some(s=>s.id===m.stage_id && s.kind==='final')) && <ResultsExports styles={styles} brand={brand} report={{
+          title:edition.name,subtitle:(category?.title || 'Championship')+' · Finals',columns:['Meeting','Track time','Venue'],
+          rows:matches.filter(m=>m.status==='scheduled' && m.fixture && stages.some(s=>s.id===m.stage_id && s.kind==='final'))
+            .map(m=>[m.fixture.title,fixtureDisplay(m.fixture).track,m.fixture.venue]),footer:'Track times shown',
+        }}/>}
+      {view==='Results' && edition.status==='completed' && <ResultsExports styles={styles} brand={brand} report={{
+        title:edition.name,subtitle:(category?.title || 'Championship')+' · Confirmed winners',columns:['Meeting','Winner','Points'],
+        rows:matches.filter(m=>stages.some(s=>s.id===m.stage_id && s.kind==='final')).flatMap(m=>
+          (data.result_rows || []).filter(r=>r.result_id===versions.get(m.id)?.id && r.finishing_position===1)
+            .map(r=>[m.fixture?.title || m.group_name || 'Final',entries.get(r.entry_id),r.points])),
+        footer:'Official championship classification',
+      }}/>}
       {view==='Results' && matches.map(m=>{
         const official=versions.get(m.id);
         const rows=(data.result_rows || []).filter(row=>row.result_id===official?.id)
@@ -204,6 +232,11 @@ export default function ChampionshipHub({ id, userId, canCreate, startEditing, c
           {rows.map(r=><Text key={r.entry_id} style={styles.postBody}>
             {[r.finishing_position,entries.get(r.entry_id),r.points==null?r.outcome:r.points+' pts'].filter(x=>x!==null).join(' · ')}
           </Text>)}
+          {official && <ResultsExports styles={styles} brand={brand} report={{
+            title:m.fixture?.title || edition.name,subtitle:'Official championship result · '+(category?.title || edition.season),
+            columns:['Position','Entry','Points','Outcome'],rows:rows.map(r=>[r.finishing_position,entries.get(r.entry_id),r.points,r.outcome]),
+            footer:'Official result',
+          }}/>}
           {m.fixture && <TouchableOpacity accessibilityRole="button" onPress={()=>openFixture(m.fixture)} style={styles.backBtn}>
             <Text style={styles.backBtnText}>Open meeting, scoresheets and reports →</Text>
           </TouchableOpacity>}

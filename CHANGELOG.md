@@ -1,5 +1,11 @@
 # SevenThree Hub development changelog
 
+
+## International mobile development (10 December 2026)
+
+- Added attributed fixture report links, versioned regulation documents, and a championship data model and Match Centre views. Separate permissions use the administrator grant table.
+- Added timezone-aware championship schedule display, official result revisions, qualification previews, private entry rosters, follow preferences, and iOS/Android export candidates. Specific integration and device checks are recorded in [MOBILE_CHAMPIONSHIPS.md](MOBILE_CHAMPIONSHIPS.md).
+
 Archived from `STATUS.md` on 3 December 2026. See [current status](STATUS.md) for the live rollout and active checks.
 
 ## Current position
