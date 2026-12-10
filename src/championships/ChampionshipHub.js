@@ -197,6 +197,13 @@ export default function ChampionshipHub({ id, userId, canCreate, startEditing, n
       {view==='Schedule' && <View style={styles.card}>
         {matches.length ? matches.map(meetingLink) : <Text style={styles.cardSub}>Schedule to be confirmed.</Text>}
       </View>}
+      {view==='Schedule' && edition.status!=='draft' && <ResultsExports styles={styles} brand={brand} report={{
+        title:edition.name,subtitle:(category?.title || 'Championship')+' · Confirmed riding numbers',
+        columns:['Meeting','Number','Entry'],rows:matches.filter(m=>m.status==='scheduled').flatMap(m=>
+          (data.draws || []).filter(d=>d.meeting_id===m.id).sort((a,b)=>a.riding_number-b.riding_number)
+            .map(d=>[m.fixture?.title || m.group_name || 'Meeting',d.riding_number,entries.get(d.entry_id)])),
+        footer:'Confirmed draw',
+      }}/>}
       {view==='Progression' && stages.map(stage=><View key={stage.id} style={styles.card}>
         <Text accessibilityRole="header" style={styles.cardTitle}>{stage.stage_no}. {stage.title}</Text>
         {matches.filter(m=>m.stage_id===stage.id).map(meetingLink)}
