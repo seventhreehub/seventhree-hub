@@ -8,6 +8,10 @@
 
 Archived from `STATUS.md` on 3 December 2026. See [current status](STATUS.md) for the live rollout and active checks.
 
+## 9 December 2026 · Fixture timezones
+
+- Added track timezone defaults and overrides, an editor conversion preview, start-time validation at DST changes, track-local archive grouping, and UTC calendar export. Linked the separate Sites source branch and verified the isolated migration. [Timezone handover](FIXTURE_TIMEZONES.md)
+
 ## Current position
 - **Phase 3 source promotion is approved.** The pre-Phase 3 source baseline is `267738f`. The latest candidate adds shared-link and moderation improvements to the membership privacy, private club photos, push reliability and standings changes. The isolated project confirmed hosted signup and recovery email delivery. Live backend rollout and signed-device checks are tracked in [OWNER_TODO.md](OWNER_TODO.md).
 - Verified the prior Phase 3 candidate `1b23c7b` passed strict [GitHub Checks 46948577340](https://github.com/seventhreehub/seventhree-hub/actions/runs/46948577340). Entries below describe earlier phases unless stated otherwise.

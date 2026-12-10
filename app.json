@@ -38,6 +38,7 @@
     "plugins": [
       "expo-router",
       "expo-sharing",
+      "expo-status-bar",
       "@react-native-community/datetimepicker",
       [
         "expo-notifications",
