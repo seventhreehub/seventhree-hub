@@ -14,12 +14,12 @@ export const routeMethods = {
   run_off:'Official run-off position',
 };
 
-export function scheduleStatus(meeting, fixture, official) {
+export function scheduleStatus(meeting, fixture, official, now = Date.now()) {
   if (meeting.status === 'cancelled') return 'Cancelled';
   if (meeting.status === 'postponed') return 'Postponed';
   if (official) return 'Official result';
   if (fixture?.is_live) return 'Live · provisional scores';
-  if (fixture?.event_timestamp && Date.parse(fixture.event_timestamp) < Date.now()) return 'Awaiting official result';
+  if (fixture?.event_timestamp && Date.parse(fixture.event_timestamp) < now) return 'Awaiting official result';
   return 'Scheduled';
 }
 

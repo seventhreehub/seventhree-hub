@@ -3465,7 +3465,7 @@ function MainApp({ sharedContent }) {
       return ta - tb;
     });
 
-  const weekendFixtures=weekendSchedule(upcomingMatches,trackDateKey);
+  const weekendFixtures=weekendSchedule(upcomingMatches,trackDateKey,new Date(nowMs));
 
   // Group upcoming matches by calendar month in chronological order
   const upcomingMonthGroups = upcomingMatches.reduce((acc, ev) => {
@@ -4804,7 +4804,7 @@ function MainApp({ sharedContent }) {
 
           {activeSection === 'hub' && !activeViewingMatch && viewingChampionshipId && (
             <ChampionshipHub key={viewingChampionshipId + ':' + (session?.user?.id || 'guest')}
-              id={viewingChampionshipId} startEditing={editChampionshipOnOpen} userId={session?.user?.id}
+              id={viewingChampionshipId} startEditing={editChampionshipOnOpen} userId={session?.user?.id} nowMs={nowMs}
               canCreate={canCreateChampionship} close={closeChampionship} openEdition={openChampionship}
               openFixture={openMatchDetail} fixtures={allMatchEvents} clubs={clubs} leagues={leagueCatalog}
               styles={styles} brand={BRAND} SearchPicker={SearchPicker} onFollowChange={fetchChampionshipReminders}
@@ -5161,7 +5161,7 @@ function MainApp({ sharedContent }) {
                     styles={styles} brand={BRAND}/>
                 )}
 
-                <FixtureExports key={activeViewingMatch.id} fixture={activeViewingMatch} clubs={clubs}
+                <FixtureExports key={activeViewingMatch.id} fixture={activeViewingMatch} clubs={clubs} nowMs={nowMs}
                   clubNames={getParticipatingClubNames(activeViewingMatch)} styles={styles} brand={BRAND}
                   canEdit={canEditFixtureDetails(activeViewingMatch)} localLink={buildAppDeepLink('match/'+activeViewingMatch.id)}/>
 
