@@ -1,6 +1,12 @@
 # SevenThree Hub development changelog
 
 
+## Owner acceptance remediation (11 December 2026)
+
+- Fixed the conflicting fixture detail keys and moved official scoring into a keyboard-aware editor. Added Marketplace search and date-grouped championship cards and prioritised live fixture status.
+- Added role-aware administration and Club Hub panels, a six-step championship editor, reusable native date controls, and clearer editorial and discussion actions.
+- Added isolated migrations for profile name cooldown and correction, PDF regulations and versioning, optional Featured image descriptions and guarded league removal. Added fictional Stage-only acceptance records. [QA and owner retest](OWNER_ACCEPTANCE_REMEDIATION.md)
+
 ## International mobile development (10 December 2026)
 
 - Added attributed fixture report links, versioned regulation documents, and a championship data model and Match Centre views. Separate permissions use the administrator grant table.
