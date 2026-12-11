@@ -21,6 +21,10 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'Use POST' }, 405);
 
   const url = Deno.env.get('SUPABASE_URL')!;
+  // This branch deploys this source only as send-push-acceptance on Phase 3.
+  if (new URL(url).hostname !== 'djinsuxoqmbuxorfiqzd.supabase.co') {
+    return json({ error: 'This endpoint is restricted to isolated owner testing' }, 403);
+  }
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY')!;
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 
@@ -271,33 +275,8 @@ Deno.serve(async (req) => {
     return json({ error: 'Unknown notification type' }, 400);
   }
 
-  // 3. Send via Expo, 100 at a time, and forget tokens Expo says are dead
-  const unique = [...new Set(tokens)];
-  let sent = 0;
-  const dead: string[] = [];
-  for (let i = 0; i < unique.length; i += 100) {
-    const chunk = unique.slice(i, i + 100);
-    try {
-      const res = await fetch('https://exp.host/--/api/v2/push/send', {
-        method: 'POST',
-        signal: AbortSignal.timeout(10000),
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-        body: JSON.stringify(chunk.map((to) => ({ to, sound: 'default', title, body: message, data }))),
-      });
-      if (!res.ok) continue;
-      const out = await res.json();
-      if (!Array.isArray(out.data) || out.data.length !== chunk.length) continue;
-      out.data.forEach((t: { status?: string; details?: { error?: string } } | null, idx: number) => {
-        if (t?.status === 'ok') sent++;
-        else if (t?.details?.error === 'DeviceNotRegistered') dead.push(chunk[idx]);
-      });
-    } catch (_e) {
-      // carry on with the next batch
-    }
-  }
-  if (dead.length > 0) {
-    await db.from('profiles').update({ expo_push_token: null }).in('expo_push_token', dead);
-  }
-
-  return json({ ok: true, recipients: unique.length, sent, ...(availabilityOpened ? { availability_opened: true } : {}) });
+  // Permission checks, audience selection and deduplication run normally.
+  // Owner acceptance stops before any external push transport.
+  return json({ ok: true, simulated: true, recipients: new Set(tokens).size, sent: 0,
+    ...(availabilityOpened ? { availability_opened: true } : {}) });
 });

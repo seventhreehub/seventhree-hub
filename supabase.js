@@ -2,29 +2,22 @@ import 'react-native-url-polyfill/auto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 
-const isPhase3Test = process.env.EXPO_PUBLIC_PHASE3_TEST === '1';
-const supabaseUrl = (isPhase3Test
-  ? process.env.EXPO_PUBLIC_PHASE3_SUPABASE_URL
-  : process.env.EXPO_PUBLIC_SUPABASE_URL)?.trim()
-  .replace(/\/rest\/v1\/?$/i, '')
-  .replace(/\/+$/, '');
-const supabaseAnonKey = (isPhase3Test
-  ? process.env.EXPO_PUBLIC_PHASE3_SUPABASE_ANON_KEY
-  : process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY)?.trim();
+const phase3Origin = 'https://djinsuxoqmbuxorfiqzd.supabase.co';
+const configuredOrigin = process.env.EXPO_PUBLIC_PHASE3_SUPABASE_URL?.trim();
+const publishableKey = process.env.EXPO_PUBLIC_PHASE3_SUPABASE_ANON_KEY?.trim();
 
-if (!supabaseUrl || !supabaseAnonKey) {
-  throw new Error(isPhase3Test
-    ? 'Missing the isolated Supabase configuration for this Phase 3 test build.'
-    : 'Missing Supabase configuration. Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY in .env.');
-}
-const parsedUrl = new URL(supabaseUrl);
-if (parsedUrl.protocol !== 'https:' || parsedUrl.pathname !== '/' || parsedUrl.search || parsedUrl.hash || parsedUrl.username || parsedUrl.password) {
-  throw new Error('The Supabase URL must be the HTTPS project base URL, without an API path.');
+if (process.env.EXPO_PUBLIC_PHASE3_TEST !== '1' || !configuredOrigin || !publishableKey) {
+  throw new Error('Launch this owner testing branch with npm run start:phase3.');
 }
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+if (configuredOrigin.replace(/\/$/, '') !== phase3Origin || !/^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey)) {
+  throw new Error('This owner testing build accepts only the isolated Phase 3 project and its publishable key.');
+}
+
+export const supabase = createClient(phase3Origin, publishableKey, {
   auth: {
     storage: AsyncStorage,
+    storageKey: 'sth-acceptance-20261211',
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: false,

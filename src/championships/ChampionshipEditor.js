@@ -168,7 +168,7 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
         {chooser('Schedule status','meetingStatus',asOptions({scheduled:'Scheduled',postponed:'Postponed',cancelled:'Cancelled'}),'scheduled')}
         {button('Save meeting status',()=>run(async ()=>{
           await write(supabase.from('championship_meetings').update({status:draft.meetingStatus || 'scheduled'}).eq('id',requireValue(draft.statusMeeting)));
-          await supabase.functions.invoke('send-push',{body:{kind:'championship',edition_id:edition.id,notice_kind:'schedule'}});
+          await supabase.functions.invoke('send-push-acceptance',{body:{kind:'championship',edition_id:edition.id,notice_kind:'schedule'}});
         }))}
       </>}
     </View>}
@@ -325,7 +325,7 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
       {edition.status==='published' && button('Confirm championship complete',()=>run(async ()=>{
         const {error}=await supabase.rpc('set_championship_status',{p_edition:edition.id,p_status:'completed',p_revision:edition.revision});
         if (error) throw error;
-        await supabase.functions.invoke('send-push',{body:{kind:'championship',edition_id:edition.id,notice_kind:'winners'}});
+        await supabase.functions.invoke('send-push-acceptance',{body:{kind:'championship',edition_id:edition.id,notice_kind:'winners'}});
         cancel();
       }))}
     </View>}

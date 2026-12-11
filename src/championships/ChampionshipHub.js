@@ -33,7 +33,7 @@ export function useChampionshipIndex(enabled, userId, revision) {
 }
 
 export async function pushChampionship(id, noticeKind) {
-  await supabase.functions.invoke('send-push',{body:{kind:'championship',edition_id:id,notice_kind:noticeKind}});
+  await supabase.functions.invoke('send-push-acceptance',{body:{kind:'championship',edition_id:id,notice_kind:noticeKind}});
 }
 
 function Link({ label, url, styles }) {

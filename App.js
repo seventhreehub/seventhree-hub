@@ -35,6 +35,8 @@ import ResultsExports from './src/exports/ResultsExports';
 import { weekendSchedule } from './src/exports/report.mjs';
 import RegulationsLibrary from './src/resources/RegulationsLibrary';
 import ChampionshipHub, { ChampionshipCards, useChampionshipIndex, pushChampionship } from './src/championships/ChampionshipHub';
+import { AutomaticFixture, AutomaticSeason, automaticFormats } from './AutomaticStandings';
+import { clubsForDirectory } from './clubDirectory';
 import { adjustStandingsPoints, parseStandingsPoints } from './standingsPoints';
 import {
   useTheme,
@@ -66,6 +68,9 @@ import { HomeDashboard, BottomDock, HubIcon, FixtureCard, MonthHeader, AuthBrand
 import { BlurTargetView } from 'expo-blur';
 import { selectHaptic, useGlassPreferences } from './GlassSurface';
 import { PRIVACY_SECTIONS, TERMS_SECTIONS } from './legal';
+import { getPreviewDonationPage } from './donationLink';
+import { Featured } from './src/featured/Featured';
+import FeaturedEditor from './src/featured/FeaturedEditor';
 
 function SearchPicker({ label, options, selected, onSelect, multiple = false, maxOptions }) {
   const {BRAND,styles,mode}=useTheme();
@@ -132,6 +137,7 @@ const GRANT_OPTIONS = [
   ].map(([id,label])=>({id,label,scopes:['championship','country','country_region','league','club','global']})),
   {id:'manage_standings',label:'Manage standings',scopes:['league','region','global']},
   {id:'post_news',label:'Post news',scopes:['global']},
+  {id:'manage_featured_content',label:'Manage Featured Content',scopes:['global']},
   {id:'moderate_content',label:'Moderate content',scopes:['global']},
   {id:'manage_members',label:'Manage membership requests and roles',scopes:['club','region','global']},
   {id:'manage_clubs',label:'Manage club contact details',scopes:['club','region','global']},
@@ -150,18 +156,10 @@ const STANDINGS_SEASONS = [CURRENT_YEAR - 1, CURRENT_YEAR, CURRENT_YEAR + 1];
 const NEWS_CATEGORIES = ['General', 'Rules', 'Events', 'Cancellations'];
 const REMINDER_PREFIX = 'sth-reminder:';
 
-function getDonationPage(value) {
-  if (!value) return null;
-  try {
-    const url = new URL(value.trim());
-    return url.protocol === 'https:' && !url.username && !url.password ? url.href : null;
-  } catch {
-    return null;
-  }
-}
-
-const TEST_DONATION_PAGE = process.env.EXPO_PUBLIC_PHASE3_TEST === '1' ? 'https://brillay.com/seventhreehub' : null;
-const DONATION_PAGE = getDonationPage(process.env.EXPO_PUBLIC_DONATION_URL || TEST_DONATION_PAGE);
+const DONATION_PAGE = getPreviewDonationPage(
+  process.env.EXPO_PUBLIC_PHASE3_TEST,
+  process.env.EXPO_PUBLIC_DONATION_URL,
+);
 
 async function selectPhotos(options) {
   try {
@@ -274,6 +272,7 @@ function MainApp({ sharedContent }) {
   const slideAnim = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
   const pageMotion=useRef(new Animated.Value(1)).current;
   const mainScroll=useRef(null);
+  const [featuredRefresh,setFeaturedRefresh]=useState(0);
   const [reduceMotion,setReduceMotion]=useState(true);
   const [keyboardVisible,setKeyboardVisible]=useState(false);
   const blurTarget=useRef(null);
@@ -357,6 +356,24 @@ function MainApp({ sharedContent }) {
   const [selectedStandingsLeague, setSelectedStandingsLeague] = useState(
     initialSortedLeagues[0] || 'North & Scotland League'
   );
+  const [automaticSelection, setAutomaticSelection] = useState(null);
+  const [automaticRefresh, setAutomaticRefresh] = useState(0);
+  const standingsLeagueEntry = leagueCatalog.find(league => league.name === selectedStandingsLeague);
+  const automaticLeagueId = selectedStandingsSeason >= 2027 && automaticFormats[selectedStandingsLeague]
+    ? standingsLeagueEntry?.id : null;
+  const automaticKey = automaticLeagueId ? automaticLeagueId + ':' + selectedStandingsSeason : null;
+  const automaticSeason = automaticKey && automaticSelection?.key === automaticKey ? automaticSelection.season : null;
+  const autoLookup = automaticKey && automaticSelection?.key === automaticKey ? automaticSelection : null;
+  const canUseManualStandings = !automaticKey || (autoLookup && !autoLookup.error && !automaticSeason?.automatic);
+  useEffect(() => {
+    if (activeSection !== 'standings' || !automaticLeagueId) return;
+    let current = true;
+    supabase.from('standings_seasons').select('*').eq('league_id', automaticLeagueId)
+      .eq('season_year', selectedStandingsSeason).maybeSingle().then(({ data, error }) => {
+        if (current) setAutomaticSelection({ key: automaticKey, season: data, error });
+      });
+    return () => { current = false; };
+  }, [activeSection, automaticLeagueId, automaticKey, selectedStandingsSeason, automaticRefresh]);
   const [addingStandingRow, setAddingStandingRow] = useState(false);
   const [stTeamName, setStTeamName] = useState('');
   const [stPlayed, setStPlayed] = useState('0');
@@ -667,6 +684,7 @@ function MainApp({ sharedContent }) {
       }
       if (sectionKey === 'settings') setSettingsSubPage('menu');
       if (sectionKey === 'news') fetchNews();
+      if (sectionKey === 'manage_featured') fetchAdminGrants();
       if (sectionKey === 'moderation') fetchAdminReports();
       if (sectionKey === 'admin') {
         setSelectedAdminUser(null);
@@ -829,7 +847,7 @@ function MainApp({ sharedContent }) {
   // Push notifications are sent by a secure server function, never from the phone.
   async function requestServerPush(payload) {
     try {
-      const {data,error}=await supabase.functions.invoke('send-push',{body:payload});
+      const {data,error}=await supabase.functions.invoke('send-push-acceptance',{body:payload});
       if(error||!data?.ok)return {ok:false};
       return {...data,ok:true,partial:Number(data.sent)<Number(data.recipients)};
     }catch(_err){return {ok:false};}
@@ -1369,6 +1387,7 @@ function MainApp({ sharedContent }) {
   }
   const canModerate=hasGrant('moderate_content');
   const canPostNews=hasGrant('post_news');
+  const canManageFeatured=!isGuest&&!!activeUserId&&hasGrant('manage_featured_content');
   const canManageSelectedStandings=!!selectedStandingsLeague&&hasGrant('manage_standings',null,selectedStandingsLeague);
   function isApprovedMemberOfClub(clubId) {
     if (isGlobalAdmin) return true;
@@ -2772,25 +2791,16 @@ function MainApp({ sharedContent }) {
         Alert.alert('Could not upload photo', 'Choose the photo again or remove it to post without a photo.');
         return;
       }
-      const { data: threadData, error } = await supabase.from('discussion_threads')
-        .insert({ channel_id: channel.id, author_id: userId, title: newThreadTitle.trim() })
-        .select()
-        .single();
+      const { data: threadData, error } = await supabase.rpc('create_discussion_with_first_post', {
+        p_channel_id: channel.id,
+        p_title: newThreadTitle.trim(),
+        p_body: newThreadFirstPost.trim(),
+        p_image_url: uploadedImageUrl,
+      }).single();
       if (authIdentity.current.revision !== revision) return;
       if (error || !threadData) {
-        Alert.alert('Could not create discussion', 'Please try again.');
-        return;
-      }
-      const { error: postError } = await supabase.from('discussion_posts').insert({
-        thread_id: threadData.id,
-        author_id: userId,
-        body: newThreadFirstPost.trim(),
-        image_url: uploadedImageUrl,
-      });
-      if (authIdentity.current.revision !== revision) return;
-      if (postError) {
-        Alert.alert('Could not save the first post', 'The discussion was created. Open it to add the first post again.');
-        await openChannel(channel);
+        Alert.alert('Could not create discussion', error?.message === 'Please reword this text before posting.'
+          ? error.message : 'Please try again.');
         return;
       }
       await recordAuditLog(
@@ -2889,6 +2899,7 @@ function MainApp({ sharedContent }) {
       if (target.kind === 'match') opened = await openMatchById(target.id, current);
       if (target.kind === 'marketplace') opened = await openListingById(target.id, { current });
       if (target.kind === 'thread') opened = await openThreadById(target.id, current);
+      if (target.kind === 'club' || target.kind === 'league') opened = openFeaturedAssociation(target.kind,target.id,false);
     } catch (_error) {
       // Use the same message for missing, restricted and unavailable content.
     }
@@ -2952,7 +2963,8 @@ function MainApp({ sharedContent }) {
       });
       if (authIdentity.current.revision !== revision || threadReadRequest.current !== request) return;
       if (error) {
-        Alert.alert('Could not send reply', 'Please try again.');
+        Alert.alert('Could not send reply', error.message === 'Please reword this text before posting.'
+          ? error.message : 'Please try again.');
         return;
       }
       setReplyText('');
@@ -3352,6 +3364,7 @@ function MainApp({ sharedContent }) {
   }
 
   async function handleRefresh() {
+    if (activeSection === 'featured') { setFeaturedRefresh(value => value + 1); return; }
     setRefreshing(true);
     try {
       await Promise.all([
@@ -3446,6 +3459,11 @@ function MainApp({ sharedContent }) {
   ];
   const followedMatchIds=new Set(matchFollows.map(f=>f.event_id));
   const activeMatchFollow=activeViewingMatch?matchFollows.find(f=>f.event_id===activeViewingMatch.id):null;
+  const automaticFixtureLeague = activeViewingMatch?.event_type === 'match' &&
+    activeViewingMatch.event_timestamp && new Date(activeViewingMatch.event_timestamp).getUTCFullYear() >= 2027 &&
+    automaticFormats[activeViewingMatch.competition]
+    ? leagueCatalog.find(league => league.name === activeViewingMatch.competition) : null;
+
   const matchesMyClubs = (ev) => (!onlyMyClubs || myFixtureClubIds.some((cid) => eventInvolvesClub(ev, cid))) && (!onlyFollowedMatches||followedMatchIds.has(ev.id));
 
   const upcomingMatches = allMatchEvents
@@ -3585,6 +3603,7 @@ function MainApp({ sharedContent }) {
     { key: 'home', label: 'Home', icon: 'home' },
     { key: 'hub', label: 'Results & Match Centre', icon: 'calendar' },
     { key: 'news', label: 'News & Notices', icon: 'news' },
+    { key: 'featured', label: 'Featured', icon: 'news' },
     { key: 'standings', label: 'League Standings', icon: 'trophy' },
     { key: 'my_clubs', label: 'My Clubs', icon: 'clubs', count: userClubMemberships.length },
     { key: 'directory', label: 'Club Directory', icon: 'directory' },
@@ -3596,6 +3615,42 @@ function MainApp({ sharedContent }) {
   if (isGlobalAdmin && !isGuest) {
     drawerMenuItems.push({ key: 'admin', label: 'Global Admin', icon: 'admin' });
   } else if(canModerate&&!isGuest) drawerMenuItems.push({key:'moderation',label:'Moderation',icon:'admin'});
+
+  if (canManageFeatured) drawerMenuItems.push({key:'manage_featured',label:'Manage Featured Content',icon:'admin'});
+
+  function openFeaturedAssociation(kind,id,notify = true) {
+    if (kind === 'match') {
+      const match = allMatchEvents.find(event => event.id === id);
+      if (match) { navigateToSection('hub'); openMatchDetail(match); return true; }
+    }
+    if (kind === 'club') {
+      const club = clubs.find(item => item.id === id);
+      if (club) {
+        navigateToSection('directory');
+        setSelectedCountry('United Kingdom');
+        setSelectedClubRegion(club.region);
+        setRosterRoleFilter('all');
+        setViewingClub(club);
+        return true;
+      }
+    }
+    if (kind === 'league') {
+      const league = leagueCatalog.find(item => item.id === id);
+      if (league) {
+        if (league.in_standings) {
+          navigateToSection('standings');
+          setSelectedStandingsRegion(league.standings_group);
+          setSelectedStandingsLeague(league.name);
+        } else {
+          navigateToSection('hub');
+          setLeagueCategoryFilter(league.standings_group || getCompetitionCategory(league.name));
+        }
+        return true;
+      }
+    }
+    if (notify) Alert.alert('Related content unavailable', 'Return to Featured or browse the Hub.');
+    return false;
+  }
 
   // Signed-in members see only fixtures relevant to their approved or followed
   // clubs, or a match they have marked Going. Guests retain a public preview.
@@ -3931,6 +3986,26 @@ function MainApp({ sharedContent }) {
         })}
       </View>
     );
+  }
+
+  function renderDirectoryClubCards(directoryClubs) {
+    if (!directoryClubs.length) return <Text style={styles.cardSub}>No clubs listed yet.</Text>;
+    return directoryClubs.map(club => (
+      <TouchableOpacity key={club.id} style={styles.card} onPress={() => {
+        setRosterRoleFilter('all');
+        setViewingClub(club);
+        fetchClubEventsAndAvailability();
+      }}>
+        <View style={styles.rowBetween}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+            <ClubBadge name={club.name} logoUrl={clubLogoUrl(club.id)} size={44} />
+            <Text style={[styles.cardTitle, { flex: 1 }]}>{club.name}</Text>
+          </View>
+          <Text style={styles.backBtnText}>Open Club Hub →</Text>
+        </View>
+        {!!club.track_address && <Text style={styles.cardSub}>{club.track_address}</Text>}
+      </TouchableOpacity>
+    ));
   }
 
   function renderClubHubView(backLabel) {
@@ -4600,6 +4675,7 @@ function MainApp({ sharedContent }) {
           </View>
           )}
 
+          <Text style={styles.cardSub}>Owner acceptance · Isolated Phase 3 · Remote push off</Text>
           <TouchableOpacity style={styles.guestBtn} onPress={() => setIsGuest(true)}>
             <Text style={styles.guestBtnText}>Continue as Guest (Read-Only) →</Text>
           </TouchableOpacity>
@@ -4708,6 +4784,20 @@ function MainApp({ sharedContent }) {
               hapticsEnabled={hapticsEnabled}
             />
           ))}
+          {activeSection === 'featured' && <Featured key={activeUserId || 'guest'}
+            canManage={canManageFeatured} onManage={() => navigateToSection('manage_featured')}
+            onRelated={openFeaturedAssociation} scrollTop={() => mainScroll.current?.scrollTo({y:0,animated:false})}
+            refreshKey={featuredRefresh} />}
+          {activeSection === 'manage_featured' && canManageFeatured && <FeaturedEditor key={activeUserId}
+            isAdmin={isGlobalAdmin} Picker={SearchPicker} clubs={clubs} matches={allMatchEvents} leagues={leagueCatalog}
+            scrollTop={() => mainScroll.current?.scrollTo({y:0,animated:false})}
+            onBack={() => navigateToSection('featured')} />}
+          {activeSection === 'manage_featured' && !canManageFeatured && <View style={styles.card}>
+            <Text style={styles.cardSub}>You do not have Featured editing access.</Text>
+            <TouchableOpacity accessibilityRole="button" onPress={() => navigateToSection('featured')}>
+              <Text style={styles.backBtnText}>Back to Featured</Text>
+            </TouchableOpacity>
+          </View>}
           {/* SECTION 1: MATCH CENTRE & RESULTS */}
           {activeSection === 'news' && (
             <View>
@@ -4896,13 +4986,13 @@ function MainApp({ sharedContent }) {
                   style={[styles.toggleBtn, matchCentreTab === 'upcoming' && styles.toggleBtnActive]}
                   onPress={() => setMatchCentreTab('upcoming')}
                 >
-                  <Text style={styles.toggleText}>Upcoming ({upcomingMatches.length})</Text>
+                  <Text style={styles.toggleText}>Upcoming</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[styles.toggleBtn, matchCentreTab === 'past' && styles.toggleBtnActive]}
                   onPress={() => setMatchCentreTab('past')}
                 >
-                  <Text style={styles.toggleText}>Past Matches ({allPastMatches.length})</Text>
+                  <Text style={styles.toggleText}>Past Matches</Text>
                 </TouchableOpacity>
               </View>
               <ChampionshipCards
@@ -5148,6 +5238,16 @@ function MainApp({ sharedContent }) {
                     </View>
                   )}
 
+                {automaticFixtureLeague && <AutomaticFixture
+                  key={activeViewingMatch.id + ':' + (session?.user?.id || 'guest')}
+                  styles={styles} fixture={activeViewingMatch} league={automaticFixtureLeague}
+                  canScore={canEditMatchOrLiveScore(activeViewingMatch)}
+                  canConfigure={!isGuest && !!session?.user?.id && hasGrant('manage_standings', null, automaticFixtureLeague.name)}
+                  onPublished={async notify => {
+                    if (notify) requestServerPush({ kind: 'match_result', event_id: activeViewingMatch.id });
+                    await fetchClubEventsAndAvailability();
+                  }} />}
+
                 {activeViewingMatch.match_report ? (
                   <View style={styles.secretaryBox}>
                     <Text style={styles.cardTag}>MATCH REPORT</Text>
@@ -5390,7 +5490,10 @@ function MainApp({ sharedContent }) {
             <View>
               <View style={styles.rowBetween}>
                 <Text style={styles.sectionTitle}>League Standings</Text>
-                <TouchableOpacity disabled={savingStandings} onPress={fetchLeagueStandings}>
+                <TouchableOpacity disabled={savingStandings} onPress={() => {
+                  fetchLeagueStandings();
+                  setAutomaticRefresh(value => value + 1);
+                }}>
                   <Text style={styles.backBtnText}>↻ Refresh</Text>
                 </TouchableOpacity>
               </View>
@@ -5441,6 +5544,18 @@ function MainApp({ sharedContent }) {
                 }} />
               <SearchPicker label="League" options={activeRegionLeaguesSorted.map(name => ({id:name,label:name}))}
                 selected={selectedStandingsLeague} onSelect={name=>{if(!standingsWriteBusy.current){resetStandingDraft();setSelectedStandingsLeague(name);}}} />
+              {automaticKey && !autoLookup &&
+                <Text style={styles.cardSub}>Checking standings mode…</Text>}
+              {!!autoLookup?.error && <Text style={styles.cardSub}>Standings mode is unavailable. Refresh to try again.</Text>}
+              {automaticKey && autoLookup && !autoLookup.error && <AutomaticSeason
+                key={automaticKey + ':' + String(!!automaticSeason?.automatic) + ':' + (session?.user?.id || 'guest') + ':' + automaticRefresh}
+                styles={styles} season={automaticSeason} league={standingsLeagueEntry} year={selectedStandingsSeason}
+                canManage={!isGuest && !!session?.user?.id && canManageSelectedStandings}
+                clubs={clubs} SearchPicker={SearchPicker} onChanged={() => {
+                  resetStandingDraft();
+                  setAutomaticRefresh(value => value + 1);
+                }} />}
+              {canUseManualStandings && <>
               {!isGuest&&canManageSelectedStandings&&(
                 <TouchableOpacity style={styles.primaryBtn} disabled={savingStandings}
                   onPress={()=>{if(addingStandingRow)resetStandingDraft();else{resetStandingDraft();setAddingStandingRow(true);}}}>
@@ -5581,6 +5696,7 @@ function MainApp({ sharedContent }) {
                   ))
                 )}
               </View>
+              </>}
             </View>
           )}
 
@@ -5714,9 +5830,9 @@ function MainApp({ sharedContent }) {
             <View>
               <Text style={styles.sectionTitle}>Club Directory</Text>
               {[
-                { name: 'United Kingdom', sub: '4 CSF Regions (30 Clubs) & Home Nations Squads' },
-                { name: 'Australia', sub: 'Cycle Speedway Australia — Coming soon' },
-                { name: 'Poland', sub: 'CS Polska — Coming soon' },
+                { name: 'United Kingdom', sub: 'CSF regions and home nations squads' },
+                { name: 'Australia', sub: 'Cycle Speedway Australia' },
+                { name: 'Poland', sub: 'CS Polska' },
               ].map((country) => (
                 <TouchableOpacity
                   key={country.name}
@@ -5733,7 +5849,7 @@ function MainApp({ sharedContent }) {
             </View>
           )}
 
-          {activeSection === 'directory' && selectedCountry && !selectedClubRegion && (
+          {activeSection === 'directory' && selectedCountry && !selectedClubRegion && !viewingClub && !managingClub && (
             <View>
               <TouchableOpacity style={styles.backBtn} onPress={() => setSelectedCountry(null)}>
                 <Text style={styles.backBtnText}>← Back to Countries</Text>
@@ -5741,9 +5857,7 @@ function MainApp({ sharedContent }) {
               <Text style={styles.sectionTitle}>{selectedCountry}</Text>
               {selectedCountry === 'United Kingdom' ? (
                 UK_REGIONS.map((region) => {
-                  const count = clubs.filter(
-                    (c) => c.region === region && c.name !== 'Australia' && c.name !== 'Poland'
-                  ).length;
+                  const count = clubsForDirectory(clubs, selectedCountry, region).length;
                   return (
                     <TouchableOpacity
                       key={region}
@@ -5762,10 +5876,7 @@ function MainApp({ sharedContent }) {
                   );
                 })
               ) : (
-                <View style={styles.card}>
-                  <Text style={styles.cardTitle}>{selectedCountry} Clubs</Text>
-                  <Text style={styles.cardSub}>Regional divisions coming soon.</Text>
-                </View>
+                renderDirectoryClubCards(clubsForDirectory(clubs, selectedCountry))
               )}
             </View>
           )}
@@ -5776,35 +5887,12 @@ function MainApp({ sharedContent }) {
                 <Text style={styles.backBtnText}>← Back to {selectedCountry} Regions</Text>
               </TouchableOpacity>
               <Text style={styles.sectionTitle}>{selectedClubRegion}</Text>
-              {clubs
-                .filter(
-                  (c) =>
-                    c.region === selectedClubRegion &&
-                    c.name !== 'Australia' &&
-                    c.name !== 'Poland'
-                )
-                .map((club) => (
-                  <TouchableOpacity
-                    key={club.id}
-                    style={styles.card}
-                    onPress={() => {
-                      setRosterRoleFilter('all');
-                      setViewingClub(club);
-                      fetchClubEventsAndAvailability();
-                    }}
-                  >
-                    <View style={styles.rowBetween}>
-                      <View style={{flexDirection:'row',alignItems:'center',gap:10,flex:1}}><ClubBadge name={club.name} logoUrl={clubLogoUrl(club.id)} size={44}/><Text style={[styles.cardTitle,{flex:1}]}>{club.name}</Text></View>
-                      <Text style={styles.backBtnText}>Open Club Hub →</Text>
-                    </View>
-                    <Text style={styles.cardSub}>{club.track_address}</Text>
-                  </TouchableOpacity>
-                ))}
+              {renderDirectoryClubCards(clubsForDirectory(clubs, selectedCountry, selectedClubRegion))}
             </View>
           )}
 
           {activeSection === 'directory' && viewingClub && !managingClub &&
-            renderClubHubView(`← Back to ${selectedClubRegion || 'Directory'}`)}
+            renderClubHubView(`← Back to ${selectedClubRegion || selectedCountry || 'Directory'}`)}
           {activeSection === 'directory' && managingClub && renderManageClubView()}
 
           {/* SECTION 5: CS MARKETPLACE */}
@@ -5930,7 +6018,7 @@ function MainApp({ sharedContent }) {
                 {[
                   { key: 'available', label: `For Sale (${listings.filter((l) => !l.is_sold).length})` },
                   { key: 'all', label: `All (${listings.length})` },
-                  { key: 'sold', label: `Sold (${listings.filter((l) => l.is_sold).length})` },
+                  { key: 'sold', label: 'Sold' },
                 ].map((tab) => (
                   <TouchableOpacity
                     key={tab.key}

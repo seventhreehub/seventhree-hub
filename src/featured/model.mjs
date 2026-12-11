@@ -1,0 +1,150 @@
+export const categories = [
+  ['highlights', 'Highlights'], ['interviews', 'Interviews & profiles'],
+  ['match-reports', 'Match reports'], ['championships', 'Championships'],
+  ['heritage', 'Historic racing'], ['news', 'News & promotion'], ['other', 'Other'],
+];
+
+export const formats = [
+  ['article', 'Original article'], ['youtube', 'YouTube'],
+  ['instagram', 'Instagram'], ['external', 'External article or link'],
+];
+
+export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const photoPath = /^[a-f0-9-]+\.(png|jpeg|webp)$/;
+
+export function httpsUrl(value) {
+  const text = String(value || '').trim();
+  if (!/^https:\/\/[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(?:[/?#][^\s\\]*)?$/i.test(text) || text.length > 2048) return null;
+  try {
+    const url = new URL(text);
+    if (url.username || url.password || !url.hostname.includes('.')) return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+export function videoSource(format, input) {
+  const url = httpsUrl(input);
+  if (!url) return null;
+  if (format === 'youtube') {
+    const parts = url.pathname.split('/').filter(Boolean);
+    const isYoutube = ['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(url.hostname);
+    const kind = url.hostname === 'youtu.be' && parts.length === 1 ? 'short-link'
+      : isYoutube && parts.length === 1 && parts[0] === 'watch' ? 'watch'
+      : isYoutube && parts.length === 2 && ['shorts', 'live'].includes(parts[0]) ? parts[0] : null;
+    const id = kind === 'watch' ? url.searchParams.get('v') : kind === 'short-link' ? parts[0] : parts[1];
+    if (!kind || !/^[A-Za-z0-9_-]{11}$/.test(id || '')) return null;
+    const path = kind === 'shorts' || kind === 'live' ? '/' + kind + '/' : '/watch?v=';
+    return { id, kind, portrait: kind === 'shorts', url: 'https://www.youtube.com' + path + id };
+  }
+  if (format === 'instagram' && ['instagram.com','www.instagram.com'].includes(url.hostname)) {
+    const match = /^\/(reel|p)\/([A-Za-z0-9_-]{3,40})\/?$/.exec(url.pathname);
+    if (!match) return null;
+    return { id:match[2], kind:match[1], portrait:match[1] === 'reel',
+      url:'https://www.instagram.com/' + match[1] + '/' + match[2] + '/' };
+  }
+  return null;
+}
+
+export function sourceUrl(format, input) {
+  if (format === 'youtube' || format === 'instagram') return videoSource(format, input)?.url || null;
+  return httpsUrl(input)?.href || null;
+}
+
+export function canEmbed(post, settings) {
+  return !!(settings?.enabled && settings?.[post.format + '_enabled'] && videoSource(post.format, post.source_url));
+}
+
+export function playerDocument(post) {
+  const video = videoSource(post.format, post.source_url);
+  if (!video) return null;
+  const styles = 'html,body{margin:0;background:#111;color:#fff;font:16px system-ui} iframe{display:block;border:0;width:100%;height:100vh} blockquote{margin:0 auto;max-width:540px} a{color:#fff}';
+  if (post.format === 'youtube') {
+    return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+      '<meta name="referrer" content="strict-origin-when-cross-origin"><style>' + styles + '</style>' +
+      '<iframe title="YouTube video" src="https://www.youtube-nocookie.com/embed/' + video.id +
+      '?autoplay=0&amp;playsinline=1" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></html>';
+  }
+  return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+    '<meta name="referrer" content="strict-origin-when-cross-origin"><style>' + styles + '</style>' +
+    '<blockquote class="instagram-media" data-instgrm-permalink="' + video.url + '" data-instgrm-version="14">' +
+    '<a href="' + video.url + '" target="_blank" rel="noopener noreferrer">View on Instagram</a></blockquote>' +
+    '<script async src="https://www.instagram.com/embed.js"></script></html>';
+}
+
+export function parseArticle(text) {
+  return String(text || '').trim().split(/\n\s*\n/).filter(Boolean).map(raw => {
+    const part = raw.trim();
+    const photo = /^!\[([^\]\n]+)\]\(([^)]+)\)$/.exec(part);
+    if (photo) {
+      if (!photoPath.test(photo[2])) throw new Error('Choose an uploaded photo for this article.');
+      return { type:'photo', text:photo[1], path:photo[2] };
+    }
+    const link = /^\[([^\]\n]+)\]\(([^)]+)\)$/.exec(part);
+    if (link) {
+      const url = httpsUrl(link[2]);
+      if (!url) throw new Error('Article links must use a valid HTTPS address.');
+      return { type:'link', text:link[1], url:url.href };
+    }
+    return part.startsWith('## ') ? { type:'heading', text:part.slice(3).trim() }
+      : { type:'paragraph', text:part };
+  });
+}
+
+export function articleText(blocks = []) {
+  return blocks.map(block => {
+    if (block.type === 'heading') return '## ' + block.text;
+    if (block.type === 'photo') return '![' + block.text + '](' + block.path + ')';
+    if (block.type === 'link') return '[' + block.text + '](' + block.url + ')';
+    return block.text;
+  }).join('\n\n');
+}
+
+export function publicationLabel(post, now = Date.now()) {
+  if (post.status === 'archived') return 'Archived';
+  if (post.status !== 'published') return 'Draft';
+  if (Date.parse(post.publish_at) > now) return 'Scheduled';
+  if (post.expires_at && Date.parse(post.expires_at) <= now) return 'Expired';
+  return 'Published';
+}
+
+export function publicationDate(text, field) {
+  if (!text?.trim()) return null;
+  const value = text.trim();
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)
+      || !Number.isFinite(Date.parse(value))) throw new Error(field + ' needs a date, time and time zone. Example 2027-01-10T18:30Z');
+  const [year, month, date] = value.slice(0, 10).split('-').map(Number);
+  if (new Date(Date.UTC(year, month - 1, date)).getUTCDate() !== date) throw new Error(field + ' has an invalid calendar date.');
+  return new Date(value).toISOString();
+}
+
+export function editorialValues(form, status, now, immediate = false) {
+  const title = form.title.trim();
+  const description = form.description.trim();
+  const attribution = form.attribution.trim();
+  const url = form.source_url?.trim() ? sourceUrl(form.format, form.source_url) : null;
+  const cover_alt = form.cover_alt.trim();
+  const article = form.format === 'article' ? parseArticle(form.body) : [];
+  const order = form.display_order?.trim() || '0';
+  if (!title) throw new Error('Enter a title.');
+  if (!/^\d{1,5}$/.test(order)) throw new Error('Display order must be between 0 and 99999.');
+  if (form.source_url?.trim() && !url) throw new Error('Enter a supported HTTPS source address.');
+  if (article.some(block => !block.text || block.text.length > 5000)) throw new Error('Keep each article block between 1 and 5000 characters.');
+  if (JSON.stringify(article).length > 60000) throw new Error('This article is too long.');
+  const publish_at = immediate ? new Date(now).toISOString()
+    : publicationDate(form.publish_at, 'Publication') || (status === 'published' ? new Date(now).toISOString() : null);
+  const expires_at = publicationDate(form.expires_at, 'Expiry');
+  if (publish_at && expires_at && expires_at <= publish_at) throw new Error('Expiry must be after publication.');
+  if (status === 'published') {
+    if (!description || !attribution || !form.reviewed) throw new Error('Add a description and attribution, and complete the editorial review.');
+    if (form.cover_path && !cover_alt) throw new Error('Describe the cover image for screen readers.');
+    if (form.format === 'article' ? !article.length : !url) throw new Error('Add the article content or original source.');
+  }
+  return {
+    title,description,attribution,cover_alt,article,status,publish_at,expires_at,
+    source_url:url, format:form.format,category:form.category,cover_path:form.cover_path || null,
+    is_headline:form.is_headline,reviewed:form.reviewed,display_order:Number(order),
+    club_id:form.club_id || null,match_id:form.match_id || null,league_id:form.league_id || null,
+  };
+}
