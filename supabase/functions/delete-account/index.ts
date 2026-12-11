@@ -15,6 +15,9 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'Use POST' }, 405);
 
   const url = Deno.env.get('SUPABASE_URL')!;
+  if (new URL(url).hostname !== 'djinsuxoqmbuxorfiqzd.supabase.co') {
+    return json({ error: 'This endpoint is restricted to isolated owner testing' }, 403);
+  }
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY')!;
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 

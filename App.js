@@ -3342,7 +3342,7 @@ function MainApp({ sharedContent }) {
           style: 'destructive',
           onPress: async () => {
             setDeletingAccount(true);
-            const { data, error } = await supabase.functions.invoke('delete-account', {
+            const { data, error } = await supabase.functions.invoke('delete-account-acceptance', {
               body: { confirm: 'DELETE' },
             });
             setDeletingAccount(false);

@@ -36,7 +36,7 @@ Connect Windows and the iPhone to the same Wi-Fi. Install or update Expo Go from
 | #3, #11 | Simplified fixture tabs and Sold tab label. The newer Expo SDK dependency baseline from #11 is included via #16. |
 | #4 | Existing mobile guest smoke flow included. Website tests, website pages and CI/tooling changes are outside the phone build. |
 | #5 | Excluded. The PR contains public website support/legal pages only. |
-| #6 | Retryable account deletion and attachment safeguards, using the isolated function. |
+| #6 | Retryable account deletion and attachment safeguards, using the matching isolated `delete-account-acceptance` function. |
 | #7 | Phase 3-only donation-link guard. Verify the destination only. |
 | #8 | Community-text safeguard and atomic thread creation, using the isolated migration. |
 | #9 | Mobile Featured editing and playback, using a relocated mobile model. Website assets and hosting changes are excluded. |
