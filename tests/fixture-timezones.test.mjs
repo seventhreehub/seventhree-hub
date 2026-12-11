@@ -29,11 +29,11 @@ test('Adelaide daylight and fractional offsets; Perth is independent',()=>{
 test('dates cross midnight and a calendar year; archive grouping follows the track',()=>{
   const match=event('2026-12-31T15:30Z',adelaide);
   const view=fixtureDisplay(match,london);
-  assert.match(view.track,/1 Jan 2027/);
-  assert.match(view.local,/31 Dec 2026/);
+  assert.match(view.track,/01-01-2027/);
+  assert.match(view.local,/31-12-2026/);
   assert.equal(trackMonth(match),'January 2027');
   assert.equal(trackYear(match),2027);
-  assert.match(fixtureDisplay(match,perth).local,/31 Dec 2026/);
+  assert.match(fixtureDisplay(match,perth).local,/31-12-2026/);
   assert.equal(trackYear(match),2027);
 });
 

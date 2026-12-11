@@ -2,6 +2,10 @@
 
 Updated 9 December 2026. See the [development changelog](CHANGELOG.md) for earlier changes and evidence.
 
+## Owner acceptance remediation · 11 December 2026
+
+The remediation branch is based on the 11 December isolated owner build. Database changes and synthetic data were applied only to Phase 3. The two official results workflows passed server-side rollback tests. The iPhone editor, native PDF viewing, signed builds and remote push remain device acceptance items. See the [role-by-role retest and QA matrix](OWNER_ACCEPTANCE_REMEDIATION.md).
+
 ## Fixture timezones
 
 The app and separate SevenThree Hub website source use the same fixture time module. The migration is applied in Phase 3. The read-only live audit verified 37 of 39 scheduled or historical rows against their UK wall-time labels and identified two for review. Native acceptance and browser QA in the Sites preview remain pending. [Timezone handover](FIXTURE_TIMEZONES.md)

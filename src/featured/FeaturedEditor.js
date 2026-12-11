@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Switch, Text, TextInput, View } from 'react-native';
+import { CalendarTimeField } from '../CalendarField';
+import { dateTimeLabel } from '../displayDates.mjs';
 import * as ImagePicker from 'expo-image-picker';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { useTheme } from '../../theme';
@@ -35,6 +37,14 @@ function Toggle({ label,value,onValueChange }) {
   </View>;
 }
 
+async function uploadCoverBytes(bytes) {
+  if (!bytes.byteLength || bytes.byteLength > 5 * 1024 * 1024) throw new Error('Choose a photo smaller than 5 MB.');
+  const name = Date.now().toString(16) + '-' + Array.from({length:3},() => Math.random().toString(16).slice(2)).join('') + '.jpeg';
+  const { error } = await supabase.storage.from(bucket).upload(name,bytes,{contentType:'image/jpeg',upsert:false});
+  if (error) throw new Error('Could not upload the photo. Check that you still have editing access.');
+  return name;
+}
+
 async function uploadPhoto() {
   const choice = await ImagePicker.launchImageLibraryAsync({ mediaTypes:['images'], quality:0.9, exif:false });
   if (choice.canceled) return null;
@@ -43,20 +53,34 @@ async function uploadPhoto() {
   const size = Math.min(1600,landscape ? image.width : image.height);
   const result = await manipulateAsync(image.uri,[{resize:landscape ? {width:size} : {height:size}}],
     {format:SaveFormat.JPEG,compress:0.85});
-  const bytes = await (await fetch(result.uri)).arrayBuffer();
-  if (!bytes.byteLength || bytes.byteLength > 5 * 1024 * 1024) throw new Error('Choose a photo smaller than 5 MB.');
-  const name = Date.now().toString(16) + '-' + Array.from({length:3},() => Math.random().toString(16).slice(2)).join('') + '.jpeg';
-  const { error } = await supabase.storage.from(bucket).upload(name,bytes,{contentType:'image/jpeg',upsert:false});
-  if (error) throw new Error('Could not upload the photo. Check that you still have editing access.');
-  return name;
+  return uploadCoverBytes(await (await fetch(result.uri)).arrayBuffer());
 }
 
-export default function FeaturedEditor({ isAdmin, Picker, clubs, matches, leagues, onBack, scrollTop }) {
+async function approvedYouTubeCover(url) {
+  const video=videoSource('youtube',url);
+  if (!video) return null;
+  const metadata=await fetch('https://www.youtube.com/oembed?format=json&url='+encodeURIComponent(video.url),{credentials:'omit'});
+  if (!metadata.ok) return null;
+  const data=await metadata.json();
+  const address=typeof data.thumbnail_url==='string' ? data.thumbnail_url : '';
+  if (!/^https:\/\/i\.ytimg\.com\/vi(?:_webp)?\/[A-Za-z0-9_-]{11}\/[A-Za-z0-9_-]+\.jpg$/.test(address) ||
+    !address.includes('/'+video.id+'/')) return null;
+  const image=await fetch(address,{credentials:'omit'});
+  if (!image.ok || image.headers.get('content-type')?.split(';')[0]!=='image/jpeg') return null;
+  const bytes=await image.arrayBuffer();
+  const header=new Uint8Array(bytes,0,Math.min(3,bytes.byteLength));
+  if (header[0]!==255 || header[1]!==216 || header[2]!==255) return null;
+  return uploadCoverBytes(bytes);
+}
+
+export default function FeaturedEditor({ isAdmin, Picker, clubs, matches, leagues, onBack, scrollTop, editPostId }) {
   const { styles, BRAND } = useTheme();
   const [allowed,setAllowed] = useState(null);
   const [posts,setPosts] = useState([]);
   const [settings,setSettings] = useState(null);
   const [form,setForm] = useState(null);
+  const [thumbnailApproved,setThumbnailApproved] = useState(false);
+  const [schedule,setSchedule] = useState(false);
   const [preview,setPreview] = useState(null);
   const [photoCaption,setPhotoCaption] = useState('');
   const [busy,setBusy] = useState(false);
@@ -124,6 +148,7 @@ export default function FeaturedEditor({ isAdmin, Picker, clubs, matches, league
 
   function start(post) {
     setMessage('');
+    setSchedule(false);setThumbnailApproved(false);
     setPhotoCaption('');
     setForm(post ? {...post,body:articleText(post.article),display_order:String(post.display_order),
       publish_at:post.publish_at ? new Date(post.publish_at).toISOString() : '',
@@ -139,6 +164,8 @@ export default function FeaturedEditor({ isAdmin, Picker, clubs, matches, league
     });
   }
 
+  useEffect(() => { if (editPostId && allowed) void edit(editPostId); }, [editPostId,allowed]);
+
   async function save(status, type) {
     await run(async () => {
       const now = Date.now();
@@ -147,6 +174,13 @@ export default function FeaturedEditor({ isAdmin, Picker, clubs, matches, league
       }
       if (type === 'schedule' && !form.publish_at) throw new Error('Enter a future publication date to schedule this post.');
       const values = editorialValues(form,status,now,type === 'immediate');
+      if (type === 'immediate') values.publish_at='now';
+      let thumbnailUnavailable=false;
+      if (status==='published' && !form.cover_path && thumbnailApproved && form.format==='youtube') {
+        try { values.cover_path=await approvedYouTubeCover(form.source_url); }
+        catch { values.cover_path=null; }
+        thumbnailUnavailable=!values.cover_path;
+      }
       const query = form.id
         ? supabase.from('featured_posts').update(values).eq('id',form.id).eq('updated_at',form.updated_at)
         : supabase.from('featured_posts').insert(values);
@@ -154,7 +188,7 @@ export default function FeaturedEditor({ isAdmin, Picker, clubs, matches, league
       if (error || !data) throw new Error('The post could not be saved. Check your access, or reopen the post if another editor changed it.');
       setPosts(current => [...current.filter(item => item.id !== data.id),data].sort((a,b) => a.display_order-b.display_order));
       start(data);
-      setMessage(publicationLabel(data) + ' · Changes saved');
+      setMessage(publicationLabel(data) + ' · Changes saved' + (thumbnailUnavailable ? ' · YouTube thumbnail unavailable' : ''));
     });
   }
 
@@ -170,8 +204,8 @@ export default function FeaturedEditor({ isAdmin, Picker, clubs, matches, league
 
   async function addPhoto(asCover) {
     await run(async () => {
-      if (!asCover && (!photoCaption.trim() || /[\]\n]/.test(photoCaption))) {
-        throw new Error('Describe the photo in one line before choosing it.');
+      if (!asCover && /[\]\n]/.test(photoCaption)) {
+        throw new Error('Use one line for the optional photo description.');
       }
       const path = await uploadPhoto();
       if (!path) return;
@@ -233,6 +267,8 @@ export default function FeaturedEditor({ isAdmin, Picker, clubs, matches, league
         <View style={[styles.card,{gap:8}]}>
           <Text style={styles.cardTitle}>Cover photo</Text>
           <Action disabled={busy} onPress={() => addPhoto(true)}>{form.cover_path ? 'Replace cover photo' : 'Upload cover photo'}</Action>
+          {form.format==='youtube' && !form.cover_path && <Toggle label="Use the YouTube thumbnail. I have permission to display it."
+            value={thumbnailApproved} onValueChange={setThumbnailApproved}/>}
           {!!form.cover_path && <Action onPress={() => update('cover_path',null)}>Remove cover photo</Action>}
           <Field label="Cover image description" value={form.cover_alt} onChangeText={value => update('cover_alt',value)} maxLength={180} />
         </View>
@@ -252,10 +288,11 @@ export default function FeaturedEditor({ isAdmin, Picker, clubs, matches, league
         <Field label="Display order" value={form.display_order} onChangeText={value => update('display_order',value)} numeric maxLength={5}
           hint="Lower numbers appear first below the headline." />
         <Toggle label="Select as headline when published" value={form.is_headline} onValueChange={value => update('is_headline',value)} />
-        <Field label="Publication date and time" value={form.publish_at} maxLength={32} onChangeText={value => update('publish_at',value)}
-          hint="Use ISO format with a time zone, for example 2027-01-10T18:30Z." />
-        <Field label="Optional expiry date and time" value={form.expires_at} maxLength={32} onChangeText={value => update('expires_at',value)}
-          hint="Use the same date and time format as publication." />
+        {!!form.publish_at && <Text style={styles.cardSub}>Publication · {dateTimeLabel(form.publish_at,undefined,true)}</Text>}
+        {schedule && <CalendarTimeField label="Publication" styles={styles} allowClear={false}
+          value={form.publish_at} onChange={value=>update('publish_at',value)}/>}
+        <CalendarTimeField label="Expiry (optional)" styles={styles} value={form.expires_at}
+          onChange={value=>update('expires_at',value)}/>
         <Toggle label="I checked permissions, attribution, age suitability and safeguarding before publishing."
           value={form.reviewed} onValueChange={value => update('reviewed',value)} />
         {info}
@@ -263,7 +300,9 @@ export default function FeaturedEditor({ isAdmin, Picker, clubs, matches, league
           <Action disabled={busy} onPress={showPreview}>Preview post</Action>
           <Action disabled={busy} onPress={() => save(form.status)}>{form.status==='draft' ? 'Save draft' : 'Save changes'}</Action>
           <Action primary disabled={busy} onPress={() => save('published','immediate')}>{form.status==='archived' ? 'Republish now' : 'Publish now'}</Action>
-          <Action disabled={busy} onPress={() => save('published','schedule')}>Schedule publication</Action>
+          <Action disabled={busy} onPress={() => schedule ? save('published','schedule') : setSchedule(true)}>
+            {schedule?'Confirm scheduled publication':'Schedule publication'}
+          </Action>
           {form.status==='published' && <Action disabled={busy} onPress={() => save('draft')}>Unpublish to draft</Action>}
           {form.id && form.status!=='archived' && <Action disabled={busy} onPress={() => save('archived')}>Archive</Action>}
         </View>

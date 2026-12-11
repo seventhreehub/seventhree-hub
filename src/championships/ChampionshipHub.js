@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Text, TouchableOpacity, View } from 'react-native';
 import { supabase } from '../../supabase';
+import { dateLabel, dateTimeLabel } from '../displayDates.mjs';
 import { fixtureDisplay } from '../../fixtureTimes.mjs';
 import { sourceUrl } from '../resources/links.mjs';
 import { currentResults, routeMethods, scheduleStatus } from './model.mjs';
@@ -43,24 +44,19 @@ function Link({ label, url, styles }) {
   }}><Text style={styles.backBtnText}>{label} ↗</Text></TouchableOpacity>;
 }
 
-export function ChampionshipCards({ editions, meetings, events, open, create, canCreate, styles }) {
-  if (!editions.length && !canCreate) return null;
-  return <View style={styles.card}>
-    <Text style={styles.cardTitle} accessibilityRole="header">Championships</Text>
-    {canCreate && <TouchableOpacity accessibilityRole="button" style={styles.backBtn} onPress={create}>
-      <Text style={styles.backBtnText}>+ Create championship</Text>
-    </TouchableOpacity>}
-    {editions.map(c => {
-      const eventIds = meetings.filter(m=>m.edition_id===c.id).map(m=>m.event_id);
-      const fixtures = events.filter(e=>eventIds.includes(e.id));
-      const venues = [...new Set(fixtures.map(e=>e.venue).filter(Boolean))];
-      return <TouchableOpacity key={c.id} accessibilityRole="button" style={styles.adminMemberBox} onPress={()=>open(c.id)}>
-        <Text style={styles.cardTitle}>{c.name}</Text>
-        <Text style={styles.cardSub}>{[c.season,c.starts_on===c.ends_on?c.starts_on:c.starts_on+' to '+c.ends_on,venues.join(', ')].filter(Boolean).join(' · ')}</Text>
-        <Text style={styles.backBtnText}>{fixtures.some(f=>f.is_live) ? 'Live · Open championship' : (c.status==='draft'?'Draft · Open championship':'Open championship →')}</Text>
-      </TouchableOpacity>;
-    })}
-  </View>;
+export function ChampionshipCard({ edition, meetings, events, open, styles }) {
+  const eventIds = new Set(meetings.filter(meeting=>meeting.edition_id===edition.id).map(meeting=>meeting.event_id));
+  const fixtures = events.filter(event=>eventIds.has(event.id));
+  const venues = [...new Set(fixtures.map(event=>event.venue).filter(Boolean))];
+  const dates = edition.starts_on===edition.ends_on ? dateLabel(edition.starts_on) :
+    dateLabel(edition.starts_on)+' to '+dateLabel(edition.ends_on);
+  const status = fixtures.some(event=>event.is_live) ? 'Live' : edition.status==='draft' ? 'Draft' : 'Championship';
+  return <TouchableOpacity accessibilityRole="button" style={styles.card} onPress={()=>open(edition.id)}>
+    <Text style={styles.cardTag}>{status}</Text>
+    <Text style={styles.cardTitle}>{edition.name}</Text>
+    <Text style={styles.cardSub}>{[dates,venues.join(', ')].filter(Boolean).join(' · ')}</Text>
+    <Text style={styles.backBtnText}>Open championship →</Text>
+  </TouchableOpacity>;
 }
 
 export default function ChampionshipHub({ id, userId, canCreate, startEditing, nowMs, close, openEdition, openFixture, fixtures, clubs, leagues,
@@ -180,7 +176,7 @@ export default function ChampionshipHub({ id, userId, canCreate, startEditing, n
       {view==='Overview' && <View style={styles.card}>
         {!!edition.description && <Text style={styles.postBody}>{edition.description}</Text>}
         <Text style={styles.cardSub}>Categories · {(data.categories || []).map(c=>c.title).join(', ') || 'To be confirmed'}</Text>
-        {!!edition.entry_deadline && <Text style={styles.cardSub}>Entry deadline · {new Date(edition.entry_deadline).toLocaleString('en-GB')}</Text>}
+        {!!edition.entry_deadline && <Text style={styles.cardSub}>Entry deadline · {dateTimeLabel(edition.entry_deadline,undefined,true)}</Text>}
         <Link label="Official entry form" url={edition.entry_url} styles={styles}/>
         {live.length>0 && <Text style={styles.cardTitle}>Live now</Text>}
         {live.map(meetingLink)}

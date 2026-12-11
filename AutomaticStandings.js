@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Modal, Platform, ScrollView, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { supabase } from './supabase';
 
 export const automaticFormats = {
@@ -393,35 +393,44 @@ export function AutomaticFixture({ styles, fixture, league, canScore, canConfigu
       </>}
       <Button styles={styles} disabled={busy} onPress={saveAssignment}>Save round assignment</Button>
     </>}
-    {stage === 'result' && <>
-      {entries.map(entry => {
-        const name = teams.find(team => team.id === entry.team_id)?.name;
-        return <View key={entry.team_id} style={{ paddingVertical: 5 }}>
-          <Text style={styles.membershipClub}>{name}</Text>
-          <View style={styles.rolePickRow}>
-            {Object.entries(statusLabels).map(([status, label]) => (
-              <Button key={status} styles={styles} selected={entry.status === status}
-                onPress={() => editEntry(entry.team_id, { status })}>{label}</Button>
-            ))}
-          </View>
-          {entry.status === 'raced' && <>
-            <Field styles={styles} label={`${name} race points`} value={entry.race_points} keyboardType="decimal-pad"
-              onChange={race_points => editEntry(entry.team_id, { race_points })} />
-            {needsOrder && <Field styles={styles} label={`${name} official order (only if tied)`} value={entry.finish_order}
-              keyboardType="number-pad" onChange={finish_order => editEntry(entry.team_id, { finish_order })} />}
+    <Modal visible={stage === 'result' && canScore} animationType="slide" presentationStyle="fullScreen"
+      onRequestClose={() => { if (!busy) setStage(''); }}>
+      <KeyboardAvoidingView style={[styles.container, { flex: 1, paddingTop: Platform.OS === 'ios' ? 54 : 20 }]}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView style={styles.content} contentContainerStyle={{ paddingBottom: 36 }} keyboardShouldPersistTaps="handled">
+          <Text accessibilityRole="header" style={styles.sectionTitle}>Official result</Text>
+          <Text style={styles.cardSub}>{fixture.title} · Round {round?.round_number}</Text>
+          {entries.map(entry => {
+            const name = teams.find(team => team.id === entry.team_id)?.name;
+            return <View key={entry.team_id} style={{ paddingVertical: 5 }}>
+              <Text style={styles.membershipClub}>{name}</Text>
+              <View style={styles.rolePickRow}>
+                {Object.entries(statusLabels).map(([status, label]) => (
+                  <Button key={status} styles={styles} selected={entry.status === status}
+                    onPress={() => editEntry(entry.team_id, { status })}>{label}</Button>
+                ))}
+              </View>
+              {entry.status === 'raced' && <>
+                <Field styles={styles} label={`${name} race points`} value={entry.race_points} keyboardType="decimal-pad"
+                  onChange={race_points => editEntry(entry.team_id, { race_points })} />
+                {needsOrder && <Field styles={styles} label={`${name} official order (only if tied)`} value={entry.finish_order}
+                  keyboardType="number-pad" onChange={finish_order => editEntry(entry.team_id, { finish_order })} />}
+              </>}
+            </View>;
+          })}
+          <Button styles={styles} disabled={busy} onPress={() => officialResult('preview')}>Preview league points</Button>
+          {preview && <>
+            <ResultLines styles={styles} result={preview.result} />
+            <Button styles={styles} disabled={busy} onPress={() => Alert.alert('Publish official result?',
+              'This replaces the fixture’s contribution to the league standings.', [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Publish', onPress: () => officialResult('publish') },
+              ])}>Publish official result</Button>
           </>}
-        </View>;
-      })}
-      <Button styles={styles} disabled={busy} onPress={() => officialResult('preview')}>Preview league points</Button>
-      {preview && <>
-        <ResultLines styles={styles} result={preview.result} />
-        <Button styles={styles} disabled={busy} onPress={() => Alert.alert('Publish official result?',
-          'This replaces the fixture’s contribution to the league standings.', [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Publish', onPress: () => officialResult('publish') },
-          ])}>Publish official result</Button>
-      </>}
-    </>}
+          <Button styles={styles} disabled={busy} onPress={() => setStage('')}>Close editor</Button>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </Modal>
     {stage === 'reverse' && <>
       <Field styles={styles} label="Cancellation or withdrawal reason" value={reason} onChange={setReason} />
       <Button styles={styles} disabled={busy || reason.trim().length < 3}
@@ -430,6 +439,6 @@ export function AutomaticFixture({ styles, fixture, league, canScore, canConfigu
           { text: 'Confirm', style: 'destructive', onPress: () => officialResult('reverse') },
         ])}>Confirm reversal</Button>
     </>}
-    {!!stage && <Button styles={styles} disabled={busy} onPress={() => setStage('')}>Close editor</Button>}
+    {!!stage && stage !== 'result' && <Button styles={styles} disabled={busy} onPress={() => setStage('')}>Close editor</Button>}
   </View>;
 }

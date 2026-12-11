@@ -65,7 +65,8 @@ test('submission keeps drafts private and requires an editorial review for publi
   assert.throws(() => editorialValues(draft,'published',now),/editorial review/);
   const ready = {...draft,reviewed:true};
   assert.equal(editorialValues(ready,'published',now,true).publish_at,new Date(now).toISOString());
-  assert.throws(() => editorialValues({...ready,cover_path:'a.jpeg'},'published',now),/cover image/);
+  assert.equal(editorialValues({...ready,cover_path:'a.jpeg'},'published',now).cover_alt,'');
+  assert.equal(parseArticle('![](a.jpeg)')[0].text,'');
   assert.throws(() => editorialValues({...ready,format:'youtube'},'published',now),/original source/);
   assert.throws(() => editorialValues({...ready,display_order:'1.5'},'published',now),/Display order/);
 });

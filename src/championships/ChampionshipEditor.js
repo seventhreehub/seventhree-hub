@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import CalendarField, { CalendarTimeField } from '../CalendarField';
+import { dateLabel } from '../displayDates.mjs';
 import { Alert, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { supabase } from '../../supabase';
 import { optionalDate, sourceUrl } from '../resources/links.mjs';
@@ -8,13 +10,16 @@ const kinds = {qualifier:'Qualifier', preliminary:'Preliminary', quarter_final:'
   final:'Final', consolation:'Consolation final', run_off:'Run-off', custom:'Custom'};
 const scoringModes = {manual:'Manual official result',fixture_individual:'Individual fixture scoring',fixture_team:'Team fixture scoring'};
 const entryStates = {entered:'Entered',seeded:'Seeded',reserve:'Reserve',withdrawn:'Withdrawn',replaced:'Replaced'};
-const pages = ['Details','Categories','Stages','Schedule','Entries & draws','Qualification','Preview'];
+const pages = ['Details','Categories','Stages','Schedule','Entries & draws','Preview'];
+const pageTitle = {Details:'Championship details',Categories:'Competition categories',Stages:'Competition format',
+  Schedule:'Dates and venues','Entries & draws':'Entries, qualification and draws',Preview:'Review and publish'};
 const asOptions = object => Object.entries(object).map(([id,label])=>({id,label}));
 
 export default function ChampionshipEditor({ edition, data, permissions, fixtures, clubs, leagues, styles, brand,
   SearchPicker, refresh, cancel, onCreated, beginFixture }) {
   const [page,setPage] = useState(edition ? 'Categories' : 'Details');
   const [form,setForm] = useState(edition || {});
+  const [entryStep,setEntryStep] = useState('entries');
   const [draft,setDraft] = useState({});
   const [regulations,setRegulations] = useState([]);
   const [busy,setBusy] = useState(false);
@@ -71,17 +76,26 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
   },[edition?.id,structure,page]);
   const allowedPages=edition ? pages.filter(name=>structure || name==='Entries & draws') : ['Details'];
   const step = allowedPages.includes(page) ? page : allowedPages[0];
+  const stepIndex = allowedPages.indexOf(step);
+  const hasProgression = stageOptions.length>1;
+  function move(next) {
+    setPage(next);
+    setDraft(current=>({category:current.category}));
+    setEntryStep('entries');
+    setRequested(false);
+  }
 
   return <View>
     <View style={styles.card}>
       <Text style={styles.sectionTitle} accessibilityRole="header">{edition?.name || 'Create a championship'}</Text>
       {button(edition?'← Championship details':'← Match Centre',cancel)}
-      <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>
-        {allowedPages.map((name,i)=><TouchableOpacity key={name} accessibilityRole="tab" accessibilityState={{selected:step===name}}
-          style={[styles.chip,step===name&&styles.chipSelected]} onPress={()=>{setPage(name);setDraft({});}}>
-          <Text style={styles.chipText}>{i+1}. {name}</Text>
-        </TouchableOpacity>)}
-      </View>
+      <Text style={styles.cardTag}>{allowedPages.length>1 ? 'Step '+(stepIndex+1)+' of '+allowedPages.length : pageTitle[step]}</Text>
+      <Text style={styles.cardTitle} accessibilityRole="header">{pageTitle[step]}</Text>
+      {edition && edition.status!=='draft' && structure && <Text style={styles.cardSub}>
+        The published format and categories are locked. Create a draft to change the structure. Entries and draws can still be managed within your permissions.
+      </Text>}
+      {allowedPages.length>1 && <SearchPicker label="Go to step" selected={step}
+        options={allowedPages.map((id,index)=>({id,label:(index+1)+'. '+pageTitle[id]}))} onSelect={move}/>}
     </View>
     {step==='Details' && <View style={styles.card}>
       {field('name','Championship name',true)}{field('season','Season, e.g. 2027 or 2027/28',true)}
@@ -91,8 +105,12 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
         selected={form.host_club_id || ''} onSelect={host_club_id=>setForm(f=>({...f,host_club_id}))}/>}
       {!edition && <SearchPicker label="Existing competition (optional)" options={[{id:'',label:'None'},...leagues.map(l=>({id:l.id,label:l.name}))]}
         selected={form.league_id || ''} onSelect={league_id=>setForm(f=>({...f,league_id}))}/>}
-      {field('starts_on','Start date (YYYY-MM-DD)',true)}{field('ends_on','End date (YYYY-MM-DD)',true)}
-      {field('entry_deadline','Entry deadline (ISO date/time + offset, optional)',true)}
+      <CalendarField label="First competition date" styles={styles} allowClear={false} value={form.starts_on}
+        onChange={starts_on=>setForm(current=>({...current,starts_on,ends_on:current.ends_on||starts_on}))}/>
+      <CalendarField label="Last competition date" styles={styles} allowClear={false} value={form.ends_on}
+        onChange={ends_on=>setForm(current=>({...current,ends_on}))}/>
+      <CalendarTimeField label="Entry deadline (optional)" styles={styles} value={form.entry_deadline}
+        onChange={entry_deadline=>setForm(current=>({...current,entry_deadline}))}/>
       {field('entry_url','Official entry form URL (optional)',true,{autoCapitalize:'none',keyboardType:'url'})}
       {field('description','Description (optional)',true,{multiline:true})}
       {button(edition?'Save details':'Save draft and continue',()=>run(async ()=>{
@@ -101,6 +119,7 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
         if (deadline && (!/T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(deadline) || !Number.isFinite(Date.parse(deadline)))) {
           throw new Error('Include the UTC offset or Z for the entry deadline.');
         }
+        if (!form.starts_on || !form.ends_on || form.ends_on<form.starts_on) throw new Error('Choose a start date and an end date on or after it.');
         const values={ name:requireValue(form.name?.trim()), season:requireValue(form.season?.trim()), organiser:requireValue(form.organiser?.trim()),
           starts_on:requireValue(optionalDate(form.starts_on)),ends_on:requireValue(optionalDate(form.ends_on)),description:form.description || null,
           entry_deadline:deadline,entry_url:link };
@@ -157,7 +176,7 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
         {button('Create a timezone-aware fixture in Match Centre',beginFixture)}
         {chooser('Stage','stage',stageOptions)}
         {chooser('Existing fixture','fixture',fixtures.filter(f=>f.event_timezone && !f.timezone_review_reason)
-          .map(f=>({id:f.id,label:f.title+' · '+f.event_date})))}
+          .map(f=>({id:f.id,label:f.title+' · '+dateLabel(f.event_date)})))}
         {field('group','Group name (optional)')}
         {button('Link fixture to stage',()=>run(async ()=>{
           await create('championship_meetings',{category_id:category.id,stage_id:requireValue(draft.stage),
@@ -172,7 +191,11 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
         }))}
       </>}
     </View>}
-    {step==='Entries & draws' && <View style={styles.card}>
+    {step==='Entries & draws' && hasProgression && structure && <View style={styles.rolePickRow}>
+      {button('Entries and riding numbers',()=>setEntryStep('entries'),entryStep==='entries')}
+      {button('Qualification rules',()=>setEntryStep('qualification'),entryStep==='qualification')}
+    </View>}
+    {step==='Entries & draws' && entryStep==='entries' && <View style={styles.card}>
       {selectCategory}
       {!category && <Text style={styles.cardSub}>Add a category first.</Text>}
       {(data.entries || []).filter(e=>e.category_id===category?.id).map(e=><Text key={e.id} style={styles.cardSub}>
@@ -237,7 +260,7 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
         }))}
       </>}
     </View>}
-    {step==='Qualification' && <View style={styles.card}>
+    {step==='Entries & draws' && entryStep==='qualification' && hasProgression && structure && <View style={styles.card}>
       {selectCategory}
       {(data.routes || []).filter(r=>r.category_id===category?.id).map(r=><Text key={r.id} style={styles.cardSub}>
         {r.title} · {routeMethods[r.method]} · {r.places}
@@ -286,6 +309,13 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
       <Text style={styles.cardSub}>{(data.categories || []).length} categories · {(data.stages || []).length} stages · {(data.meetings || []).length} linked meetings</Text>
       <Text style={styles.cardSub}>{(data.entries || []).length} entries · {(data.draws || []).length} confirmed riding numbers</Text>
       <Text style={styles.cardSub}>{(data.routes || []).length} qualification routes</Text>
+      <Text style={styles.cardSub}>{dateLabel(edition.starts_on)} to {dateLabel(edition.ends_on)}</Text>
+      {(data.categories || []).map(item=><View key={item.id} style={styles.adminMemberBox}>
+        <Text style={styles.cardTitle}>{item.title}</Text>
+        <Text style={styles.cardSub}>{(data.stages || []).filter(stage=>stage.category_id===item.id)
+          .sort((a,b)=>a.stage_no-b.stage_no).map(stage=>stage.title).join(' → ') || 'Add a competition format before publishing.'}</Text>
+        <Text style={styles.cardSub}>{(data.meetings || []).filter(meeting=>meeting.category_id===item.id).length} scheduled meeting(s)</Text>
+      </View>)}
       {!!regulations.length && <>
         {chooser('Regulation version','regulation',regulations.map(r=>({id:r.id,label:r.title+' · '+r.version})))}
         {button('Link regulation version',()=>run(async ()=>{
@@ -305,7 +335,8 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
       {structure && <>
         <Text style={styles.cardTitle}>Copy this structure to another season</Text>
         {field('copyName','New championship name')}{field('copySeason','New season')}
-        {field('copyStart','Start date (YYYY-MM-DD)')}{field('copyEnd','End date (YYYY-MM-DD)')}
+        <CalendarField label="Copy start date" styles={styles} value={draft.copyStart} onChange={value=>update('copyStart',value)}/>
+        <CalendarField label="Copy end date" styles={styles} value={draft.copyEnd} onChange={value=>update('copyEnd',value)}/>
         {button('Create a copy as draft',()=>run(async ()=>{
           const {data:copy,error}=await supabase.rpc('duplicate_championship_structure',{p_source:edition.id,
             p_name:requireValue(draft.copyName?.trim()),p_season:requireValue(draft.copySeason?.trim()),
@@ -328,6 +359,10 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
         await supabase.functions.invoke('send-push-acceptance',{body:{kind:'championship',edition_id:edition.id,notice_kind:'winners'}});
         cancel();
       }))}
+    </View>}
+    {allowedPages.length>1 && <View style={styles.rolePickRow}>
+      {stepIndex>0 && button('Back',()=>move(allowedPages[stepIndex-1]))}
+      {stepIndex+1<allowedPages.length && button('Continue',()=>move(allowedPages[stepIndex+1]),true)}
     </View>}
   </View>;
 }
