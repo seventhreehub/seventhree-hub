@@ -43,8 +43,17 @@ export function legacyResultRows(fixture, clubs, clubNames) {
   const summary=fixture.result_summary || '';
   const teamRows=clubs.filter(c=>clubNames.includes(c.name)).map(club=>{
     const escaped=club.name.replace(/[.*+?^$\x7b\x7d()|[\]\\]/g,'\\$&');
-    const score=summary.match(new RegExp('(?:^|[\\s,;–—-])'+escaped+'\\s*:?\\s+(\\d{1,4})(?=$|[\\s,;–—-])','iu'));
-    return score?[club.name,Number(score[1])]:null;
+    const score=summary.match(new RegExp('(?:^|[\\s,;–—-])'+escaped+'\\s*:?\\s+(\\d{1,4}(?:[.,]\\d{1,3})?)(?=$|[\\s,;–—-])','iu'));
+    return score?[club.name,Number(score[1].replace(',','.'))]:null;
   }).filter(Boolean);
   return teamRows.length===clubNames.length && teamRows.length>=2 ? teamRows : [];
+}
+
+export function graphicRows(report, rows) {
+  const scoreIndex = report.columns.findIndex(column => /^(score|points|race points|total points)$/i.test(column));
+  return rows.map(row => ({
+    label: row.filter((value,index) => index!==scoreIndex && value!=null && value!=='').join(' · '),
+    score: scoreIndex>=0 && row[scoreIndex]!=null ? String(row[scoreIndex]) : '',
+    logo: report.logos?.[row[0]] || null,
+  }));
 }

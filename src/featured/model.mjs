@@ -76,7 +76,7 @@ export function playerDocument(post) {
 export function parseArticle(text) {
   return String(text || '').trim().split(/\n\s*\n/).filter(Boolean).map(raw => {
     const part = raw.trim();
-    const photo = /^!\[([^\]\n]+)\]\(([^)]+)\)$/.exec(part);
+    const photo = /^!\[([^\]\n]*)\]\(([^)]+)\)$/.exec(part);
     if (photo) {
       if (!photoPath.test(photo[2])) throw new Error('Choose an uploaded photo for this article.');
       return { type:'photo', text:photo[1], path:photo[2] };
@@ -130,7 +130,7 @@ export function editorialValues(form, status, now, immediate = false) {
   if (!title) throw new Error('Enter a title.');
   if (!/^\d{1,5}$/.test(order)) throw new Error('Display order must be between 0 and 99999.');
   if (form.source_url?.trim() && !url) throw new Error('Enter a supported HTTPS source address.');
-  if (article.some(block => !block.text || block.text.length > 5000)) throw new Error('Keep each article block between 1 and 5000 characters.');
+  if (article.some(block => (block.type !== 'photo' && !block.text) || block.text.length > 5000)) throw new Error('Keep each article block between 1 and 5000 characters.');
   if (JSON.stringify(article).length > 60000) throw new Error('This article is too long.');
   const publish_at = immediate ? new Date(now).toISOString()
     : publicationDate(form.publish_at, 'Publication') || (status === 'published' ? new Date(now).toISOString() : null);
@@ -138,7 +138,6 @@ export function editorialValues(form, status, now, immediate = false) {
   if (publish_at && expires_at && expires_at <= publish_at) throw new Error('Expiry must be after publication.');
   if (status === 'published') {
     if (!description || !attribution || !form.reviewed) throw new Error('Add a description and attribution, and complete the editorial review.');
-    if (form.cover_path && !cover_alt) throw new Error('Describe the cover image for screen readers.');
     if (form.format === 'article' ? !article.length : !url) throw new Error('Add the article content or original source.');
   }
   return {

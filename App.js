@@ -34,7 +34,9 @@ import FixtureExports from './src/exports/FixtureExports';
 import ResultsExports from './src/exports/ResultsExports';
 import { weekendSchedule } from './src/exports/report.mjs';
 import RegulationsLibrary from './src/resources/RegulationsLibrary';
-import ChampionshipHub, { ChampionshipCards, useChampionshipIndex, pushChampionship } from './src/championships/ChampionshipHub';
+import { dateTimeLabel } from './src/displayDates.mjs';
+import { filterMarketplace, groupMatchCards, isUpcomingFixture } from './src/acceptanceLists.mjs';
+import ChampionshipHub, { ChampionshipCard, useChampionshipIndex, pushChampionship } from './src/championships/ChampionshipHub';
 import { AutomaticFixture, AutomaticSeason, automaticFormats } from './AutomaticStandings';
 import { clubsForDirectory } from './clubDirectory';
 import { adjustStandingsPoints, parseStandingsPoints } from './standingsPoints';
@@ -56,12 +58,11 @@ import {
   ITEM_CONDITIONS,
   ALL_ASSIGNABLE_ROLES,
   GLOBAL_ASSIGNABLE_ROLES,
-  formatEventDateTime,
 } from './constants';
 import LegalText from './LegalText';
 import { selectHomeFixture } from './fixtureSelection';
 import { clockLabel, defaultFixtureZone, deviceZone, fixtureDisplay, legacyTrackLabel, reminderSlots,
-  trackMonth, trackYear, wallCandidates, wallFromInstant, wallInput, zoneOptions , trackDateKey } from './fixtureTimes.mjs';
+  trackYear, wallCandidates, wallFromInstant, wallInput, zoneOptions , trackDateKey } from './fixtureTimes.mjs';
 import { shareFixtureCalendar } from './fixtureCalendar';
 import { CLUB_DISCUSSION_PHOTO_BUCKET, createClubPhotoObjectName, resolveDiscussionPhotos } from './discussionPhotos';
 import { HomeDashboard, BottomDock, HubIcon, FixtureCard, MonthHeader, AuthBrand, DashboardSkeleton, SectionSkeleton, AppearancePicker, ClubBadge, ClubNotificationDot } from './HubUI';
@@ -272,6 +273,7 @@ function MainApp({ sharedContent }) {
   const slideAnim = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
   const pageMotion=useRef(new Animated.Value(1)).current;
   const mainScroll=useRef(null);
+  const [featuredEditId,setFeaturedEditId]=useState(null);
   const [featuredRefresh,setFeaturedRefresh]=useState(0);
   const [reduceMotion,setReduceMotion]=useState(true);
   const [keyboardVisible,setKeyboardVisible]=useState(false);
@@ -385,6 +387,7 @@ function MainApp({ sharedContent }) {
   // Club Directory & My Clubs state
   const [selectedCountry, setSelectedCountry] = useState(null);
   const [selectedClubRegion, setSelectedClubRegion] = useState(null);
+  const [clubPanel,setClubPanel]=useState(null);
   const [viewingClub, setViewingClub] = useState(null);
   const [rosterRoleFilter, setRosterRoleFilter] = useState('all');
   const [managingClub, setManagingClub] = useState(null);
@@ -404,6 +407,7 @@ function MainApp({ sharedContent }) {
   const [blockedUserIds, setBlockedUserIds] = useState([]);
   const listings = rawListings.filter((l) => !blockedUserIds.includes(l.seller_id));
   const [marketplaceFilter, setMarketplaceFilter] = useState('available');
+  const [marketplaceSearch, setMarketplaceSearch] = useState('');
   const [creatingListing, setCreatingListing] = useState(false);
   const [editingListing, setEditingListing] = useState(null);
   const [deletingListing, setDeletingListing] = useState(false);
@@ -442,7 +446,20 @@ function MainApp({ sharedContent }) {
   const suggestionWrite = useRef(false);
   const suggestionPageSize = 20;
   const [adminAuditLogs, setAdminAuditLogs] = useState([]);
+  const [correctedName,setCorrectedName] = useState('');
+  const [nameCorrectionReason,setNameCorrectionReason] = useState('');
   const [adminSearch, setAdminSearch] = useState('');
+  const [adminPage, setAdminPage] = useState(null);
+  const adminListOffset = useRef(0);
+  const adminScrollOffset = useRef(0);
+  function showAdminPage(page) {
+    setAdminPage(page);
+    mainScroll.current?.scrollTo({y:0,animated:false});
+  }
+  function returnToAdminUsers() {
+    setSelectedAdminUser(null);
+    requestAnimationFrame(() => mainScroll.current?.scrollTo({y:adminListOffset.current,animated:false}));
+  }
   const [selectedAdminUser, setSelectedAdminUser] = useState(null);
   const [adminGrants,setAdminGrants]=useState([]);
   const [grantPermission,setGrantPermission]=useState('manage_fixtures');
@@ -687,6 +704,7 @@ function MainApp({ sharedContent }) {
       if (sectionKey === 'manage_featured') fetchAdminGrants();
       if (sectionKey === 'moderation') fetchAdminReports();
       if (sectionKey === 'admin') {
+        setAdminPage(null);
         setSelectedAdminUser(null);
         fetchPublicData();
         fetchAdminSuggestions();
@@ -738,6 +756,9 @@ function MainApp({ sharedContent }) {
         setReportTarget(null);
         setResolvingReport(null);
         setSelectedAdminUser(null);
+        setAdminSearch('');
+        setAdminPage(null);
+        setMarketplaceSearch('');
         setEditFullName('');
         listingDetailRequest.current += 1;
         setListingComments([]);
@@ -859,6 +880,7 @@ function MainApp({ sharedContent }) {
     setActiveSection('my_clubs');
     setManagingClub(null);
     setRosterRoleFilter('all');
+    setClubPanel(null);
     setViewingClub(targetClub);
     fetchClubEventsAndAvailability();
   }
@@ -891,7 +913,7 @@ function MainApp({ sharedContent }) {
   }
 
   async function fetchLeagueCatalog() {
-    const { data, error } = await supabase.from('leagues').select('id,name,standings_group,region,in_standings,fixture_timezone').order('name');
+    const { data, error } = await supabase.from('leagues').select('id,name,standings_group,region,in_standings,fixture_timezone,archived_at').order('name');
     if (!error && data) setLeagueCatalog(data);
   }
 
@@ -906,6 +928,23 @@ function MainApp({ sharedContent }) {
     } else await fetchLeagueCatalog();
   }
 
+  function changeLeagueStatus(league,action) {
+    if (!isGlobalAdmin || isGuest) return;
+    const remove=action==='remove';
+    Alert.alert(remove?'Permanently delete this league?':action==='archive'?'Archive this league?':'Restore this league?',
+      remove?'Only a league with no dependent records can be deleted.':league.name,[
+        {text:'Cancel',style:'cancel'},
+        {text:remove?'Delete':action==='archive'?'Archive':'Restore',style:remove?'destructive':'default',onPress:async()=>{
+          const table=supabase.from('leagues');
+          const request=remove?table.delete():table.update({archived_at:action==='archive'?new Date().toISOString():null});
+          const {data,error}=await request.eq('id',league.id).select('id').maybeSingle();
+          if (error || !data) return Alert.alert('Could not change league',error?.message||'Access has changed or this league is unavailable.');
+          await recordAuditLog(action+'_league','league',league.id,league.name);
+          await fetchLeagueCatalog();
+        }},
+      ]);
+  }
+
   async function handleCreateLeague() {
     if(isGuest||!session?.user?.id||savingLeague)return;
     if(!isGlobalAdmin&&!ownGrants.some(g=>g.permission==='manage_standings'&&(g.scope_type==='global'||(g.scope_type==='region'&&g.scope_value===leagueRegionDraft))))return Alert.alert('Permission denied','Choose an administrative region within your standings grant.');
@@ -918,7 +957,7 @@ function MainApp({ sharedContent }) {
       const { data, error } = await supabase.from('leagues').insert({
         name, standings_group: leagueGroupDraft, region: leagueRegionDraft || null,
         in_standings: leagueStandingsDraft, created_by: session.user.id,
-      }).select('id,name,standings_group,region,in_standings,fixture_timezone').single();
+      }).select('id,name,standings_group,region,in_standings,fixture_timezone,archived_at').single();
       if (authIdentity.current.revision !== revision) return;
       if (error || !data) return Alert.alert('Could not create league', error?.message || 'Please try again.');
       await recordAuditLog('create_league', 'league', data.id, data.name);
@@ -1910,19 +1949,21 @@ function MainApp({ sharedContent }) {
 
   async function handleAddDelegatedScorekeeper() {
     const activeMatch = clubEvents.find((e) => e.id === viewingMatchId);
-    if (!activeMatch) return;
+    if (!canDelegateScorekeeper(activeMatch)) return;
     const query = scorekeeperSearchInput.trim().toLowerCase();
     if (!query) return;
 
-    const matchedProfile = allProfiles.find(
+    const matches = allProfiles.filter(
       (p) => (p.full_name || '').trim().toLowerCase() === query
     );
 
-    if (!matchedProfile) {
+    if (!matches.length) {
       Alert.alert('User Not Found', `No registered user found matching "${scorekeeperSearchInput.trim()}".`);
       return;
     }
 
+    if (matches.length>1) return Alert.alert('Several members share this name','Confirm a unique account before assigning scoring access.');
+    const [matchedProfile]=matches;
     const currentKeepers = activeMatch.scorekeeper_ids || [];
     if (currentKeepers.includes(matchedProfile.id)) {
       Alert.alert('Already Added', `${matchedProfile.full_name} can already edit live scores for this match.`);
@@ -1930,13 +1971,13 @@ function MainApp({ sharedContent }) {
     }
 
     const updatedKeepers = [...currentKeepers, matchedProfile.id];
-    const { error } = await supabase
+    const { data,error } = await supabase
       .from('club_events')
       .update({ scorekeeper_ids: updatedKeepers })
-      .eq('id', activeMatch.id);
+      .eq('id', activeMatch.id).select('id').maybeSingle();
 
-    if (error) {
-      Alert.alert('Could not assign', error.message);
+    if (error || !data) {
+      Alert.alert('Could not assign', error?.message || 'This fixture is unavailable or access changed.');
       return;
     }
 
@@ -1953,7 +1994,7 @@ function MainApp({ sharedContent }) {
 
   async function handleRemoveDelegatedScorekeeper(userIdToRemove) {
     const activeMatch = clubEvents.find((e) => e.id === viewingMatchId);
-    if (!activeMatch) return;
+    if (!canDelegateScorekeeper(activeMatch)) return;
     const updatedKeepers = (activeMatch.scorekeeper_ids || []).filter((id) => id !== userIdToRemove);
     const { error } = await supabase
       .from('club_events')
@@ -2174,6 +2215,17 @@ function MainApp({ sharedContent }) {
   }
 
   // --- SETTINGS, SUGGESTIONS & SUPPORT ---
+  async function correctDisplayName() {
+    const {error}=await supabase.rpc('correct_profile_name',{
+      p_profile:selectedAdminUser.id,p_name:correctedName,p_reason:nameCorrectionReason,
+    });
+    if (error) return Alert.alert('Could not correct the name',error.message);
+    setSelectedAdminUser(current=>current?.id===selectedAdminUser.id ? {...current,full_name:correctedName.trim()} : current);
+    setCorrectedName(''); setNameCorrectionReason('');
+    await fetchPublicData();
+    if (selectedAdminUser.id===session?.user?.id) await fetchUserProfile(selectedAdminUser.id);
+  }
+
   async function handleSaveUserSettings() {
     if (!session?.user || !editFullName.trim()) return;
     setSavingSettings(true);
@@ -2186,6 +2238,7 @@ function MainApp({ sharedContent }) {
       await fetchPublicData();
       Alert.alert('Saved', 'Your account details have been updated.');
     }
+    if (error) Alert.alert('Could not change display name',error.message);
     setSavingSettings(false);
   }
 
@@ -3474,8 +3527,7 @@ function MainApp({ sharedContent }) {
       if (!categoryMatch) return false;
       if (!onlyMyClubs && !onlyFollowedMatches && leagueCategoryFilter==='All' && groupedMeetingIds.has(ev.id)) return false;
       if (!matchesMyClubs(ev)) return false;
-      if (!ev.event_timestamp) return true;
-      return new Date(ev.event_timestamp).getTime() >= nowMs;
+      return isUpcomingFixture(ev, nowMs);
     })
     .sort((a, b) => {
       const ta = a.event_timestamp ? new Date(a.event_timestamp).getTime() : Number.MAX_SAFE_INTEGER;
@@ -3485,30 +3537,28 @@ function MainApp({ sharedContent }) {
 
   const weekendFixtures=weekendSchedule(upcomingMatches,trackDateKey,new Date(nowMs));
 
-  // Group upcoming matches by calendar month in chronological order
-  const upcomingMonthGroups = upcomingMatches.reduce((acc, ev) => {
-    const monthLabel = trackMonth(ev);
-    const existingGroup = acc.find((g) => g.monthLabel === monthLabel);
-    if (existingGroup) {
-      existingGroup.matches.push(ev);
-    } else {
-      acc.push({ monthLabel, matches: [ev] });
-    }
-    return acc;
-  }, []);
-
   const allPastMatches = allMatchEvents
     .filter(
       (ev) =>
-        ev.event_timestamp && new Date(ev.event_timestamp).getTime() < nowMs && matchesMyClubs(ev)
-          && (onlyMyClubs || onlyFollowedMatches || !groupedMeetingIds.has(ev.id))
+        !isUpcomingFixture(ev, nowMs) && matchesMyClubs(ev)
+          && (onlyMyClubs || onlyFollowedMatches || leagueCategoryFilter!=='All' || !groupedMeetingIds.has(ev.id))
     )
     .sort((a, b) => new Date(b.event_timestamp).getTime() - new Date(a.event_timestamp).getTime());
 
+  const showChampionshipGroups = !onlyMyClubs && !onlyFollowedMatches && leagueCategoryFilter === 'All';
+  const today = trackDateKey({event_timestamp:new Date(nowMs).toISOString(),event_timezone:clock.zone});
+  const liveMeetingIds = new Set(allMatchEvents.filter(fixture => fixture.is_live).map(fixture => fixture.id));
+  const liveChampionshipIds = new Set(championshipIndex.meetings.filter(meeting => liveMeetingIds.has(meeting.event_id)).map(meeting => meeting.edition_id));
+  const upcomingChampionships = championshipIndex.editions.filter(edition =>
+    edition.status === 'draft' || liveChampionshipIds.has(edition.id) ||
+    (edition.status === 'published' && edition.ends_on >= today));
+  const pastChampionships = championshipIndex.editions.filter(edition => !upcomingChampionships.includes(edition));
+  const upcomingMonthGroups = groupMatchCards(upcomingMatches, showChampionshipGroups ? upcomingChampionships : []);
   const archiveYears = [
     ...new Set([
       new Date().getFullYear(),
       ...allPastMatches.map((m) => trackYear(m)),
+      ...(showChampionshipGroups ? pastChampionships.map(edition => Number(edition.ends_on.slice(0,4))) : []),
     ]),
   ].sort((a, b) => b - a);
 
@@ -3524,12 +3574,9 @@ function MainApp({ sharedContent }) {
     return yearMatch && categoryMatch;
   });
 
-  const pastMonthGroups=filteredPastMatches.reduce((groups,m)=>{
-    const monthLabel=trackMonth(m);
-    const group=groups.find(g=>g.monthLabel===monthLabel);
-    if(group)group.matches.push(m);else groups.push({monthLabel,matches:[m]});
-    return groups;
-  },[]);
+  const pastMonthGroups = groupMatchCards(filteredPastMatches,
+    showChampionshipGroups ? pastChampionships.filter(edition => Number(edition.ends_on.slice(0,4)) === effectiveArchiveYear) : [], true);
+
 
   const combinedRoles = [
     ...new Set([
@@ -3550,16 +3597,10 @@ function MainApp({ sharedContent }) {
 
   const visibleChannels = channels.filter((ch) => {
     if (ch.title.toLowerCase().includes('marketplace')) return false;
-    if (ch.scope !== 'club') return true;
-    if (isGlobalAdmin) return true;
-    return userClubMemberships.some((m) => m.club_id === ch.club_id);
+    return canAccessChannel(ch);
   });
 
-  const filteredListings = listings.filter((item) => {
-    if (marketplaceFilter === 'available') return !item.is_sold;
-    if (marketplaceFilter === 'sold') return item.is_sold;
-    return true;
-  });
+  const filteredListings = filterMarketplace(listings, marketplaceFilter, marketplaceSearch);
 
   const myClubIds = userClubMemberships.filter((m) => m.status === 'approved').map((m) => m.club_id);
   const myNotifiedEvents = clubEvents.filter(
@@ -3582,7 +3623,8 @@ function MainApp({ sharedContent }) {
         });
 
   // Alphabetically sorted leagues for the active Standings Region
-  const leagueOptions = [...new Set([...SORTED_COMPETITIONS, ...leagueCatalog.map(l => l.name), ...allMatchEvents.map(m => m.competition).filter(Boolean)])].sort((a,b) => a.localeCompare(b));
+  const archivedLeagueNames=new Set(leagueCatalog.filter(league=>league.archived_at).map(league=>league.name));
+  const leagueOptions = [...new Set([...SORTED_COMPETITIONS, ...leagueCatalog.map(l => l.name), ...allMatchEvents.map(m => m.competition).filter(Boolean)])].filter(name=>!archivedLeagueNames.has(name)||clubEvents.find(event=>event.id===editingFixtureDetails)?.competition===name).sort((a,b) => a.localeCompare(b));
   const standingsGroups = LEAGUE_CATEGORY_FILTERS.filter(g => g !== 'All').map(region => ({
     region,
     leagues: [...new Set([
@@ -3616,6 +3658,8 @@ function MainApp({ sharedContent }) {
     drawerMenuItems.push({ key: 'admin', label: 'Global Admin', icon: 'admin' });
   } else if(canModerate&&!isGuest) drawerMenuItems.push({key:'moderation',label:'Moderation',icon:'admin'});
 
+  if (!isGuest && !isGlobalAdmin && ownGrants.length) drawerMenuItems.push({key:'delegated_admin',label:'My admin tools',icon:'admin'});
+
   if (canManageFeatured) drawerMenuItems.push({key:'manage_featured',label:'Manage Featured Content',icon:'admin'});
 
   function openFeaturedAssociation(kind,id,notify = true) {
@@ -3630,7 +3674,8 @@ function MainApp({ sharedContent }) {
         setSelectedCountry('United Kingdom');
         setSelectedClubRegion(club.region);
         setRosterRoleFilter('all');
-        setViewingClub(club);
+        setClubPanel(null);
+    setViewingClub(club);
         return true;
       }
     }
@@ -3671,7 +3716,7 @@ function MainApp({ sharedContent }) {
   }
 
   function renderScheduleForm({ defaultHostClubId, allowClubPick, allowTrainingToggle }) {
-    const dateLabel=eventDateTime?.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})||'Choose date';
+    const dateLabel=dateTimeLabel(eventDateTime,'UTC')||'Choose date';
     const timeLabel=fixtureTime||'Choose time';
     const effectiveType = allowTrainingToggle ? newEventType : 'match';
     const primaryClubObj =
@@ -3993,7 +4038,8 @@ function MainApp({ sharedContent }) {
     return directoryClubs.map(club => (
       <TouchableOpacity key={club.id} style={styles.card} onPress={() => {
         setRosterRoleFilter('all');
-        setViewingClub(club);
+        setClubPanel(null);
+    setViewingClub(club);
         fetchClubEventsAndAvailability();
       }}>
         <View style={styles.rowBetween}>
@@ -4008,7 +4054,70 @@ function MainApp({ sharedContent }) {
     ));
   }
 
+  function renderScorekeepers(fixture) {
+    return canDelegateScorekeeper(fixture) && (
+                    <View style={[styles.adminMemberBox, { marginTop: 12 }]}>
+                      <Text style={styles.cardTag}>DELEGATE LIVE SCOREKEEPER (EXACT NAME)</Text>
+                      <Text style={[styles.cardSub, { marginBottom: 8 }]}>
+                        Type the exact full name of a registered user (e.g. Fred Bloggs) to let them update live scores on your behalf.
+                      </Text>
+                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                        <TextInput keyboardAppearance={mode}
+                          style={[styles.input, { flex: 1 }]}
+                          placeholder="e.g. Fred Bloggs"
+                          placeholderTextColor={BRAND.muted}
+                          value={scorekeeperSearchInput}
+                          onChangeText={setScorekeeperSearchInput}
+                        />
+                        <TouchableOpacity
+                          style={[styles.smallOrangeBtn, { justifyContent: 'center' }]}
+                          onPress={handleAddDelegatedScorekeeper}
+                        >
+                          <Text style={styles.smallOrangeBtnText}>Authorise</Text>
+                        </TouchableOpacity>
+                      </View>
+
+                      {(fixture.scorekeeper_ids || []).length > 0 && (
+                        <View style={{ marginTop: 8 }}>
+                          {(fixture.scorekeeper_ids || []).map((kId) => {
+                            const kName = allProfiles.find((p) => p.id === kId)?.full_name || 'Assigned User';
+                            return (
+                              <View key={kId} style={[styles.rowBetween, { marginTop: 4 }]}>
+                                <Text style={{ color: BRAND.green, fontSize: 12, fontWeight: '700' }}>
+                                  ✓ {kName}
+                                </Text>
+                                <TouchableOpacity onPress={() => handleRemoveDelegatedScorekeeper(kId)}>
+                                  <Text style={{ color: BRAND.red, fontSize: 12, fontWeight: '700' }}>Remove</Text>
+                                </TouchableOpacity>
+                              </View>
+                            );
+                          })}
+                        </View>
+                      )}
+                    </View>
+                  );
+  }
+
   function renderClubHubView(backLabel) {
+    const member=isApprovedMemberOfClub(viewingClub.id);
+    const clubDiscussion=channels.find(channel=>channel.club_id===viewingClub.id && canAccessChannel(channel));
+    const announcements=myClubAnnouncements.filter(item=>item.club_id===viewingClub.id);
+    const requests=pendingJoinRequests.filter(item=>item.club_id===viewingClub.id);
+    const sessions=clubEvents.filter(event=>eventInvolvesClub(event,viewingClub.id) && isUpcomingFixture(event,nowMs));
+    const awaiting=event=>!!event.notification_sent_at && !eventAvailability.some(response=>response.event_id===event.id && response.user_id===activeUserId);
+    const photos=clubEvents.filter(event=>event.event_type==='match' && eventInvolvesClub(event,viewingClub.id) && event.scoresheet_urls?.length);
+    const panels=[
+      ['Club information','Track, club officials and contact details',0,true],
+      ['Announcements','Updates for your club roles',announcements.length,member],
+      ['Training sessions','Upcoming training and responses',sessions.filter(event=>event.event_type==='training'&&awaiting(event)).length,member],
+      ['Fixtures','Upcoming and live matches',0,true],
+      ['Availability','Respond to outstanding requests',sessions.filter(awaiting).length,member],
+      ['Members','Approved club roster',0,member],
+      ['Club discussions','Private club conversations',0,!!clubDiscussion],
+      ['Photos','Match photos and scoresheets',0,!!photos.length],
+      ['Membership requests','Review applications',requests.length,canManageMemberships(viewingClub.id)],
+      ['Club management','Manage this club',0,canOpenClubAdmin(viewingClub.id)],
+    ];
     const secretaries = getClubLeaders(viewingClub.id, 'club_secretary');
     const managers = getClubLeaders(viewingClub.id, 'manager');
     const approvedClubMembers = allUserRoles.filter(
@@ -4019,16 +4128,13 @@ function MainApp({ sharedContent }) {
         ? approvedClubMembers
         : approvedClubMembers.filter((m) => (m.roles || []).includes(rosterRoleFilter));
 
-    const upcomingClubSessions = clubEvents.filter(
-      (ev) =>
-        eventInvolvesClub(ev, viewingClub.id) &&
-        (!ev.event_timestamp || new Date(ev.event_timestamp).getTime() >= nowMs)
-    );
+    const upcomingClubSessions = sessions.filter(event=>clubPanel==='Training sessions' ? event.event_type==='training' :
+      clubPanel==='Availability' && awaiting(event));
 
     return (
       <View>
-        <TouchableOpacity style={styles.backBtn} onPress={() => setViewingClub(null)}>
-          <Text style={styles.backBtnText}>{backLabel}</Text>
+        <TouchableOpacity style={styles.backBtn} onPress={() => {if (clubPanel) setClubPanel(null); else setViewingClub(null);}}>
+          <Text style={styles.backBtnText}>{clubPanel?'← Club Hub':backLabel}</Text>
         </TouchableOpacity>
 
         <View style={styles.rowBetween}>
@@ -4043,7 +4149,37 @@ function MainApp({ sharedContent }) {
           )}
         </View>
 
-        <View style={styles.card}>
+        {!clubPanel && panels.filter(panel=>panel[3]).map(([name,description,count])=><TouchableOpacity key={name}
+          accessibilityRole="button" style={styles.card} onPress={()=>{
+            if (name==='Club discussions') {navigateToSection('forums');void openChannel(clubDiscussion);}
+            else if (name==='Club management') openManageClubPanel(viewingClub);
+            else {setClubPanel(name);mainScroll.current?.scrollTo({y:0,animated:false});}
+          }}>
+          <Text style={styles.cardTitle}>{name}{count>0 && <Text style={{color:BRAND.red}}> · {count} pending</Text>}</Text>
+          <Text style={styles.cardSub}>{description}</Text>
+        </TouchableOpacity>)}
+        {clubPanel==='Announcements' && member && (announcements.length ? announcements.map(item=><View key={item.id} style={styles.card}>
+          <Text style={styles.cardTitle}>{item.title}</Text><Text style={styles.postBody}>{item.body}</Text>
+          <TouchableOpacity accessibilityRole="button" style={styles.backBtn} onPress={()=>handleDismissAnnouncement(item.id)}>
+            <Text style={styles.backBtnText}>Mark as read</Text>
+          </TouchableOpacity>
+        </View>) : <Text style={styles.cardSub}>No unread club announcements.</Text>)}
+        {['Fixtures','Photos'].includes(clubPanel) && (clubPanel==='Photos'?photos:sessions.filter(event=>event.event_type==='match')).map(event=><FixtureCard
+          key={event.id} viewerZone={clock.zone} match={event} names={getParticipatingClubNames(event)} logos={getParticipatingClubLogos(event)}
+          onOpen={()=>{navigateToSection('hub');openMatchDetail(event);}}
+          onShare={()=>handleShareLink(event.title,fixtureShareTime(event),`match/${event.id}`)}/>)}
+        {clubPanel==='Membership requests' && canManageMemberships(viewingClub.id) && (requests.length ? requests.map(request=><View key={request.id} style={styles.card}>
+          <Text style={styles.cardTitle}>{allProfiles.find(profile=>profile.id===request.user_id)?.full_name || 'Member'}</Text>
+          <View style={styles.rolePickRow}>
+            <TouchableOpacity accessibilityRole="button" style={styles.chip} onPress={()=>approveMemberRequest(request.id)}>
+              <Text style={styles.chipText}>Approve</Text>
+            </TouchableOpacity>
+            <TouchableOpacity accessibilityRole="button" style={styles.chip} onPress={()=>declineMemberRequest(request.id)}>
+              <Text style={styles.chipText}>Decline</Text>
+            </TouchableOpacity>
+          </View>
+        </View>) : <Text style={styles.cardSub}>No pending membership requests.</Text>)}
+        {clubPanel==='Club information' && <View style={styles.card}>
           {isGlobalAdmin&&!isGuest&&<View style={{marginBottom:15}}><Text style={styles.cardTag}>CLUB BRANDING</Text><Text style={styles.cardSub}>Approved public club logo (PNG, JPEG or WebP, up to 512 KB).</Text><View style={{flexDirection:'row',flexWrap:'wrap',gap:8,marginTop:10}}><TouchableOpacity disabled={logoBusy} style={styles.smallOrangeBtn} onPress={()=>confirmClubLogo(viewingClub)}><Text style={styles.smallOrangeBtnText}>{logoBusy?'Working…':clubLogoPaths[viewingClub.id]?'Replace logo':'Upload logo'}</Text></TouchableOpacity>{!!clubLogoPaths[viewingClub.id]&&<TouchableOpacity disabled={logoBusy} style={styles.chip} onPress={()=>confirmClubLogo(viewingClub,true)}><Text style={styles.chipText}>Remove logo</Text></TouchableOpacity>}</View></View>}
           <Text style={styles.cardTag}>{viewingClub.region.toUpperCase()} • TRACK VENUE</Text>
           <TouchableOpacity onPress={() => openExternalMapDirections(viewingClub.track_address)}>
@@ -4073,9 +4209,9 @@ function MainApp({ sharedContent }) {
               {managers.length > 0 ? managers.join(', ') : 'Unassigned'}
             </Text>
           </View>
-        </View>
+        </View>}
 
-        {!isGuest && !isApprovedMemberOfClub(viewingClub.id) && (
+        {!clubPanel && !isGuest && !isApprovedMemberOfClub(viewingClub.id) && (
           <TouchableOpacity
             style={[styles.manageClubBtn, { marginBottom: 14 }]}
             onPress={() => toggleFollowClub(viewingClub.id)}
@@ -4088,7 +4224,7 @@ function MainApp({ sharedContent }) {
           </TouchableOpacity>
         )}
 
-        {!isApprovedMemberOfClub(viewingClub.id) ? (
+        {!clubPanel && !member && (
           <View style={styles.card}>
             <Text style={styles.cardTag}>PRIVATE CLUB AREA</Text>
             <Text style={styles.cardTitle}>Members-Only Sessions, Roster & Availability</Text>
@@ -4111,9 +4247,10 @@ function MainApp({ sharedContent }) {
               </Text>
             </TouchableOpacity>
           </View>
-        ) : (
+        )}
+        {member && ['Training sessions','Availability'].includes(clubPanel) && (
           <View>
-            <Text style={styles.sectionTitle}>Upcoming Sessions & Fixtures</Text>
+            <Text style={styles.sectionTitle}>{clubPanel}</Text>
             {upcomingClubSessions.length === 0 ? (
               <View style={styles.card}>
                 <Text style={styles.cardSub}>No upcoming sessions or fixtures linked yet.</Text>
@@ -4172,6 +4309,9 @@ function MainApp({ sharedContent }) {
               })
             )}
 
+          </View>
+        )}
+        {member && clubPanel==='Members' && <View>
             <Text style={[styles.sectionTitle, { marginTop: 8 }]}>
               Team Roster ({approvedClubMembers.length})
             </Text>
@@ -4219,7 +4359,7 @@ function MainApp({ sharedContent }) {
               )}
             </View>
           </View>
-        )}
+        }
       </View>
     );
   }
@@ -4760,6 +4900,8 @@ function MainApp({ sharedContent }) {
         <Animated.View style={{flex:1,opacity:pageMotion.interpolate({inputRange:[0,1],outputRange:[0.82,1]}),transform:[{translateY:pageMotion.interpolate({inputRange:[0,1],outputRange:[6,0]})}]}}>
         <ScrollView
           ref={mainScroll}
+          onScroll={activeSection==='admin' ? event=>{adminScrollOffset.current=event.nativeEvent.contentOffset.y;} : undefined}
+          scrollEventThrottle={32}
           contentContainerStyle={{paddingBottom:keyboardVisible?20:dockHeight+20}}
           style={styles.content}
           keyboardShouldPersistTaps="handled"
@@ -4785,11 +4927,12 @@ function MainApp({ sharedContent }) {
             />
           ))}
           {activeSection === 'featured' && <Featured key={activeUserId || 'guest'}
-            canManage={canManageFeatured} onManage={() => navigateToSection('manage_featured')}
+            canManage={canManageFeatured} onManage={() => {setFeaturedEditId(null);navigateToSection('manage_featured');}}
+            onEdit={id=>{setFeaturedEditId(id);navigateToSection('manage_featured');}}
             onRelated={openFeaturedAssociation} scrollTop={() => mainScroll.current?.scrollTo({y:0,animated:false})}
             refreshKey={featuredRefresh} />}
           {activeSection === 'manage_featured' && canManageFeatured && <FeaturedEditor key={activeUserId}
-            isAdmin={isGlobalAdmin} Picker={SearchPicker} clubs={clubs} matches={allMatchEvents} leagues={leagueCatalog}
+            editPostId={featuredEditId} isAdmin={isGlobalAdmin} Picker={SearchPicker} clubs={clubs} matches={allMatchEvents} leagues={leagueCatalog}
             scrollTop={() => mainScroll.current?.scrollTo({y:0,animated:false})}
             onBack={() => navigateToSection('featured')} />}
           {activeSection === 'manage_featured' && !canManageFeatured && <View style={styles.card}>
@@ -4875,7 +5018,7 @@ function MainApp({ sharedContent }) {
                   <View key={post.id} style={styles.card}>
                     <View style={styles.rowBetween}>
                       <Text style={[styles.cardTag, { flexShrink: 1 }]}>
-                        {post.category.toUpperCase()} • {formatEventDateTime(new Date(post.created_at))}
+                        {post.category.toUpperCase()} • {dateTimeLabel(post.created_at,clock.zone,true)}
                       </Text>
                       {canPostNews && !isGuest && (post.author_id === session?.user?.id || isGlobalAdmin) && (
                         <TouchableOpacity onPress={() => handleDeleteNews(post)}>
@@ -4995,14 +5138,10 @@ function MainApp({ sharedContent }) {
                   <Text style={styles.toggleText}>Past Matches</Text>
                 </TouchableOpacity>
               </View>
-              <ChampionshipCards
-                editions={championshipIndex.editions.filter(c=>c.status==='draft' ||
-                  (matchCentreTab==='upcoming' ? c.status==='published' && c.ends_on>=new Date().toISOString().slice(0,10)
-                    : c.status!=='published' || c.ends_on<new Date().toISOString().slice(0,10)))}
-                meetings={championshipIndex.meetings} events={allMatchEvents} open={openChampionship}
-                create={()=>openChampionship('new',true)} canCreate={canCreateChampionship} styles={styles}/>
-
-
+              {canCreateChampionship && <TouchableOpacity accessibilityRole="button" style={styles.backBtn}
+                onPress={()=>openChampionship('new',true)}>
+                <Text style={styles.backBtnText}>+ Create championship</Text>
+              </TouchableOpacity>}
               {!isGuest && (
                 <View style={styles.rolePickRow}>
                   <TouchableOpacity style={[styles.chip,onlyMyClubs&&styles.chipSelected]} accessibilityRole="button" accessibilityState={{selected:onlyMyClubs}} onPress={()=>{setOnlyMyClubs(!onlyMyClubs);setOnlyFollowedMatches(false);}}>
@@ -5033,9 +5172,12 @@ function MainApp({ sharedContent }) {
                 ) : (
                   upcomingMonthGroups.map((group) => (
                     <View key={group.monthLabel} style={{ marginBottom: 14 }}>
-                      <MonthHeader label={group.monthLabel} count={group.matches.length} expanded={!!expandedMonths['upcoming:'+group.monthLabel]} reduceMotion={reduceMotion} hapticsEnabled={hapticsEnabled}
+                      <MonthHeader label={group.monthLabel} count={group.cards.length} expanded={!!expandedMonths['upcoming:'+group.monthLabel]} reduceMotion={reduceMotion} hapticsEnabled={hapticsEnabled}
                         onPress={()=>setExpandedMonths(prev=>({...prev,['upcoming:'+group.monthLabel]:!prev['upcoming:'+group.monthLabel]}))}/>
-                      {expandedMonths['upcoming:'+group.monthLabel]&&group.matches.map(m=>(
+                      {expandedMonths['upcoming:'+group.monthLabel]&&group.cards.map(({fixture:m, championship})=> championship ? (
+                        <ChampionshipCard key={'championship:'+championship.id} edition={championship} meetings={championshipIndex.meetings}
+                          events={allMatchEvents} open={openChampionship} styles={styles}/>
+                      ) : (
                         <FixtureCard viewerZone={clock.zone} key={m.id} match={m} names={getParticipatingClubNames(m)} logos={getParticipatingClubLogos(m)} onOpen={()=>openMatchDetail(m)}
                           onShare={()=>handleShareLink(m.title,`${m.competition||'Fixture'} • ${fixtureShareTime(m)}`,`match/${m.id}`)}/>
                       ))}
@@ -5046,7 +5188,7 @@ function MainApp({ sharedContent }) {
                 <View>
                   <SearchPicker label="Season" selected={String(effectiveArchiveYear)} options={archiveYears.map(y=>({id:String(y),label:y+' Season'}))} onSelect={y=>setSelectedArchiveYear(Number(y))} />
 
-                  {filteredPastMatches.length === 0 ? (
+                  {pastMonthGroups.length === 0 ? (
                     <View style={styles.card}>
                       <Text style={styles.cardTitle}>No Past Matches in {effectiveArchiveYear}</Text>
                       <Text style={styles.cardSub}>
@@ -5056,9 +5198,12 @@ function MainApp({ sharedContent }) {
                   ) : (
                     pastMonthGroups.map(group=>(
                       <View key={group.monthLabel} style={{marginBottom:14}}>
-                        <MonthHeader label={group.monthLabel} count={group.matches.length} expanded={!!expandedMonths['past:'+group.monthLabel]} reduceMotion={reduceMotion} hapticsEnabled={hapticsEnabled}
+                        <MonthHeader label={group.monthLabel} count={group.cards.length} expanded={!!expandedMonths['past:'+group.monthLabel]} reduceMotion={reduceMotion} hapticsEnabled={hapticsEnabled}
                           onPress={()=>setExpandedMonths(prev=>({...prev,['past:'+group.monthLabel]:!prev['past:'+group.monthLabel]}))}/>
-                        {expandedMonths['past:'+group.monthLabel]&&group.matches.map(m=>(
+                        {expandedMonths['past:'+group.monthLabel]&&group.cards.map(({fixture:m, championship})=> championship ? (
+                        <ChampionshipCard key={'championship:'+championship.id} edition={championship} meetings={championshipIndex.meetings}
+                          events={allMatchEvents} open={openChampionship} styles={styles}/>
+                      ) : (
                           <FixtureCard viewerZone={clock.zone} key={m.id} match={m} names={getParticipatingClubNames(m)} logos={getParticipatingClubLogos(m)} past onOpen={()=>openMatchDetail(m)}
                             onShare={()=>handleShareLink(`${m.title}${m.result_summary?' — '+m.result_summary:''}`,`${m.competition||'Match'} • ${fixtureShareTime(m)}`,`match/${m.id}`)}/>
                         ))}
@@ -5146,7 +5291,10 @@ function MainApp({ sharedContent }) {
                     </View>
                   )}
 
-                {editingFixtureDetails === activeViewingMatch.id && renderScheduleForm({ allowClubPick: true, allowTrainingToggle: false })}
+                {editingFixtureDetails === activeViewingMatch.id && <>
+                  {renderScheduleForm({ allowClubPick: true, allowTrainingToggle: false })}
+                  {renderScorekeepers(activeViewingMatch)}
+                </>}
                 <Text style={[styles.sectionTitle, { marginTop: 10, marginBottom: 4 }]}>
                   {activeViewingMatch.title}
                 </Text>
@@ -5239,7 +5387,7 @@ function MainApp({ sharedContent }) {
                   )}
 
                 {automaticFixtureLeague && <AutomaticFixture
-                  key={activeViewingMatch.id + ':' + (session?.user?.id || 'guest')}
+                  key={'official-result:' + activeViewingMatch.id + ':' + (session?.user?.id || 'guest')}
                   styles={styles} fixture={activeViewingMatch} league={automaticFixtureLeague}
                   canScore={canEditMatchOrLiveScore(activeViewingMatch)}
                   canConfigure={!isGuest && !!session?.user?.id && hasGrant('manage_standings', null, automaticFixtureLeague.name)}
@@ -5256,13 +5404,14 @@ function MainApp({ sharedContent }) {
                 ) : null}
 
                 {activeViewingMatch.event_type === 'match' && (
-                  <FixtureReports key={activeViewingMatch.id + ':' + (session?.user?.id || 'guest')}
+                  <FixtureReports key={'external-reports:' + activeViewingMatch.id + ':' + (session?.user?.id || 'guest')}
                     eventId={activeViewingMatch.id} canEdit={canEditFixtureDetails(activeViewingMatch)}
                     styles={styles} brand={BRAND}/>
                 )}
 
                 <FixtureExports key={activeViewingMatch.id} fixture={activeViewingMatch} clubs={clubs} nowMs={nowMs}
-                  clubNames={getParticipatingClubNames(activeViewingMatch)} styles={styles} brand={BRAND}
+                  clubNames={getParticipatingClubNames(activeViewingMatch)}
+                  clubLogos={Object.fromEntries(getParticipatingClubs(activeViewingMatch).map(club=>[club.name,clubLogoUrl(club.id)]))} styles={styles} brand={BRAND}
                   canEdit={canEditFixtureDetails(activeViewingMatch)} localLink={buildAppDeepLink('match/'+activeViewingMatch.id)}/>
 
                 {(activeViewingMatch.scoresheet_urls || []).length > 0 && (
@@ -5393,47 +5542,7 @@ function MainApp({ sharedContent }) {
                     </View>
                   )}
 
-                  {canDelegateScorekeeper(activeViewingMatch) && (
-                    <View style={[styles.adminMemberBox, { marginTop: 12 }]}>
-                      <Text style={styles.cardTag}>DELEGATE LIVE SCOREKEEPER (EXACT NAME)</Text>
-                      <Text style={[styles.cardSub, { marginBottom: 8 }]}>
-                        Type the exact full name of a registered user (e.g. Fred Bloggs) to let them update live scores on your behalf.
-                      </Text>
-                      <View style={{ flexDirection: 'row', gap: 8 }}>
-                        <TextInput keyboardAppearance={mode}
-                          style={[styles.input, { flex: 1 }]}
-                          placeholder="e.g. Fred Bloggs"
-                          placeholderTextColor={BRAND.muted}
-                          value={scorekeeperSearchInput}
-                          onChangeText={setScorekeeperSearchInput}
-                        />
-                        <TouchableOpacity
-                          style={[styles.smallOrangeBtn, { justifyContent: 'center' }]}
-                          onPress={handleAddDelegatedScorekeeper}
-                        >
-                          <Text style={styles.smallOrangeBtnText}>Authorise</Text>
-                        </TouchableOpacity>
-                      </View>
-
-                      {(activeViewingMatch.scorekeeper_ids || []).length > 0 && (
-                        <View style={{ marginTop: 8 }}>
-                          {(activeViewingMatch.scorekeeper_ids || []).map((kId) => {
-                            const kName = allProfiles.find((p) => p.id === kId)?.full_name || 'Assigned User';
-                            return (
-                              <View key={kId} style={[styles.rowBetween, { marginTop: 4 }]}>
-                                <Text style={{ color: BRAND.green, fontSize: 12, fontWeight: '700' }}>
-                                  ✓ {kName}
-                                </Text>
-                                <TouchableOpacity onPress={() => handleRemoveDelegatedScorekeeper(kId)}>
-                                  <Text style={{ color: BRAND.red, fontSize: 12, fontWeight: '700' }}>Remove</Text>
-                                </TouchableOpacity>
-                              </View>
-                            );
-                          })}
-                        </View>
-                      )}
-                    </View>
-                  )}
+                  {renderScorekeepers(activeViewingMatch)}
 
                   <Text style={styles.label}>Match Report</Text>
                   <TextInput keyboardAppearance={mode}
@@ -5777,7 +5886,8 @@ function MainApp({ sharedContent }) {
                       style={styles.card}
                       onPress={() => {
                         setRosterRoleFilter('all');
-                        setViewingClub(clubObj);
+                        setClubPanel(null);
+    setViewingClub(clubObj);
                         fetchClubEventsAndAvailability();
                       }}
                     >
@@ -5897,7 +6007,7 @@ function MainApp({ sharedContent }) {
 
           {/* SECTION 5: CS MARKETPLACE */}
           {activeSection === 'regulations' && (
-            <RegulationsLibrary key={session?.user?.id || 'guest'} canEdit={!isGuest && hasGrant('manage_regulations')}
+            <RegulationsLibrary key={session?.user?.id || 'guest'} canEdit={!isGuest && hasGrant('manage_regulations')} clubs={clubs}
               leagues={leagueCatalog} brand={BRAND} styles={styles} SearchPicker={SearchPicker}/>
           )}
 
@@ -6014,10 +6124,15 @@ function MainApp({ sharedContent }) {
                 </View>
               )}
 
+              <TextInput accessibilityLabel="Search Marketplace" placeholder="Search listings"
+                placeholderTextColor={BRAND.muted} style={styles.input} value={marketplaceSearch}
+                onChangeText={setMarketplaceSearch} returnKeyType="search" keyboardAppearance={mode} />
+              {!!marketplaceSearch && <TouchableOpacity accessibilityRole="button" style={styles.backBtn}
+                onPress={() => setMarketplaceSearch('')}><Text style={styles.backBtnText}>Clear search</Text></TouchableOpacity>}
               <View style={[styles.rolePickRow, { marginBottom: 14 }]}>
                 {[
                   { key: 'available', label: `For Sale (${listings.filter((l) => !l.is_sold).length})` },
-                  { key: 'all', label: `All (${listings.length})` },
+                  { key: 'all', label: 'All' },
                   { key: 'sold', label: 'Sold' },
                 ].map((tab) => (
                   <TouchableOpacity
@@ -6030,6 +6145,8 @@ function MainApp({ sharedContent }) {
                 ))}
               </View>
 
+              {!filteredListings.length && !!marketplaceSearch.trim() &&
+                <Text style={styles.cardSub}>No listings match your search and filter.</Text>}
               {filteredListings.map((item) => {
                 const seller = getAuthorInfo(item.seller_id);
                 const isOwner = session?.user?.id === item.seller_id || isGlobalAdmin;
@@ -6401,7 +6518,7 @@ function MainApp({ sharedContent }) {
                       <View>
                         <Text style={styles.postAuthor}>{author.name}</Text>
                         <Text style={styles.cardSub}>
-                          {selectedChannel.title} • {new Date(thread.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
+                          {selectedChannel.title} • {dateTimeLabel(thread.created_at,clock.zone)}
                         </Text>
                       </View>
                       <TouchableOpacity
@@ -6535,18 +6652,20 @@ function MainApp({ sharedContent }) {
 
               {visiblePosts
                 .filter((p) => !p.parent_post_id)
-                .map((post, idx) => {
+                .map((post) => {
+                  const original = post.id === posts.find(item => !item.parent_post_id)?.id;
                   const author = getAuthorInfo(post.author_id);
                   const childReplies = visiblePosts.filter((r) => r.parent_post_id === post.id);
 
                   return (
-                    <View key={post.id} style={styles.card}>
+                    <View key={post.id} style={[styles.card, original && styles.cardHighlight]}>
+                      {original && <Text style={styles.cardTag}>Original post</Text>}
                       <View style={styles.rowBetween}>
                         <View style={[styles.badgeContainer, { alignItems: 'center' }]}>
                           <Text style={styles.postAuthor}>{author.name}</Text>
-                          <Text style={styles.cardSub}>{idx === 0 ? '• Post' : '• Comment'}</Text>
+                          <Text style={styles.cardSub}>{dateTimeLabel(post.created_at,clock.zone)}</Text>
                         </View>
-                        {!isGuest && idx > 0 && (
+                        {!isGuest && !original && (
                           <TouchableOpacity
                             onPress={() =>
                               setReplyingToPost({ id: post.id, authorName: author.name })
@@ -6556,7 +6675,7 @@ function MainApp({ sharedContent }) {
                           </TouchableOpacity>
                         )}
                       </View>
-                      <Text style={[styles.postBody, { marginTop: 6 }]}>{post.body}</Text>
+                      <Text style={[styles.postBody, { marginTop: 6, ...(original ? { fontSize:17,lineHeight:25 } : {}) }]}>{post.body}</Text>
                       {post.image_url && <Image source={{ uri: post.image_url }} style={styles.postImage} />}
                       {!isGuest && (
                         <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
@@ -6574,7 +6693,7 @@ function MainApp({ sharedContent }) {
                               <Text style={styles.cardSub}>⚑ Report</Text>
                             </TouchableOpacity>
                           )}
-                          {(post.author_id === session?.user?.id || isGlobalAdmin) && idx > 0 && (
+                          {(post.author_id === session?.user?.id || isGlobalAdmin) && !original && (
                             <TouchableOpacity onPress={() => handleDeletePost(post)}>
                               <Text style={styles.cardSub}>🗑 Delete</Text>
                             </TouchableOpacity>
@@ -6780,12 +6899,17 @@ function MainApp({ sharedContent }) {
                     <Text style={styles.label}>Display Name</Text>
                     <TextInput keyboardAppearance={mode}
                       style={styles.input}
+                      accessibilityLabel="Display name"
+                      maxLength={100}
                       value={editFullName}
                       onChangeText={setEditFullName}
                       placeholderTextColor={BRAND.muted}
                     />
+                    {!!userProfile?.name_change_available_at && Date.parse(userProfile.name_change_available_at)>nowMs &&
+                      <Text style={styles.cardSub}>You can next change your name on {dateTimeLabel(userProfile.name_change_available_at,clock.zone,true)}.</Text>}
                     <TouchableOpacity
                       style={[styles.smallOrangeBtn, { alignSelf: 'flex-start', marginTop: 10 }]}
+                      disabled={savingSettings}
                       onPress={handleSaveUserSettings}
                     >
                       <Text style={styles.smallOrangeBtnText}>Save Name</Text>
@@ -6812,26 +6936,19 @@ function MainApp({ sharedContent }) {
                     </View>
 
                     <Text style={[styles.label, { marginTop: 16 }]}>Request / Remove Clubs:</Text>
-                    <View style={styles.multiClubWrap}>
-                      {clubs.map((club) => {
-                        const existing = userClubMemberships.find((m) => m.club_id === club.id);
-                        return (
-                          <TouchableOpacity
-                            key={club.id}
-                            style={[styles.chip, existing && styles.chipSelected, { marginBottom: 8 }]}
-                            onPress={() => toggleUserClubMembership(club.id)}
-                          >
-                            <Text style={styles.chipText}>
-                              {existing
-                                ? existing.status === 'pending'
-                                  ? `⏳ ${club.name}`
-                                  : `✓ ${club.name}`
-                                : `+ ${club.name}`}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
+                    <SearchPicker label="Find a club" selected="" options={clubs.map(club=>{
+                      const membership=userClubMemberships.find(row=>row.club_id===club.id);
+                      return {id:club.id,label:[club.name,club.region,club.country,membership?.status==='approved'?'Member':
+                        membership?.status==='pending'?'Pending request':'Available'].filter(Boolean).join(' · ')};
+                    })} onSelect={id=>{
+                      const club=clubs.find(item=>item.id===id);
+                      const membership=userClubMemberships.find(row=>row.club_id===id);
+                      if (!membership) return toggleUserClubMembership(id);
+                      Alert.alert(membership.status==='approved'?'Remove membership?':'Cancel membership request?',club?.name,[
+                        {text:'Keep',style:'cancel'},
+                        {text:'Remove',style:'destructive',onPress:()=>toggleUserClubMembership(id)},
+                      ]);
+                    }}/>
                   </View>
                   <View style={styles.card}>
                     <Text style={styles.cardTag}>BLOCKED MEMBERS</Text>
@@ -7043,12 +7160,51 @@ function MainApp({ sharedContent }) {
               </View>
 
 </View>)}
+          {activeSection==='delegated_admin' && !isGuest && <View>
+            <Text accessibilityRole="header" style={styles.sectionTitle}>My admin tools</Text>
+            {!ownGrants.length && <Text style={styles.cardSub}>You currently have no delegated permissions.</Text>}
+            {ownGrants.map(grant=>{
+              const scope=grant.scope_type==='global'?'All scopes':
+                clubs.find(club=>club.id===grant.scope_value)?.name ||
+                leagueCatalog.find(league=>league.id===grant.scope_value)?.name ||
+                championshipIndex.editions.find(edition=>edition.id===grant.scope_value)?.name || grant.scope_value;
+              const destination=grant.permission.startsWith('manage_championship')||grant.permission==='manage_fixtures' ? 'hub' :
+                {manage_standings:'standings',manage_members:'my_clubs',manage_clubs:'directory',send_notifications:'my_clubs',
+                  manage_regulations:'regulations',manage_featured_content:'manage_featured',moderate_content:'moderation',post_news:'news'}[grant.permission];
+              return <View key={grant.id} style={styles.card}>
+                <Text style={styles.cardTitle}>{GRANT_OPTIONS.find(option=>option.id===grant.permission)?.label || grant.permission.replaceAll('_',' ')}</Text>
+                <Text style={styles.cardSub}>{scope}</Text>
+                {!!destination && <TouchableOpacity accessibilityRole="button" style={styles.backBtn}
+                  onPress={()=>navigateToSection(destination)}><Text style={styles.backBtnText}>Open tools →</Text></TouchableOpacity>}
+              </View>;
+            })}
+          </View>}
           {/* SECTION 8: GLOBAL ADMIN (WITH AUDIT LOG & SUGGESTIONS) */}
           {activeSection === 'admin' && isGlobalAdmin && !isGuest && !selectedAdminUser && (
             <View>
-              <Text style={styles.sectionTitle}>Global Admin</Text>
+              <Text accessibilityRole="header" style={styles.sectionTitle}>{adminPage || 'Global Admin'}</Text>
+              {adminPage && <TouchableOpacity accessibilityRole="button" style={styles.backBtn} onPress={()=>showAdminPage(null)}>
+                <Text style={styles.backBtnText}>← Global Admin</Text>
+              </TouchableOpacity>}
+              {!adminPage && [
+                ['Users','Find members and manage their roles',()=>showAdminPage('Users')],
+                ['Permissions','Review and delegate permissions from a member’s account',()=>showAdminPage('Users')],
+                ['Clubs','Open the directory and manage clubs',()=>navigateToSection('directory')],
+                ['Fixtures and results','Open the Match Centre',()=>navigateToSection('hub')],
+                ['Leagues and standings','Open competition standings',()=>navigateToSection('standings')],
+                ['Championships','Open the Match Centre and championship administration',()=>navigateToSection('hub')],
+                ['Rules & Regulations','Manage regulation documents',()=>navigateToSection('regulations')],
+                ['Featured content','Manage editorial content',()=>navigateToSection('manage_featured')],
+                ['Moderation',adminReports.length+' open reports',()=>showAdminPage('Moderation')],
+                ['Suggestions',suggestionCount+' '+suggestionTab+' suggestions',()=>showAdminPage('Suggestions')],
+                ['Audit log','Review administrative activity',()=>showAdminPage('Audit log')],
+                ['Manage league records','Archive a league or remove an unused league',()=>showAdminPage('Manage league records')],
+                ['Competition timezones','Set default fixture timezones',()=>showAdminPage('Competition timezones')],
+              ].map(([title,description,onPress])=><TouchableOpacity key={title} style={styles.card} accessibilityRole="button" onPress={onPress}>
+                <Text style={styles.cardTitle}>{title}</Text><Text style={styles.cardSub}>{description}</Text>
+              </TouchableOpacity>)}
 
-              <View style={styles.card}>
+              {adminPage === 'Moderation' && <View style={styles.card}>
                 <View style={styles.rowBetween}>
                   <Text style={styles.cardTag}>⚑ REPORTS ({adminReports.length})</Text>
                   <TouchableOpacity onPress={fetchAdminReports}>
@@ -7081,9 +7237,9 @@ function MainApp({ sharedContent }) {
                     </View>
                   ))
                 )}
-              </View>
+              </View>}
 
-              <View style={styles.card}>
+              {adminPage === 'Suggestions' && <View style={styles.card}>
                 <View style={styles.rowBetween}>
                   <Text style={styles.cardTag}>💡 USER SUGGESTIONS</Text>
                   <TouchableOpacity
@@ -7123,7 +7279,7 @@ function MainApp({ sharedContent }) {
                   adminSuggestions.map((s) => (
                     <View key={s.id} style={styles.adminMemberBox}>
                       <Text style={styles.membershipClub}>{s.sender_name || 'Member'}</Text>
-                      {s.created_at && <Text style={styles.cardSub}>Submitted {new Date(s.created_at).toLocaleDateString('en-GB')}</Text>}
+                      {s.created_at && <Text style={styles.cardSub}>Submitted {dateTimeLabel(s.created_at,clock.zone)}</Text>}
                       <Text style={[styles.postBody, { fontSize: 13, marginTop: 4 }]}>{s.message}</Text>
                       {s.status === 'open' ? (
                         <TouchableOpacity style={[styles.chip, { alignSelf: 'flex-start', marginTop: 8 }]}
@@ -7133,7 +7289,7 @@ function MainApp({ sharedContent }) {
                         </TouchableOpacity>
                       ) : (
                         <Text style={[styles.cardSub, { marginTop: 8 }]}>
-                          Dismissed{s.dismissed_at ? ' ' + new Date(s.dismissed_at).toLocaleDateString('en-GB') : ''}
+                          Dismissed{s.dismissed_at ? ' ' + dateTimeLabel(s.dismissed_at,clock.zone) : ''}
                           {s.dismissed_by ? ' by ' + getAuthorInfo(s.dismissed_by).name : ''}
                         </Text>
                       )}
@@ -7157,9 +7313,9 @@ function MainApp({ sharedContent }) {
                     </TouchableOpacity>
                   </View>
                 )}
-              </View>
+              </View>}
 
-              <View style={styles.card}>
+              {adminPage === 'Audit log' && <View style={styles.card}>
                 <View style={styles.rowBetween}>
                   <Text style={styles.cardTag}>📋 RECENT ACTIVITY & AUDIT LOG</Text>
                   <TouchableOpacity onPress={fetchAdminAuditLogs}>
@@ -7177,12 +7333,7 @@ function MainApp({ sharedContent }) {
                       <View style={styles.rowBetween}>
                         <Text style={styles.membershipClub}>{log.actor_name || 'Member'}</Text>
                         <Text style={styles.cardSub}>
-                          {new Date(log.created_at).toLocaleDateString('en-GB', {
-                            day: 'numeric',
-                            month: 'short',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
+                          {dateTimeLabel(log.created_at,clock.zone,true)}
                         </Text>
                       </View>
                       <Text style={[styles.cardTag, { marginTop: 2 }]}>
@@ -7194,9 +7345,20 @@ function MainApp({ sharedContent }) {
                     </View>
                   ))
                 )}
-              </View>
+              </View>}
 
-              <View style={styles.card}>
+              {adminPage === 'Manage league records' && leagueCatalog.map(league=><View key={league.id} style={styles.card}>
+                <Text style={styles.cardTitle}>{league.name}</Text>
+                <Text style={styles.cardSub}>{league.archived_at?'Archived':'Active'}</Text>
+                <TouchableOpacity accessibilityRole="button" style={styles.backBtn}
+                  onPress={()=>changeLeagueStatus(league,league.archived_at?'restore':'archive')}>
+                  <Text style={styles.backBtnText}>{league.archived_at?'Restore league':'Archive league'}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity accessibilityRole="button" style={styles.backBtn} onPress={()=>changeLeagueStatus(league,'remove')}>
+                  <Text style={styles.backBtnText}>Delete unused league</Text>
+                </TouchableOpacity>
+              </View>)}
+              {adminPage === 'Competition timezones' && <View style={styles.card}>
                 <Text style={styles.cardTitle}>Fixture timezone defaults</Text>
                 <SearchPicker label="Competition" selected={timezoneTarget} onSelect={setTimezoneTarget}
                   options={leagueCatalog.map(l=>({id:l.id,label:l.name}))}/>
@@ -7204,9 +7366,9 @@ function MainApp({ sharedContent }) {
                   selected={leagueCatalog.find(l=>l.id===timezoneTarget)?.fixture_timezone||''}
                   options={[{id:'',label:'Use host track timezone'},...zoneOptions([leagueCatalog.find(l=>l.id===timezoneTarget)?.fixture_timezone])]}
                   onSelect={zone=>saveTimezone('leagues',timezoneTarget,zone)}/>}
-              </View>
+              </View>}
 
-              <Text style={styles.sectionTitle}>All Users</Text>
+              {adminPage === 'Users' && <>
               <TextInput keyboardAppearance={mode}
                 style={[styles.input, { marginBottom: 14 }]}
                 placeholder="Search users by name or email..."
@@ -7226,7 +7388,14 @@ function MainApp({ sharedContent }) {
                   <TouchableOpacity
                     key={prof.id}
                     style={styles.card}
-                    onPress={() => {setSelectedAdminUser(prof);setGrantValue('');fetchAdminGrants();}}
+                    onPress={() => {
+                      setCorrectedName(''); setNameCorrectionReason('');
+                      adminListOffset.current=adminScrollOffset.current;
+                      setSelectedAdminUser(prof);
+                      mainScroll.current?.scrollTo({y:0,animated:false});
+                      setGrantValue('');
+                      fetchAdminGrants();
+                    }}
                   >
                     <View style={styles.rowBetween}>
                       <Text style={styles.cardTitle}>{prof.full_name || 'Unnamed User'}</Text>
@@ -7235,15 +7404,30 @@ function MainApp({ sharedContent }) {
                     {prof.email ? <Text style={styles.cardSub}>{prof.email}</Text> : null}
                   </TouchableOpacity>
                 ))}
+              </>}
             </View>
           )}
 
           {activeSection === 'admin' && isGlobalAdmin && !isGuest && selectedAdminUser && (
             <View>
-              <TouchableOpacity style={styles.backBtn} onPress={() => setSelectedAdminUser(null)}>
+              <TouchableOpacity style={styles.backBtn} onPress={returnToAdminUsers}>
                 <Text style={styles.backBtnText}>← Back to All Users</Text>
               </TouchableOpacity>
               <Text style={styles.sectionTitle}>{selectedAdminUser.full_name}</Text>
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Correct display name</Text>
+                <TextInput accessibilityLabel="Corrected display name" placeholder="Corrected display name"
+                  placeholderTextColor={BRAND.muted} style={styles.input} value={correctedName}
+                  maxLength={100} onChangeText={setCorrectedName}/>
+                <TextInput accessibilityLabel="Reason for correction" placeholder="Reason for correction"
+                  placeholderTextColor={BRAND.muted} style={styles.input} value={nameCorrectionReason}
+                  maxLength={300} onChangeText={setNameCorrectionReason}/>
+                <TouchableOpacity style={styles.backBtn} disabled={!correctedName.trim()||nameCorrectionReason.trim().length<3}
+                  onPress={()=>Alert.alert('Correct display name?', 'The correction and reason are recorded in the audit log.',[
+                    {text:'Cancel',style:'cancel'},{text:'Save correction',onPress:correctDisplayName},
+                  ])}><Text style={styles.backBtnText}>Save correction</Text></TouchableOpacity>
+              </View>
+
 
               <View style={styles.card}>
                 <Text style={styles.cardTag}>GLOBAL ACCOUNT ROLES (NO CLUB NEEDED)</Text>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, Image, Linking, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Image, Linking, Text, TouchableOpacity, View } from 'react-native';
 import { useTheme } from '../../theme';
 import { supabase } from '../../supabase';
 import { canEmbed, httpsUrl, photoPath, sourceUrl, videoSource } from './model.mjs';
@@ -106,13 +106,14 @@ function Cover({ post, urls, headline }) {
   );
 }
 
-export function Featured({ canManage, onManage, onRelated, scrollTop, refreshKey }) {
+export function Featured({ canManage, onManage, onEdit, onRelated, scrollTop, refreshKey }) {
   const { styles, BRAND } = useTheme();
   const [page,setPage] = useState(null);
   const [selection,setSelection] = useState(null);
   const [detail,setDetail] = useState(undefined);
   const [detailSettings,setDetailSettings] = useState(null);
   const [error,setError] = useState(false);
+  const [revision,setRevision] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -134,12 +135,33 @@ export function Featured({ canManage, onManage, onRelated, scrollTop, refreshKey
     const timer = setInterval(() => { if (AppState.currentState !== 'background') load(); }, 45000);
     const focus = AppState.addEventListener('change', state => { if (state === 'active') load(); });
     return () => { active = false; clearInterval(timer); focus.remove(); };
-  }, [selection,refreshKey]);
+  }, [selection,refreshKey,revision]);
 
+  function archive(post) {
+    Alert.alert('Archive this feature?',post.title,[
+      {text:'Cancel',style:'cancel'},
+      {text:'Archive',style:'destructive',onPress:async()=>{
+        const current=await supabase.from('featured_posts').select('updated_at').eq('id',post.id).maybeSingle();
+        if (!current.data) return Alert.alert('Could not archive','The feature is unavailable or editorial access has changed.');
+        const {data,error}=await supabase.from('featured_posts').update({status:'archived'})
+          .eq('id',post.id).eq('updated_at',current.data.updated_at).select('id').maybeSingle();
+        if (error || !data) return Alert.alert('Could not archive','Reload the feature and try again.');
+        setSelection(null);setDetail(undefined);setRevision(value=>value+1);
+      }},
+    ]);
+  }
+
+  function editorialActions(post) {
+    return canManage && <View style={[styles.rolePickRow,{marginTop:8}]}>
+      <Action onPress={()=>onEdit(post.id)}>Edit</Action>
+      <Action onPress={()=>archive(post)}>Archive</Action>
+    </View>;
+  }
   const posts = page?.posts || [];
   const urls = useFeaturedPhotos(selection ? [detail?.cover_path,...(detail?.article || []).map(block => block.path)] : posts.map(post => post.cover_path));
   if (selection) return <>
     <Action onPress={() => { setSelection(null); setDetail(undefined); scrollTop(); }}>← Back to Featured</Action>
+    {detail?.id===selection && editorialActions(detail)}
     {error ? <Text accessibilityRole="alert" style={styles.cardSub}>Featured is unavailable. Return to the list and try again.</Text>
       : detail?.id === selection ? <FeaturedDetail key={JSON.stringify([detail.id,detail.source_url,detailSettings?.youtube_enabled,detailSettings?.instagram_enabled])} post={detail} settings={detailSettings} urls={urls} onRelated={onRelated} />
       : <Text accessibilityLiveRegion="polite" style={styles.cardSub}>{detail === undefined ? 'Loading feature…' : 'This feature is no longer available.'}</Text>}
@@ -155,14 +177,14 @@ export function Featured({ canManage, onManage, onRelated, scrollTop, refreshKey
       {!error && !page && <ActivityIndicator color={BRAND.orange} accessibilityLabel="Loading Featured" />}
       {page && !posts.length && <Text style={styles.cardSub}>There are no features to read right now.</Text>}
       {posts.map((post,i) => (
-        <TouchableOpacity key={post.id} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel={'Open ' + post.title}
+        <View key={post.id}><TouchableOpacity activeOpacity={0.85} accessibilityRole="button" accessibilityLabel={'Open ' + post.title}
           style={[styles.card,{marginBottom:0,gap:9}]} onPress={() => { setSelection(post.id); setError(false); scrollTop(); }}>
           <Cover post={post} urls={urls} headline={i===0} />
           {i===0 && <Text style={styles.cardTag}>HEADLINE FEATURE</Text>}
           <Text accessibilityRole="header" style={[styles.cardTitle,i===0 && {fontSize:27,lineHeight:31}]}>{post.title}</Text>
           <Text style={styles.postBody}>{post.description}</Text>
           <Text style={styles.cardTag}>{post.attribution}</Text>
-        </TouchableOpacity>
+        </TouchableOpacity>{editorialActions(post)}</View>
       ))}
     </View>
   );

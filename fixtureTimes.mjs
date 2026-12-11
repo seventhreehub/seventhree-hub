@@ -1,3 +1,5 @@
+import { dateTimeLabel } from './src/displayDates.mjs';
+
 // Canonical fixture time module. The separate Site source uses an exact copy.
 const suggested = [
   ['Europe/London','United Kingdom · London'], ['Europe/Warsaw','Poland · Warsaw'],
@@ -94,10 +96,10 @@ export function fixtureDisplay(event, viewer = deviceZone()) {
     return { compact:event?.event_date || 'Date TBC', time:null, shortDate:null, track:null, local:null };
   }
   const zone = validZone(viewer) ? viewer : 'UTC';
-  const label = z=>formatter(z,'date').format(d)+' · '+clockLabel(d,z);
+  const label = z=>dateTimeLabel(d,z)+' · '+clockLabel(d,z);
   const canonical = z=>formatter(z,'parts').resolvedOptions().timeZone;
   return {
-    compact:label(zone), time:formatter(zone,'time').format(d),shortDate:formatter(zone,'shortDate').format(d),
+    compact:label(zone), time:formatter(zone,'time').format(d),shortDate:dateTimeLabel(d,zone),
     track:label(trackZone), local:canonical(trackZone)===canonical(zone) ? null : label(zone),
   };
 }

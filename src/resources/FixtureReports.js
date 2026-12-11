@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import CalendarField from '../CalendarField';
+import { dateLabel } from '../displayDates.mjs';
 import { supabase } from '../../supabase';
 import { optionalDate, sourceUrl } from './links.mjs';
 
@@ -9,9 +11,8 @@ const kinds = {match_report:'Match report', preview:'Preview', draw:'Draw', resu
 const fields = [
   ['title', 'Article title'],
   ['publisher', 'Publisher'],
-  ['url', 'Original HTTPS link'],
+  ['url', 'URL'],
   ['description', 'Short description (optional)'],
-  ['published_on', 'Publication date (YYYY-MM-DD, optional)'],
 ];
 
 export default function FixtureReports({ eventId, canEdit, styles, brand }) {
@@ -83,7 +84,7 @@ export default function FixtureReports({ eventId, canEdit, styles, brand }) {
             catch { Alert.alert('Could not open this article'); }
           }}>
             <Text style={styles.backBtnText}>{report.title}</Text>
-            <Text style={styles.cardSub}>{[report.publisher, kinds[report.content_type], report.published_on].filter(Boolean).join(' · ')}</Text>
+            <Text style={styles.cardSub}>{[report.publisher, kinds[report.content_type], dateLabel(report.published_on)].filter(Boolean).join(' · ')}</Text>
           </TouchableOpacity>
           {!!report.description && <Text style={styles.postBody}>{report.description}</Text>}
           {canEdit && <View style={{flexDirection:'row',gap:16}}>
@@ -108,6 +109,8 @@ export default function FixtureReports({ eventId, canEdit, styles, brand }) {
           placeholder={label} placeholderTextColor={brand.muted} value={form[key] || ''}
           autoCapitalize={key === 'url' ? 'none' : 'sentences'} keyboardType={key === 'url' ? 'url' : 'default'}
           onChangeText={value => setForm(current => ({ ...current, [key]:value }))}/>)}
+        <CalendarField label="Publication date (optional)" styles={styles} value={form.published_on}
+          onChange={published_on=>setForm(current=>({...current,published_on}))}/>
         <TouchableOpacity accessibilityRole="button" style={styles.primaryBtn} onPress={save} disabled={saving}>
           <Text style={styles.primaryBtnText}>{saving ? 'Saving…' : 'Save report link'}</Text>
         </TouchableOpacity>
