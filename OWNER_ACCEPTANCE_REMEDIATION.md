@@ -2,6 +2,8 @@
 
 Use `fix/owner-acceptance-remediation` for this round. It is based on the first acceptance build at `2ba91a2` and connects only to the isolated Phase 3 project `djinsuxoqmbuxorfiqzd`. The production database, website, stores and real push delivery are outside this testing session.
 
+Review the [draft pull request](https://github.com/seventhreehub/seventhree-hub/pull/17).
+
 ## Start the app on iPhone
 
 1. In GitHub Desktop open the SevenThree Hub repository and check **Changes**. Keep any local changes you recognise. With a clean working folder, click **Fetch origin**.
@@ -24,6 +26,23 @@ Keep the private test sign-in files out of GitHub, screenshots and chat. The new
 8. **Morgan Ellis, regulations and editorial.** Open **QA Alder Vale Practice Regulations**. Check the draft opens for an editor, publish with a verification date and no source URL, and verify guest access and the browser fallback. Save a separate incomplete draft. Publish a replacement and confirm the old version remains in admin history. In Featured, add a photo without alt text, verify a manually uploaded cover wins, and test **Publish now**, scheduling, ordinary edit and archive. Check the preview before publication and confirm the schedule remains hidden to guests until due.
 9. **Morgan Ellis, championship and sharing.** Create a new single final through all six steps. Reopen the British pathway and use the **Ready to Confirm** and **Boundary Tie** examples to check preview, progression, fresh draws and safe handling of an unresolved tie. Test the print, CSV, native Share and PNG flow on **QA Winter League Round 1** and an individual or pairs result. Check long names, decimals, dark and light appearance and VoiceOver where possible.
 10. **Rowan Field.** Sign in with the new private disposable login, choose **Delete My Account**, then confirm it cannot sign back in. Leave the six role logins available for future tests.
+
+## Expected official scores
+
+Sam Brooks is already assigned to both openers. Enter the race scores in the visible team order, with the final team marked absent.
+
+| Fixture | Example race points | Expected league points in the same order |
+| --- | --- | --- |
+| QA North & Scotland League unpublished opener | 98.125, 96.125, 94.125, absent | 5, 4, 3, 0 |
+| QA Northern Fours unpublished opener | 98.125, 96.125, 94.125, 92.125, 90.125, absent | 6, 5, 4, 3, 2, 0 |
+
+Change the leading score from 98.125 to 99.375 without changing the order. League points should stay the same. If you assign first and second equal race points, the preview should ask for official finishing positions. Reversing the fixture with a reason removes its standings contribution.
+
+## Verified in Phase 3
+
+- Both official-results workflows passed preview, publication, duplicate submission, amendment and reversal within rollback transactions. Both fixtures were left unpublished.
+- A second disposable account was deleted through the acceptance endpoint. Its login, session refresh and old-token user lookup were rejected. The profile, membership, listing, seller contact and one file in each discussion photo bucket were gone. The official fixture/result and attachment fingerprint matched the pre-test value. Rowan Field remains available.
+- The new migrations are `20261211174016`, `20261211174324` and `20261211174753`. To roll back the app for further testing, return to `test/owner-acceptance-2026-12-11`. Preserve the Phase 3 records and additive schema. Review any database rollback separately so it does not drop uploaded documents, publication records or audit evidence.
 
 ## Device and release gates
 
