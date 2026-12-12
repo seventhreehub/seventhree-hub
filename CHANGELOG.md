@@ -1,5 +1,10 @@
 # SevenThree Hub development changelog
 
+## Round 2 remediation (12 December 2026)
+
+- Added focused club, regional, league and championship administration. Separated memberships from applications, added Featured readiness checks and limited scoring setup and regulation edits to central operators.
+- Updated SDK 58 packages, assigned four Phase 3 Australian logos and verified a synthetic guest PDF. [Evidence, rollback and QA matrix](ROUND_2_REMEDIATION.md). Device acceptance pending.
+
 
 ## Owner acceptance remediation (11 December 2026)
 

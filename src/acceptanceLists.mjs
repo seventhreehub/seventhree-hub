@@ -1,7 +1,9 @@
 import { trackDateKey } from "../fixtureTimes.mjs";
 
 export function isUpcomingFixture(fixture, now) {
-  if (fixture.is_live || !fixture.event_timestamp) return true;
+  if (fixture.is_live) return true;
+  if (fixture.result_summary?.trim()) return false;
+  if (!fixture.event_timestamp) return true;
   return Date.parse(fixture.event_timestamp) >= now;
 }
 
@@ -39,4 +41,26 @@ export function groupMatchCards(fixtures, championships, past = false) {
     groups.get(month).cards.push(card);
   }
   return [...groups.values()];
+}
+
+export function scopedRecords(grant, records, clubs, leagues) {
+  if (!grant || grant.revoked_at) return [];
+  const fixtures = grant.permission === 'manage_fixtures';
+  if (!fixtures && grant.permission !== 'manage_standings') return [];
+  return records.filter(record => {
+    const club = fixtures && clubs.find(c=>c.id===record.club_id);
+    const league = fixtures ? leagues.find(l=>l.name===record.competition) : record;
+    if (!fixtures && (!league.in_standings || league.archived_at)) return false;
+    if (grant.scope_type==='global') return true;
+    const key = grant.scope_value;
+    if (!key) return false;
+    if (grant.scope_type==='club') return fixtures && key===club?.id;
+    if (grant.scope_type==='league') return key===league?.id;
+    return grant.scope_type==='region' && (key===club?.region || key===league?.region);
+  });
+}
+
+export function fixtureStatus(event, now) {
+  if (event.is_live) return 'Live';
+  return isUpcomingFixture(event, now) ? 'Upcoming' : 'Past';
 }

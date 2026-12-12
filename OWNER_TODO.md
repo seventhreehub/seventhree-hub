@@ -1,5 +1,7 @@
 # Owner checklist for Phase 3
 
+**Current owner session** · Use [Round 3](ROUND_3.md) on fix/round-2-acceptance. Older launch instructions below are historical for this session.
+
 The first Phase 3 source accepted on iPhone was `034c49a`. The development branch is `phase3-security-reliability`. Use the isolated test project for device testing. Keep access credentials out of messages and commits. Record schema changes in `supabase/migrations/` and verify them in isolation before any approved live rollout.
 
 The [PC guide](PHASE3_PC_TEST.txt) and double-click launcher are available on `main` in GitHub Desktop. Check the **Changes** tab on the PC before pulling. Start with guest browsing, then use synthetic accounts to verify the signed-in flows.

@@ -11,7 +11,7 @@ const kinds = {match_report:'Match report', preview:'Preview', draw:'Draw', resu
 const fields = [
   ['title', 'Article title'],
   ['publisher', 'Publisher'],
-  ['url', 'URL'],
+  ['url', 'Article URL (required, HTTPS)'],
   ['description', 'Short description (optional)'],
 ];
 
@@ -105,10 +105,10 @@ export default function FixtureReports({ eventId, canEdit, styles, brand }) {
             <Text style={styles.chipText}>{label}</Text>
           </TouchableOpacity>)}
         </View>
-        {fields.map(([key,label]) => <TextInput key={key} style={styles.input} accessibilityLabel={label}
+        {fields.map(([key,label]) => <View key={key}><Text style={styles.label}>{label}</Text><TextInput style={styles.input} accessibilityLabel={label}
           placeholder={label} placeholderTextColor={brand.muted} value={form[key] || ''}
           autoCapitalize={key === 'url' ? 'none' : 'sentences'} keyboardType={key === 'url' ? 'url' : 'default'}
-          onChangeText={value => setForm(current => ({ ...current, [key]:value }))}/>)}
+          onChangeText={value => setForm(current => ({ ...current, [key]:value }))}/></View>)}
         <CalendarField label="Publication date (optional)" styles={styles} value={form.published_on}
           onChange={published_on=>setForm(current=>({...current,published_on}))}/>
         <TouchableOpacity accessibilityRole="button" style={styles.primaryBtn} onPress={save} disabled={saving}>

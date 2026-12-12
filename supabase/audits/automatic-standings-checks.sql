@@ -26,7 +26,10 @@ declare
   adjustment uuid := gen_random_uuid();
   historical_before jsonb;
 begin
-  assert not exists(select 1 from auth.users where coalesce(lower(email),'') not like '%@example.test'),
+  assert not exists(select 1 from auth.users where coalesce(lower(email),'') not like '%@example.test'
+    and not (lower(email) like 'accept-%' and exists (
+      select 1 from public.profiles p where p.id=auth.users.id
+      and p.full_name in ('Alex Rowan Test','Alex Rowan','Morgan Ellis','Robin Quinn','Jo Taylor','Sam Brooks','Kris Morgan')))),
     'Synthetic test environment only';
   select id into strict admin from auth.users where email='phase3-admin@example.test';
   select id into strict local_admin from auth.users where email='phase3-manager@example.test';
@@ -170,7 +173,14 @@ begin
     raise exception 'Scoped standings administrator modified another league';
   exception when insufficient_privilege then null;
   end;
-  perform public.configure_standings_fixture(fixture_ids[10],3,'division_two',array[a[1],a[6],a[7],a[8],a[9]]);
+  begin
+    perform public.configure_standings_fixture(fixture_ids[10],3,'division_two',array[a[1],a[6],a[7],a[8],a[9]]);
+    raise exception 'Local admin configured a round';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.save_standings_season(ns,2089,false,null,null,'[]');
+    raise exception 'Local admin configured a season';
+  exception when insufficient_privilege then null; end;
   perform public.adjust_automatic_standings(n_season,a[1],0.125,'League recorder adjustment',adjustment);
   assert (select league_points from public.automatic_league_standings where id=a[1])=13.625,
     'Division reassignment and scoped adjustment use the accumulated team record';

@@ -1,6 +1,10 @@
 # SevenThree Hub status
 
-Updated 9 December 2026. See the [development changelog](CHANGELOG.md) for earlier changes and evidence.
+## Round 2 · 12 December 2026
+
+Draft testing branch only. [Remediation and QA matrix](ROUND_2_REMEDIATION.md) · [Round 3 checks](ROUND_3.md). Phase 3 only, production unchanged.
+
+Updated 12 December 2026. See the [development changelog](CHANGELOG.md) for earlier changes and evidence.
 
 ## Owner acceptance remediation · 11 December 2026
 
