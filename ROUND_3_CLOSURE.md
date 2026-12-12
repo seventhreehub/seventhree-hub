@@ -1,21 +1,21 @@
 # Round 3 closure · 12 December 2026
 
-Draft `fix/round-3-final-remediation` stacked on [#18](https://github.com/seventhreehub/seventhree-hub/pull/18). Owner-tested parent `e81896c49dc65c97cc929536127587a819de8599`. Phase 3 only. The previous championship editor instructions and contingency are retired. [Short iPhone check](FINAL_IPHONE_CHECK.md) · [Central procedures](CENTRAL_OPERATIONS.md) · [Separate release gates](RELEASE_READINESS.md).
+Draft `fix/round-3-final-remediation` stacked on [#18](https://github.com/seventhreehub/seventhree-hub/pull/18). Owner-tested parent `e81896c49dc65c97cc929536127587a819de8599`. Phase 3 only. The previous championship editor instructions and contingency are retired. [Archived iPhone check](FINAL_IPHONE_CHECK.md) · [Central procedures](CENTRAL_OPERATIONS.md) · [Separate release gates](RELEASE_READINESS.md).
 
 ## Acceptance matrix
 
-Owner evidence on the parent covers 12 groups. Nine passed and three championship groups were superseded or deferred. All 235 active checks, six of seven requested mobile improvements and four Australian logos passed. No new confirmed defect. The replacement workflow and flexible URLs are new in this draft.
+Owner evidence on the parent covers 12 groups. Nine passed and three championship groups were superseded or deferred. All 235 active checks, six of seven requested mobile improvements and four Australian logos passed. No new confirmed defect. The [final physical iPhone sign-off](OWNER_SIGNOFF_2026-12-12.md) on a708b0dd separately passed F001–F006, 107/107. F001 verified the environment. No applicable mobile QA item remains open. Release gates are separate.
 
 | QA | Outcome and basis |
 | --- | --- |
 | 001–017, 019–021, 030–031, 033, 036 | Prior owner closures carried forward. See the [previous matrix](ROUND_2_REMEDIATION.md). |
-| 018, 046 | Report controls accepted. Revised criterion pending spot check. Accept a trimmed public domain with optional path, query or fragment. Default to HTTPS and retain explicit HTTP for ordinary browser links. Reject unsafe schemes, credentials, private literals, malformed domains and escapes with a field error. Automated coverage passed. |
+| 018, 046 | Report controls accepted. Closed on iPhone in F004 (19/19) and F005 (17/17). Accept a trimmed public domain with optional path, query or fragment. Default to HTTPS and retain explicit HTTP for ordinary browser links. Reject unsafe schemes, credentials, private literals, malformed domains and escapes with a field error. Automated coverage passed. |
 | 022 | Applicable report, fixture and Featured date controls covered by owner acceptance. Championship controls superseded. No new device claim. |
-| 023, 024, 034, 042 | Mobile setup, organiser tools and qualification groups superseded. Central creation, structural locks, scoring, draws, results and permission denial verified in Phase 3. Confirm removal and public views on the final branch. |
+| 023, 024, 034, 042 | Mobile setup, organiser tools and qualification groups superseded. Central creation, structural locks, scoring, draws, results and permission denial verified in Phase 3. F002 public views (17/17) and F003 removal (18/18) passed on iPhone. The three original organiser groups remain superseded or deferred, outside the pass count. |
 | 025, 026 | Central workflow passed source, verification, PDF existence, delegation and version checks. No public editor required. |
 | 027, 028, 044 | Public regulations, filtering, PDF/browser, central setup removal and both automatic formats accepted by owner. Central policies and scoring regression passed. |
 | 029, 045 | Featured review, publication and optional accessibility descriptions accepted. New source input covered by 046. |
-| 032, 039–041, 043 | Owner accepted membership, club, delegated tools and consolidated League Management. Scoped fixture and league checks passed. |
+| 032, 039–041, 043 | Owner accepted membership, club, delegated tools and consolidated League Management. Scoped fixture and league checks passed. F006 final role regressions passed 26/26. |
 | 035 | Owner confirmed live-to-completed transition. Linked fixture live toggle exercised separately in rollback. |
 | 037, 038 | No supplied findings. No inferred outcome. |
 

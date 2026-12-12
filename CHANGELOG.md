@@ -1,5 +1,10 @@
 # SevenThree Hub development changelog
 
+## Feature freeze and beta preparation · 12 December 2026
+
+- Recorded [107/107 final iPhone passes](OWNER_SIGNOFF_2026-12-12.md) on #19 and retained 235/235 active checks on #18. Reconciled the QA matrix and archived prior checklists.
+- Prioritised release gates, consolidated owner decisions and deferred the desktop Administration Centre. Documentation only. No application or backend changes.
+
 ## Round 3 final remediation (12 December 2026)
 
 - Retired mobile championship management and four isolated grants. Added audited operator access, linked schedule protection, public draw display and organiser contact.
