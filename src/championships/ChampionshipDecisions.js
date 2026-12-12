@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Alert, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { supabase } from '../../supabase';
-import { publicationRequest, resultRows } from './model.mjs';
+import { publicationRequest, resultRows, toggleChoice } from './model.mjs';
 
 const outcomes = ['finished','withdrawn','absent','disqualified'];
 const candidateStatus = {manual:'Organiser decision',eligible:'Provisionally eligible',boundary_tie:'Tie at the qualification boundary',
@@ -107,10 +107,12 @@ export default function ChampionshipDecisions({ edition, data, matches, versions
       {!review.pending && <>
         <SearchPicker label="Confirmed qualifiers" options={review.candidates.filter(c=>c.decision!=='below_boundary')
           .map(c=>({id:c.entry_id,label:(c.display_name||c.entry_code)+' · '+candidateStatus[c.decision]}))}
-          selected={selection} multiple onSelect={setSelection}/>
+          selected={selection} multiple onSelect={id=>setSelection(current=>toggleChoice(current,id))}/>
         <TextInput style={styles.input} placeholder="Official decision or tie resolution" accessibilityLabel="Official decision or tie resolution"
           placeholderTextColor={brand.muted} value={reason} onChangeText={setReason}/>
         {button('Confirm qualifiers',()=>work(async ()=>{
+          if (selection.length!==Number(review.places)) throw new Error('Select exactly '+review.places+' qualifiers.');
+          if (!reason.trim()) throw new Error('Record the official decision or tie resolution.');
           const {error}=await supabase.rpc('confirm_championship_route',{p_route:key,p_entries:selection,p_sources:review.sources,p_reason:reason});
           if (error) throw error;
           setReview(null);setKey('');refresh();

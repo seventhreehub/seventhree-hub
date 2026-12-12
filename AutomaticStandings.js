@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Modal, Platform, ScrollView, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Modal, Platform, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { supabase } from './supabase';
 
 export const automaticFormats = {
@@ -82,14 +82,7 @@ function requestId() {
   });
 }
 
-export function AutomaticSeason({ styles, season, league, year, canManage, clubs, SearchPicker, onChanged }) {
-  const format = automaticFormats[league.name];
-  const regional = format === 'north_scotland';
-  const [setup, setSetup] = useState(false);
-  const [automatic, setAutomatic] = useState(!!season?.automatic);
-  const [groupA, setGroupA] = useState(String(season?.group_a_size || 4));
-  const [divisionOne, setDivisionOne] = useState(String(season?.division_one_size || 4));
-  const [teams, setTeams] = useState([]);
+export function AutomaticSeason({ styles, season, league, year, canManage }) {
   const [rows, setRows] = useState([]);
   const [loadError, setLoadError] = useState('');
   const [loading, setLoading] = useState(!!season?.automatic);
@@ -119,36 +112,6 @@ export function AutomaticSeason({ styles, season, league, year, canManage, clubs
     setLoadError('');
   }
 
-  function openSetup() {
-    run(async alive => {
-      let registered = [];
-      if (season) {
-        const { data, error } = await supabase.from('standings_teams')
-          .select('id,name,club_id').eq('season_id', season.id).order('name');
-        if (error) throw error;
-        registered = data;
-      }
-      if (!alive()) return;
-      setTeams(registered.length ? registered : [{ name: '', club_id: null }]);
-      setSetup(true);
-    });
-  }
-
-  function saveSetup() {
-    run(async alive => {
-      const { error } = await supabase.rpc('save_standings_season', {
-        p_league: league.id, p_year: year, p_automatic: automatic,
-        p_group_a: regional ? Number(groupA) : null,
-        p_division_one: regional ? Number(divisionOne) : null,
-        p_teams: teams.filter(team => team.name.trim()),
-      });
-      if (error) throw error;
-      if (!alive()) return;
-      setSetup(false);
-      await onChanged();
-    });
-  }
-
   function saveAdjustment() {
     run(async alive => {
       const { error } = await supabase.rpc('adjust_automatic_standings', {
@@ -176,38 +139,6 @@ export function AutomaticSeason({ styles, season, league, year, canManage, clubs
   return <>
     {canManage && <View style={styles.card}>
       <Text style={styles.cardTag}>{season?.automatic ? 'AUTOMATIC STANDINGS' : 'MANUAL STANDINGS'}</Text>
-      {!setup && <Button styles={styles} disabled={busy} onPress={openSetup}>Configure season</Button>}
-      {setup && <>
-        <View style={styles.rowBetween}>
-          <Text style={styles.membershipClub}>Calculate from official results</Text>
-          <Switch accessibilityLabel="Calculate from official results" value={automatic} onValueChange={setAutomatic} />
-        </View>
-        <Text style={styles.cardSub}>
-          {regional ? 'Round 1 uses the larger group size. Later rounds award points across both divisions.'
-            : 'Points start at the number of registered teams. Race points break ties in the standings.'}
-        </Text>
-        {regional && <>
-          <Field styles={styles} label="Group A size" value={groupA} onChange={setGroupA} keyboardType="number-pad" />
-          <Field styles={styles} label="Division 1 size" value={divisionOne} onChange={setDivisionOne} keyboardType="number-pad" />
-        </>}
-        <Text style={styles.label}>Registered teams</Text>
-        {teams.map((team, index) => {
-          const updateTeam = patch => setTeams(current => current.map((item, i) => i === index ? { ...item, ...patch } : item));
-          return <View key={team.id || index}>
-            <Field styles={styles} label={`Team ${index + 1} name`} value={team.name} onChange={name => updateTeam({ name })} />
-            <SearchPicker label="Associated club (optional)"
-              options={[{ id: 'none', label: 'No club' }, ...clubs.map(club => ({ id: club.id, label: club.name }))]}
-              selected={team.club_id || 'none'} onSelect={id => updateTeam({ club_id: id === 'none' ? null : id })} />
-            <Button styles={styles} disabled={busy} onPress={() => setTeams(current => current.filter((_, i) => i !== index))}>Remove team</Button>
-          </View>;
-        })}
-        <View style={styles.rolePickRow}>
-          <Button styles={styles} disabled={busy || teams.length >= 30} onPress={() => setTeams(current => [...current, { name: '', club_id: null }])}>Add team</Button>
-          <Button styles={styles} disabled={busy} onPress={saveSetup}>Save season</Button>
-          <Button styles={styles} disabled={busy} onPress={() => setSetup(false)}>Cancel</Button>
-        </View>
-        <Text style={styles.cardSub}>The season setup is locked once a fixture is assigned or an adjustment is recorded.</Text>
-      </>}
       {season?.automatic && <View style={styles.rolePickRow}>
         <Button styles={styles} disabled={busy} onPress={() => run(loadRows)}>Refresh totals</Button>
         <Button styles={styles} disabled={busy} onPress={toggleHistory}>{history ? 'Hide history' : 'Review changes'}</Button>
@@ -251,14 +182,11 @@ export function AutomaticSeason({ styles, season, league, year, canManage, clubs
   </>;
 }
 
-export function AutomaticFixture({ styles, fixture, league, canScore, canConfigure, onPublished }) {
+export function AutomaticFixture({ styles, fixture, league, canScore, onPublished }) {
   const [round, setRound] = useState(null);
   const [season, setSeason] = useState(null);
   const [teams, setTeams] = useState([]);
   const [stage, setStage] = useState('');
-  const [roundNumber, setRoundNumber] = useState('1');
-  const [section, setSection] = useState(automaticFormats[league.name] === 'northern_fours' ? 'fours' : 'group_a');
-  const [selected, setSelected] = useState([]);
   const [entries, setEntries] = useState([]);
   const [preview, setPreview] = useState(null);
   const [reason, setReason] = useState('');
@@ -302,19 +230,6 @@ export function AutomaticFixture({ styles, fixture, league, canScore, canConfigu
     setPreview(null);
   }
 
-  function saveAssignment() {
-    run(async alive => {
-      const { error } = await supabase.rpc('configure_standings_fixture', {
-        p_event: fixture.id, p_round: Number(roundNumber), p_section: section,
-        p_team_ids: section === 'fours' ? teams.map(team => team.id) : selected,
-      });
-      if (error) throw error;
-      if (!alive()) return;
-      setStage('');
-      await load(alive);
-    });
-  }
-
   function officialResult(action) {
     const payload = entries.map(row => ({
       team_id: row.team_id, status: row.status,
@@ -346,53 +261,22 @@ export function AutomaticFixture({ styles, fixture, league, canScore, canConfigu
   }
 
   if (!season) return null;
-  const sections = season.format === 'northern_fours' ? ['fours'] :
-    Number(roundNumber) === 1 ? ['group_a', 'group_b'] : ['division_one', 'division_two'];
   const needsOrder = round?.section === 'fours' || round?.section?.startsWith('group_');
 
   return <View style={styles.card}>
     <Text style={styles.cardTag}>{round ? `ROUND ${round.round_number} · ${sectionLabels[round.section]}` : 'AUTOMATIC STANDINGS'}</Text>
-    {!round && <Text style={styles.cardSub}>A standings administrator must assign the round and teams before an official result can be published.</Text>}
+    {!round && <Text style={styles.cardSub}>SevenThree Hub must assign the round and teams before an official result can be published.</Text>}
     {round?.status === 'published' && <ResultLines styles={styles} result={round.result} />}
     {round?.status === 'reversed' && <Text style={styles.cardSub}>The result was cancelled or withdrawn. This fixture contributes no points.</Text>}
     {round?.status === 'unpublished' && <Text style={styles.cardSub}>Live scores do not count towards standings. Publish the agreed official scores here.</Text>}
 
     {!stage && <View style={styles.rolePickRow}>
-      {canConfigure && (!round || round.status === 'unpublished') && <Button styles={styles} disabled={busy} onPress={() => {
-        setRoundNumber(String(round?.round_number || 1));
-        setSection(round?.section || sections[0]);
-        setSelected(round?.team_ids || []);
-        setStage('assign');
-      }}>{round ? 'Edit round assignment' : 'Assign round and teams'}</Button>}
       {canScore && round && <Button styles={styles} disabled={busy} onPress={openEditor}>
         {round.status === 'published' ? 'Amend official result' : 'Enter official result'}
       </Button>}
       {canScore && round && round.status !== 'reversed' && <Button styles={styles} disabled={busy}
         onPress={() => setStage('reverse')}>Reverse or cancel</Button>}
     </View>}
-    {stage === 'assign' && <>
-      <Field styles={styles} label="Round number" value={roundNumber} keyboardType="number-pad" onChange={text => {
-        setRoundNumber(text);
-        if (season.format !== 'northern_fours') {
-          setSection(Number(text) === 1 ? 'group_a' : 'division_one');
-          setSelected([]);
-        }
-      }} />
-      {season.format === 'north_scotland' && <>
-        <View style={styles.rolePickRow}>
-          {sections.map(value => <Button key={value} styles={styles} selected={value === section}
-            onPress={() => { setSection(value); setSelected([]); }}>{sectionLabels[value]}</Button>)}
-        </View>
-        <Text style={styles.cardSub}>Select every team assigned to this section, including absent or withdrawn teams.</Text>
-        <View style={styles.rolePickRow}>
-          {teams.map(team => <Button key={team.id} styles={styles} selected={selected.includes(team.id)}
-            onPress={() => setSelected(current => current.includes(team.id) ? current.filter(id => id !== team.id) : [...current, team.id])}>
-            {team.name}
-          </Button>)}
-        </View>
-      </>}
-      <Button styles={styles} disabled={busy} onPress={saveAssignment}>Save round assignment</Button>
-    </>}
     <Modal visible={stage === 'result' && canScore} animationType="slide" presentationStyle="fullScreen"
       onRequestClose={() => { if (!busy) setStage(''); }}>
       <KeyboardAvoidingView style={[styles.container, { flex: 1, paddingTop: Platform.OS === 'ios' ? 54 : 20 }]}

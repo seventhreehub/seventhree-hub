@@ -6,7 +6,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { useTheme } from '../../theme';
 import { supabase } from '../../supabase';
-import { articleText, categories, editorialValues, formats, publicationDate, publicationLabel, videoSource } from './model.mjs';
+import { articleText, categories, publicationIssues, editorialValues, formats, publicationDate, publicationLabel, videoSource } from './model.mjs';
 import { Action, bucket, FeaturedDetail, useFeaturedPhotos } from './Featured';
 
 const emptyForm = {
@@ -15,13 +15,13 @@ const emptyForm = {
   is_headline:false,status:'draft',reviewed:false,publish_at:'',expires_at:'',
 };
 
-function Field({ label, value, onChangeText, maxLength, multiline, hint, numeric }) {
+function Field({ inputRef, label, value, onChangeText, maxLength, multiline, hint, numeric }) {
   const { styles, BRAND, mode } = useTheme();
   return (
     <View style={{gap:4}}>
       <Text style={styles.label}>{label}</Text>
       {hint && <Text style={styles.cardSub}>{hint}</Text>}
-      <TextInput accessibilityLabel={label} value={value || ''} onChangeText={onChangeText} maxLength={maxLength}
+      <TextInput ref={inputRef} accessibilityLabel={label} value={value || ''} onChangeText={onChangeText} maxLength={maxLength}
         multiline={multiline} keyboardType={numeric ? 'number-pad' : 'default'} keyboardAppearance={mode}
         autoCapitalize={numeric ? 'none' : 'sentences'} selectionColor={BRAND.orange}
         style={[styles.input,multiline && {minHeight:115,textAlignVertical:'top'}]} />
@@ -164,7 +164,16 @@ export default function FeaturedEditor({ isAdmin, Picker, clubs, matches, league
     });
   }
 
-  useEffect(() => { if (editPostId && allowed) void edit(editPostId); }, [editPostId,allowed]);
+  useEffect(() => {
+    if (!editPostId || !allowed) return;
+    let current=true;
+    supabase.from('featured_posts').select('*').eq('id',editPostId).single().then(({data,error})=>{
+      if (!current) return;
+      if (error || !data) setMessage('That post could not be opened. Check your editorial access.');
+      else start(data);
+    });
+    return ()=>{current=false;};
+  }, [editPostId,allowed]);
 
   async function save(status, type) {
     await run(async () => {
@@ -240,6 +249,8 @@ export default function FeaturedEditor({ isAdmin, Picker, clubs, matches, league
     });
   }
 
+  const fields=useRef({});
+  const issues=form ? Object.entries(publicationIssues(form)) : [];
   const info = !!message && <Text accessibilityLiveRegion="polite" style={styles.postBody}>{message}</Text>;
   return (
     <View style={{gap:14,maxWidth:760,width:'100%',alignSelf:'center'}}>
@@ -256,13 +267,14 @@ export default function FeaturedEditor({ isAdmin, Picker, clubs, matches, league
         <FeaturedDetail post={preview} urls={savedPhoto} preview />
       ) : form ? <>
         <Text accessibilityRole="header" style={styles.sectionTitle}>{form.id ? 'Edit post' : 'Create a post'}</Text>
+        <Text style={styles.cardSub}>Save a draft with just a title. Credit photographers with the author. Optional image descriptions help people using screen readers.</Text>
         {form.id && <Text style={styles.cardTag}>{publicationLabel(form)}</Text>}
-        <Field label="Title" value={form.title} onChangeText={value => update('title',value)} maxLength={140} />
-        <Field label="Short description" value={form.description} onChangeText={value => update('description',value)} maxLength={400} multiline />
-        <Field label="Creator or author" value={form.attribution} onChangeText={value => update('attribution',value)} maxLength={160} />
+        <Field inputRef={node=>{fields.current.title=node;}} label="Title (required for drafts too)" value={form.title} onChangeText={value => update('title',value)} maxLength={140} />
+        <Field inputRef={node=>{fields.current.description=node;}} label="Short description (required to publish)" value={form.description} onChangeText={value => update('description',value)} maxLength={400} multiline />
+        <Field inputRef={node=>{fields.current.attribution=node;}} label="Creator or author and photo credits (required to publish)" value={form.attribution} onChangeText={value => update('attribution',value)} maxLength={160} />
         <Picker label="Format" options={formats.map(([id,label]) => ({id,label}))} selected={form.format} onSelect={value => update('format',value)} />
         <Picker label="Internal category" options={categories.map(([id,label]) => ({id,label}))} selected={form.category} onSelect={value => update('category',value)} />
-        <Field label="Original source URL" value={form.source_url} onChangeText={value => update('source_url',value)} maxLength={2048} />
+        <Field inputRef={node=>{fields.current.source_url=node;}} label={form.format==='article'?'Original source URL (optional)':'Original source URL (required to publish)'} value={form.source_url} onChangeText={value => update('source_url',value)} maxLength={2048} />
         {form.format==='youtube' && <Action disabled={busy} onPress={fillYouTubeMetadata}>Fill title and creator from YouTube</Action>}
         <View style={[styles.card,{gap:8}]}>
           <Text style={styles.cardTitle}>Cover photo</Text>
@@ -270,13 +282,13 @@ export default function FeaturedEditor({ isAdmin, Picker, clubs, matches, league
           {form.format==='youtube' && !form.cover_path && <Toggle label="Use the YouTube thumbnail. I have permission to display it."
             value={thumbnailApproved} onValueChange={setThumbnailApproved}/>}
           {!!form.cover_path && <Action onPress={() => update('cover_path',null)}>Remove cover photo</Action>}
-          <Field label="Cover image description" value={form.cover_alt} onChangeText={value => update('cover_alt',value)} maxLength={180} />
+          <Field inputRef={node=>{fields.current.cover_alt=node;}} label="Cover image alt text (optional)" value={form.cover_alt} onChangeText={value => update('cover_alt',value)} maxLength={180} />
         </View>
         {form.format==='article' && <View style={[styles.card,{gap:10}]}>
           <Text style={styles.cardTitle}>Article</Text>
-          <Field label="Article body" value={form.body} onChangeText={value => update('body',value)} multiline maxLength={59000}
+          <Field inputRef={node=>{fields.current.body=node;}} label="Article body (required to publish)" value={form.body} onChangeText={value => update('body',value)} multiline maxLength={59000}
             hint="Leave a blank line between paragraphs. Start a heading with ##. Add a standalone link as [Link text](https://example.org)." />
-          <Field label="Photo description" value={photoCaption} onChangeText={setPhotoCaption} maxLength={180} />
+          <Field inputRef={node=>{fields.current.photo=node;}} label="Article photo description (optional)" value={photoCaption} onChangeText={setPhotoCaption} maxLength={180} />
           <Action disabled={busy} onPress={() => addPhoto(false)}>Add a photo to the article</Action>
         </View>}
         {[
@@ -285,7 +297,7 @@ export default function FeaturedEditor({ isAdmin, Picker, clubs, matches, league
           ['Associated competition','league_id',leagues.map(league => ({id:league.id,label:league.name}))],
         ].map(([label,key,options]) => <Picker key={key} label={label} options={[{id:'',label:'None'},...options]}
           selected={form[key] || ''} onSelect={value => update(key,value || null)} />)}
-        <Field label="Display order" value={form.display_order} onChangeText={value => update('display_order',value)} numeric maxLength={5}
+        <Field inputRef={node=>{fields.current.display_order=node;}} label="Display order (optional)" value={form.display_order} onChangeText={value => update('display_order',value)} numeric maxLength={5}
           hint="Lower numbers appear first below the headline." />
         <Toggle label="Select as headline when published" value={form.is_headline} onValueChange={value => update('is_headline',value)} />
         {!!form.publish_at && <Text style={styles.cardSub}>Publication · {dateTimeLabel(form.publish_at,undefined,true)}</Text>}
@@ -293,8 +305,14 @@ export default function FeaturedEditor({ isAdmin, Picker, clubs, matches, league
           value={form.publish_at} onChange={value=>update('publish_at',value)}/>}
         <CalendarTimeField label="Expiry (optional)" styles={styles} value={form.expires_at}
           onChange={value=>update('expires_at',value)}/>
-        <Toggle label="I checked permissions, attribution, age suitability and safeguarding before publishing."
+        <Toggle label="Required to publish · I checked image rights, attribution, age suitability and safeguarding."
           value={form.reviewed} onValueChange={value => update('reviewed',value)} />
+        <View style={styles.card}>
+          <Text accessibilityLiveRegion="polite" style={styles.cardTitle}>{issues.length?'Before publishing · '+issues.length+' remaining':'Required fields complete'}</Text>
+          {issues.map(([key,note])=>key==='reviewed' ? <Text key={key} style={styles.cardSub}>{note}</Text> :
+            <Action key={key} onPress={()=>fields.current[key]?.focus()}>{note} ↑</Action>)}
+          {schedule && !form.publish_at && <Text style={styles.cardSub}>To schedule, select a future publication date and time.</Text>}
+        </View>
         {info}
         <View style={{gap:8}}>
           <Action disabled={busy} onPress={showPreview}>Preview post</Action>

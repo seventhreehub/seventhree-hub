@@ -119,6 +119,18 @@ export function publicationDate(text, field) {
   return new Date(value).toISOString();
 }
 
+export function publicationIssues(form) {
+  const issues = {};
+  if (!form.title.trim()) issues.title='Enter a title to save this post.';
+  if (!form.description.trim()) issues.description='Add a short description for readers.';
+  if (!form.attribution.trim()) issues.attribution='Credit the creator or author and include any required photo credits.';
+  if (form.format==='article' && !form.body.trim()) issues.body='Write the article or add a photo.';
+  if (form.format!=='article' && !form.source_url?.trim()) issues.source_url='Add the original source URL.';
+  if (form.source_url?.trim() && !sourceUrl(form.format,form.source_url)) issues.source_url='Enter a supported HTTPS source address.';
+  if (!form.reviewed) issues.reviewed='Complete the editorial review after your last change.';
+  return issues;
+}
+
 export function editorialValues(form, status, now, immediate = false) {
   const title = form.title.trim();
   const description = form.description.trim();
@@ -137,7 +149,8 @@ export function editorialValues(form, status, now, immediate = false) {
   const expires_at = publicationDate(form.expires_at, 'Expiry');
   if (publish_at && expires_at && expires_at <= publish_at) throw new Error('Expiry must be after publication.');
   if (status === 'published') {
-    if (!description || !attribution || !form.reviewed) throw new Error('Add a description and attribution, and complete the editorial review.');
+    const missing=Object.values(publicationIssues(form));
+    if (missing.length) throw new Error(missing.join('\n'));
     if (form.format === 'article' ? !article.length : !url) throw new Error('Add the article content or original source.');
   }
   return {

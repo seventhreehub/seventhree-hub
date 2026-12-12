@@ -1,12 +1,14 @@
 -- Phase 3 only. Exercises the migration with existing isolated accounts and rolls back every change.
 begin;
-create temporary table featured_test_users as
-select
-  (select id from public.profiles where 'admin' = any(base_roles) limit 1) as admin_id,
-  (select p.id from public.profiles p where not ('admin' = any(p.base_roles))
-    and not exists (select 1 from public.user_roles r where r.user_id = p.id and 'admin' = any(r.roles) and r.status = 'approved')
-    and not exists (select 1 from public.admin_grants g where g.user_id = p.id and g.permission = 'manage_featured_content' and g.revoked_at is null)
-    limit 1) as editor_id;
+-- Use synthetic identities and leave existing published content in place.
+insert into auth.users(id) values ('66300000-0000-4000-8000-000000000001'),('66300000-0000-4000-8000-000000000002');
+insert into public.profiles(id,full_name,base_roles) values
+ ('66300000-0000-4000-8000-000000000001','Synthetic central editor',array['admin']::public.user_role[]),
+ ('66300000-0000-4000-8000-000000000002','Synthetic contributor',array['rider']::public.user_role[])
+on conflict(id) do update set base_roles=excluded.base_roles;
+create temporary table featured_test_users as select
+  '66300000-0000-4000-8000-000000000001'::uuid admin_id,
+  '66300000-0000-4000-8000-000000000002'::uuid editor_id;
 grant select on featured_test_users to anon, authenticated;
 
 set local role authenticated;
@@ -14,8 +16,7 @@ select set_config('request.jwt.claim.sub', (select admin_id::text from featured_
 do $$
 begin
   if not public.is_app_admin() then raise exception 'No isolated Global Admin for test'; end if;
-  if (public.featured_page()->'settings'->>'enabled')::boolean then raise exception 'Expected default off'; end if;
-  update public.featured_settings set enabled = true;
+  update public.featured_settings set enabled = true where not enabled;
   insert into public.admin_grants(user_id,permission,scope_type,granted_by)
   select editor_id,'manage_featured_content','global',admin_id from featured_test_users;
 end $$;
@@ -54,7 +55,10 @@ begin
   if (public.featured_page()->'posts'->0->>'id')::uuid <> first_id then raise exception 'Republish failed'; end if;
   update public.featured_posts set is_headline=false, display_order=4 where id=first_id;
   update public.featured_posts set is_headline=false, display_order=5 where id=next_id;
-  if (public.featured_page()->'posts'->0->>'id')::uuid <> first_id then raise exception 'Reorder failed'; end if;
+  if (select array_agg((item->>'id')::uuid order by ord)
+      from jsonb_array_elements(public.featured_page()->'posts') with ordinality as p(item,ord)
+      where (item->>'id')::uuid in (first_id,next_id)) is distinct from array[first_id,next_id]
+    then raise exception 'Reorder failed'; end if;
   update public.featured_posts set publish_at=now()+interval '1 hour' where id=first_id;
   if jsonb_array_length(public.featured_page(first_id)->'posts') <> 0 then raise exception 'Schedule leaked'; end if;
   update public.featured_posts set publish_at=now()-interval '1 hour',expires_at=now()-interval '1 minute' where id=first_id;
@@ -76,7 +80,8 @@ end $$;
 set local role anon;
 do $$
 begin
-  if jsonb_array_length(public.featured_page()->'posts') <> 1 then raise exception 'Guest publication result incorrect'; end if;
+  if (select count(*) from jsonb_array_elements(public.featured_page()->'posts') as p
+    where p->>'title' like 'Featured regression %') <> 1 then raise exception 'Guest publication result incorrect'; end if;
   begin
     perform 1 from public.featured_posts;
     raise exception 'Guest can read editor table';

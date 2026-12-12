@@ -60,7 +60,7 @@ export function ChampionshipCard({ edition, meetings, events, open, styles }) {
 }
 
 export default function ChampionshipHub({ id, userId, canCreate, startEditing, nowMs, close, openEdition, openFixture, fixtures, clubs, leagues,
-  styles, brand, SearchPicker, beginFixture, onFollowChange }) {
+  styles, brand, SearchPicker, beginFixture, scrollTop, onFollowChange }) {
   const [view,setView] = useState('Overview');
   const [edition,setEdition] = useState(null);
   const [data,setData] = useState({});
@@ -118,9 +118,10 @@ export default function ChampionshipHub({ id, userId, canCreate, startEditing, n
   }
 
   const helpers = { edition, data, permissions, fixtures, clubs, leagues, styles, brand, SearchPicker, refresh };
-  if (editing && (id==='new' || edition) && (canCreate || permissions.includes('manage_championships') || permissions.includes('manage_championship_entries'))) {
+  if (editing && (id==='new' || edition) && ((id==='new' && canCreate) || permissions.includes('manage_championships') || permissions.includes('manage_championship_entries'))) {
     return <ChampionshipEditor {...helpers} cancel={()=>id==='new'?close():setEditing(false)} onCreated={openEdition}
-      beginFixture={beginFixture}/>;
+      beginFixture={beginFixture} guided={editing==='setup'} scrollTop={scrollTop}
+      openView={(tab,categoryId)=>{setSelected(categoryId);setView(tab);setEditing(false);scrollTop();}}/>;
   }
   const category = data.categories?.find(c=>c.id===selected) || data.categories?.[0];
   const stages = (data.stages || []).filter(s=>s.category_id===category?.id).sort((a,b)=>a.stage_no-b.stage_no);
@@ -155,7 +156,7 @@ export default function ChampionshipHub({ id, userId, canCreate, startEditing, n
         <Text style={styles.cardSub}>{edition.season} · {edition.organiser} · {edition.status}</Text>
         <Text style={styles.cardSub}>{edition.starts_on}{edition.ends_on!==edition.starts_on?' to '+edition.ends_on:''}</Text>
         {permissions.some(p=>p==='manage_championships'||p==='manage_championship_entries') &&
-          <TouchableOpacity accessibilityRole="button" style={styles.backBtn} onPress={()=>setEditing(true)}>
+          <TouchableOpacity accessibilityRole="button" style={styles.backBtn} onPress={()=>{setEditing(true);scrollTop();}}>
             <Text style={styles.backBtnText}>Manage championship</Text>
           </TouchableOpacity>}
         {userId && edition.status==='published' && <View style={{flexDirection:'row',gap:16,flexWrap:'wrap'}}>

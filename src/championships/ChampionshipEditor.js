@@ -4,7 +4,7 @@ import { dateLabel } from '../displayDates.mjs';
 import { Alert, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { supabase } from '../../supabase';
 import { optionalDate, sourceUrl } from '../resources/links.mjs';
-import { routeMethods, templates } from './model.mjs';
+import { categoryProgress, toggleChoice, routeMethods, templates } from './model.mjs';
 
 const kinds = {qualifier:'Qualifier', preliminary:'Preliminary', quarter_final:'Quarter-final', semi_final:'Semi-final',
   final:'Final', consolation:'Consolation final', run_off:'Run-off', custom:'Custom'};
@@ -16,8 +16,12 @@ const pageTitle = {Details:'Championship details',Categories:'Competition catego
 const asOptions = object => Object.entries(object).map(([id,label])=>({id,label}));
 
 export default function ChampionshipEditor({ edition, data, permissions, fixtures, clubs, leagues, styles, brand,
-  SearchPicker, refresh, cancel, onCreated, beginFixture }) {
+  SearchPicker, refresh, cancel, onCreated, beginFixture, guided, openView, scrollTop }) {
+  const [dashboard,setDashboard]=useState(!!edition && !guided);
   const [page,setPage] = useState(edition ? 'Categories' : 'Details');
+  const [guide,setGuide]=useState(guided);
+  const progress=categoryProgress(data);
+  const ready=progress.length>0 && progress.every(item=>!item.missing.length);
   const [form,setForm] = useState(edition || {});
   const [entryStep,setEntryStep] = useState('entries');
   const [draft,setDraft] = useState({});
@@ -26,17 +30,22 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
   const [requested,setRequested] = useState(false);
   const structure = !edition || permissions.includes('manage_championships');
   const entriesAllowed = permissions.includes('manage_championship_entries');
-  const template = draft.template || 'Custom championship';
+  const template = draft.template || 'Single final';
   const category = (data.categories || []).find(c=>c.id===draft.category) || data.categories?.[0];
   const stageOptions = (data.stages || []).filter(s=>s.category_id===category?.id).sort((a,b)=>a.stage_no-b.stage_no).map(s=>({id:s.id,label:s.title}));
   const scheduleOptions = (data.meetings || []).filter(m=>m.category_id===category?.id).map(m=>({id:m.id,label:fixtures.find(f=>f.id===m.event_id)?.title || m.group_name || 'Meeting'}));
   const entryOptions = (data.entries || []).filter(e=>e.category_id===category?.id).map(e=>({id:e.id,label:e.display_name||e.entry_code}));
 
-  function update(key,value) { setDraft(d=>({...d,[key]:value})); }
+  function update(key,value) {
+    if (key==='category') {
+      setDraft({category:value});
+      if (entryStep==='qualification' && (data.stages||[]).filter(s=>s.category_id===value).length<2) setEntryStep('entries');
+    } else setDraft(d=>({...d,[key]:value}));
+  }
   function field(key,label,details=false,options={}) {
     const state=details?form:draft;
-    return <TextInput key={key} style={styles.input} accessibilityLabel={label} placeholder={label} placeholderTextColor={brand.muted}
-      editable={!busy} value={String(state[key] ?? '')} onChangeText={value=>details?setForm(f=>({...f,[key]:value})):update(key,value)} {...options}/>;
+    return <View key={key}><Text style={styles.label}>{label}</Text><TextInput style={styles.input} accessibilityLabel={label} placeholder={label} placeholderTextColor={brand.muted}
+      editable={!busy} value={String(state[key] ?? '')} onChangeText={value=>details?setForm(f=>({...f,[key]:value})):update(key,value)} {...options}/></View>;
   }
   function button(label,onPress,primary=false) {
     return <TouchableOpacity accessibilityRole="button" style={primary?styles.primaryBtn:styles.backBtn} onPress={onPress} disabled={busy}>
@@ -45,7 +54,11 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
   }
   function chooser(label, key, options, fallback='', multiple=false) {
     return <SearchPicker label={label} options={options} selected={draft[key] ?? fallback}
-      multiple={multiple} onSelect={value=>update(key,value)}/>;
+      multiple={multiple} onSelect={value=>{
+        if (!multiple) return update(key,value);
+        const selected=draft[key]||[];
+        update(key,toggleChoice(selected,value));
+      }}/>;
   }
   function requireValue(value,message='Complete the required fields.') {
     if (!value) throw new Error(message);
@@ -74,32 +87,74 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
       .order('title').then(({data})=>{if (current) setRegulations(data || []);});
     return ()=>{current=false;};
   },[edition?.id,structure,page]);
-  const allowedPages=edition ? pages.filter(name=>structure || name==='Entries & draws') : ['Details'];
+  const allowedPages=edition ? pages.filter(name=>structure || name==='Entries & draws' || name==='Categories') : ['Details'];
   const step = allowedPages.includes(page) ? page : allowedPages[0];
   const stepIndex = allowedPages.indexOf(step);
   const hasProgression = stageOptions.length>1;
-  function move(next) {
+  function move(next,part='entries',id=category?.id) {
+    setDashboard(false);
+    scrollTop();
     setPage(next);
-    setDraft(current=>({category:current.category}));
-    setEntryStep('entries');
+    setDraft({category:id});
+    setEntryStep(part);
     setRequested(false);
   }
 
+  function showDashboard() {
+    setGuide(false);setDashboard(true);setDraft({category:category?.id});setForm(edition);scrollTop();
+  }
+  function openCategory(item,part) {
+    move('Entries & draws',part,item.id);
+  }
+  const multi=progress.find(item=>item.rounds.length>1);
+  const tasks=[
+    ['Event details','Dates, organiser and entry form',structure,()=>move('Details')],
+    ['Categories',progress.length+' competitions · review entries and formats',true,()=>move('Categories')],
+    ['Competition format','Choose a template or add rounds',structure,()=>move('Stages')],
+    ['Race schedule',(data.meetings||[]).length+' meetings linked',structure,()=>move('Schedule')],
+    ['Rider or team entries',(data.entries||[]).length+' entries · reserves and withdrawals',entriesAllowed,()=>move('Entries & draws')],
+    ['Qualification rules','Choose which results count towards each round',structure && multi,()=>openCategory(multi.category,'qualification')],
+    ['Draws and race orders',(data.draws||[]).length+' riding numbers assigned',entriesAllowed,()=>move('Entries & draws','draws')],
+    ['Results and sharing','Review official results and export scores',edition?.status!=='draft',()=>openView('Results',category?.id)],
+    ['Progression','Review qualifying riders and teams',edition?.status!=='draft',()=>openView('Progression',category?.id)],
+    ['Review and publish',ready?'Format and schedule complete':'Check outstanding tasks',structure,()=>move('Preview')],
+    ['Resources and copies','Link documents or copy to a new season',structure,()=>move('Preview','resources')],
+  ];
+  if (dashboard) return <View>
+    {button('← Championship details',cancel)}
+    <Text accessibilityRole="header" style={styles.sectionTitle}>{edition.name}</Text>
+    <Text style={styles.cardTag}>{edition.status}</Text>
+    {editableConfiguration && button('Resume guided setup',()=>{setGuide(true);move('Categories');})}
+    {progress.map(({category:c,rounds,missing})=><View key={c.id} style={styles.card}>
+      <Text style={styles.cardTitle}>{c.title}</Text>
+      <Text style={styles.postBody}>{rounds.map(r=>r.title).join(' → ') || 'No rounds yet'}</Text>
+      <Text style={styles.cardSub}>{missing[0] || 'Format and schedule complete'}</Text>
+    </View>)}
+    {tasks.filter(task=>task[2]).map(([name,hint,,open])=><TouchableOpacity key={name} style={styles.card} accessibilityRole="button" onPress={open}>
+      <Text style={styles.cardTitle}>{name} →</Text><Text style={styles.cardSub}>{hint}</Text>
+    </TouchableOpacity>)}
+  </View>;
   return <View>
     <View style={styles.card}>
-      <Text style={styles.sectionTitle} accessibilityRole="header">{edition?.name || 'Create a championship'}</Text>
-      {button(edition?'← Championship details':'← Match Centre',cancel)}
-      <Text style={styles.cardTag}>{allowedPages.length>1 ? 'Step '+(stepIndex+1)+' of '+allowedPages.length : pageTitle[step]}</Text>
-      <Text style={styles.cardTitle} accessibilityRole="header">{pageTitle[step]}</Text>
-      {edition && edition.status!=='draft' && structure && <Text style={styles.cardSub}>
-        The published format and categories are locked. Create a draft to change the structure. Entries and draws can still be managed within your permissions.
+      {button(edition?'← Manage championship':'← Match Centre',edition?showDashboard:cancel)}
+      <Text style={styles.cardTag}>{edition ? edition.name : 'Create a championship'}</Text>
+      {guide && <Text style={styles.cardSub}>Step {stepIndex+1} of {allowedPages.length}</Text>}
+      <Text style={styles.cardTitle} accessibilityRole="header">{entryStep==='resources'?'Resources and copies':pageTitle[step]}</Text>
+      <Text style={styles.cardSub}>{({
+        Details:'Enter the name, season, organiser and both dates. Save before continuing.',
+        Categories:'Add one category for each separate competition, such as Open or Women. Use entry codes for protected riders.',
+        Stages:'A single final needs just one round. Choose a template, then add the meetings in Race schedule.',
+        Schedule:'Link at least one fixture to every round. You can schedule several qualifiers in one round.',
+        'Entries & draws':'Save each entry first. Assign riding numbers after the draw. Later rounds need a qualification rule.',
+        Preview:'Review each category. Publishing locks the categories and competition format.',
+      })[step]}</Text>
+      {edition && !editableConfiguration && structure && <Text style={styles.cardSub}>
+        The published format and categories are locked. Copy the event to change its format.
       </Text>}
-      {allowedPages.length>1 && <SearchPicker label="Go to step" selected={step}
-        options={allowedPages.map((id,index)=>({id,label:(index+1)+'. '+pageTitle[id]}))} onSelect={move}/>}
     </View>
     {step==='Details' && <View style={styles.card}>
-      {field('name','Championship name',true)}{field('season','Season, e.g. 2027 or 2027/28',true)}
-      {field('organiser','Organising authority',true)}{!edition && field('country_code','Country code, e.g. AU (optional)',true)}
+      {field('name','Championship name (required)',true)}{field('season','Season (required), e.g. 2027 or 2027/28',true)}
+      {field('organiser','Organising authority (required)',true)}{!edition && field('country_code','Country code, e.g. AU (optional)',true)}
       {!edition && field('region','State or region (optional)',true)}
       {!edition && <SearchPicker label="Host club (optional)" options={[{id:'',label:'None'},...clubs.map(c=>({id:c.id,label:c.name}))]}
         selected={form.host_club_id || ''} onSelect={host_club_id=>setForm(f=>({...f,host_club_id}))}/>}
@@ -114,34 +169,57 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
       {field('entry_url','Official entry form URL (optional)',true,{autoCapitalize:'none',keyboardType:'url'})}
       {field('description','Description (optional)',true,{multiline:true})}
       {button(edition?'Save details':'Save draft and continue',()=>run(async ()=>{
+        if (form.country_code && !/^[a-z]{2}$/i.test(form.country_code)) throw new Error('Use two letters for the country, such as AU.');
+        if (form.region && !form.country_code) throw new Error('Add the country code for this region.');
         const link=form.entry_url?.trim() ? requireValue(sourceUrl(form.entry_url),'Use the official HTTPS entry link.') : null;
         const deadline=form.entry_deadline || null;
         if (deadline && (!/T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(deadline) || !Number.isFinite(Date.parse(deadline)))) {
           throw new Error('Include the UTC offset or Z for the entry deadline.');
         }
         if (!form.starts_on || !form.ends_on || form.ends_on<form.starts_on) throw new Error('Choose a start date and an end date on or after it.');
-        const values={ name:requireValue(form.name?.trim()), season:requireValue(form.season?.trim()), organiser:requireValue(form.organiser?.trim()),
+        const values={ name:requireValue(form.name?.trim(),'Enter a championship name.'), season:requireValue(form.season?.trim(),'Enter the season.'), organiser:requireValue(form.organiser?.trim(),'Enter the organising authority.'),
           starts_on:requireValue(optionalDate(form.starts_on)),ends_on:requireValue(optionalDate(form.ends_on)),description:form.description || null,
           entry_deadline:deadline,entry_url:link };
         if (edition) await write(supabase.from('championship_editions').update(values).eq('id',edition.id).eq('revision',edition.revision));
         else {
           const newEdition=await write(supabase.from('championship_editions').insert({...values,country_code:form.country_code?.toUpperCase() || null,
             region:form.region || null,league_id:form.league_id || null,host_club_id:form.host_club_id || null}));
-          onCreated(newEdition.id,true);
+          onCreated(newEdition.id,'setup');
         }
       }),true)}
     </View>}
     {step==='Categories' && <View style={styles.card}>
       <Text style={styles.cardTitle}>Competition categories</Text>
-      {(data.categories || []).map(c=><Text key={c.id} style={styles.cardSub}>{c.title} · {c.format}{c.protected_entries?' · protected entries':''}</Text>)}
+      {progress.map(({category:c,rounds,entries,missing})=><View key={c.id} style={styles.adminMemberBox}>
+        <Text style={styles.cardTitle}>{c.title} · {c.format}</Text>
+        <Text style={styles.cardSub}>{entries} entries · {edition.status} · {c.protected_entries?'Protected codes':'Reviewed names'}</Text>
+        <Text style={styles.postBody}>{rounds.map(r=>r.title).join(' → ')}</Text>
+        <Text style={styles.cardSub}>{missing.join(' · ') || 'Format and schedule complete'}</Text>
+        {editableConfiguration && button('Edit category',()=>setDraft({category:c.id,editing:c.id,title:c.title,format:c.format}))}
+        {structure && button('Competition format',()=>move('Stages','entries',c.id))}
+        {entriesAllowed && button('Rider or team entries',()=>openCategory(c,'entries'))}
+        {entriesAllowed && button('Draws and race orders',()=>openCategory(c,'draws'))}
+        {edition.status!=='draft' && button('Results',()=>openView('Results',c.id))}
+      </View>)}
       {editableConfiguration && <>
-        {field('title','Category name')}
-        {chooser('Format','format',asOptions({individual:'Individual',pairs:'Pairs',team:'Team'}),'individual')}
-        {chooser('Public rider names','publicNames',asOptions({protected:'Use entry codes',reviewed:'Use reviewed sporting names'}),'protected')}
-        {button('Add category',()=>run(async ()=>{
-          await create('championship_categories',{title:requireValue(draft.title?.trim()),format:draft.format||'individual',protected_entries:draft.publicNames!=='reviewed'});
-          setDraft({});
-        }))}
+        <Text style={styles.cardTitle}>{draft.editing?'Edit '+category.title:'Add a category'}</Text>
+        {field('title','Category name (required)')}
+        {draft.editing && entryOptions.length>0 ? <Text style={styles.cardSub}>Entries already exist. Only the name can change.</Text> :
+          chooser('Format','format',asOptions({individual:'Individual',pairs:'Pairs',team:'Team'}),'individual')}
+        {!draft.editing && chooser('Public rider names','publicNames',asOptions({protected:'Use entry codes',reviewed:'Use reviewed sporting names'}),'protected')}
+        {button(draft.editing?'Save category':'Add category',()=>run(async ()=>{
+          const title=requireValue(draft.title?.trim(),'Enter a category name.');
+          const format=draft.format||'individual';
+          if (draft.editing) {
+            await write(supabase.from('championship_categories').update(entryOptions.length?{title}:{title,format})
+              .eq('id',draft.editing).eq('title',category.title).eq('format',category.format));
+            setDraft({category:draft.editing});
+          } else {
+            const added=await create('championship_categories',{title,format,protected_entries:draft.publicNames!=='reviewed'});
+            setDraft({category:added.id});
+          }
+        }),true)}
+        {draft.editing && button('Cancel edit',()=>setDraft({category:category.id}))}
       </>}
     </View>}
     {step==='Stages' && <View style={styles.card}>
@@ -152,20 +230,21 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
       {editableConfiguration && category && <>
         {!stageOptions.length && <>
           {chooser('Template','template',Object.keys(templates).map(id=>({id,label:id})),template)}
-          {templates[template].length>0 && button('Add template stages',()=>run(async ()=>{
+          {templates[template].length>0 && button('Use this template',()=>run(async ()=>{
             const {error}=await supabase.from('championship_stages').insert(templates[template].map(([title,kind],i)=>({
               edition_id:edition.id,category_id:category.id,title,kind,stage_no:i+1,
             })));
             if (error) throw error;
           }))}
         </>}
-        {field('title','Stage name')}{field('order','Stage order',false,{keyboardType:'number-pad'})}
-        {chooser('Stage type','kind',asOptions(kinds),'custom')}
+        <Text style={styles.cardTitle}>Add a custom round</Text>
+        {field('title','Round name')}{field('order','Round order',false,{keyboardType:'number-pad'})}
+        {chooser('Round type','kind',asOptions(kinds),'custom')}
         {chooser('Scoring','scoring',asOptions(scoringModes),'manual')}
-        {button('Add stage',()=>run(async ()=>{
+        {button('Add round',()=>run(async ()=>{
           await create('championship_stages',{category_id:category.id,title:requireValue(draft.title?.trim()),kind:draft.kind||'custom',
-            stage_no:requireValue(Number(draft.order),'Enter the stage order.'),scoring_mode:draft.scoring || 'manual'});
-          setDraft({});
+            stage_no:requireValue(Number(draft.order),'Enter the round order.'),scoring_mode:draft.scoring || 'manual'});
+          setDraft({category:category.id});
         }))}
       </>}
     </View>}
@@ -174,14 +253,14 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
       {scheduleOptions.map(item=><Text key={item.id} style={styles.cardSub}>{item.label}</Text>)}
       {structure && ['draft','published'].includes(edition?.status) && category && <>
         {button('Create a timezone-aware fixture in Match Centre',beginFixture)}
-        {chooser('Stage','stage',stageOptions)}
+        {chooser('Round','stage',stageOptions)}
         {chooser('Existing fixture','fixture',fixtures.filter(f=>f.event_timezone && !f.timezone_review_reason)
           .map(f=>({id:f.id,label:f.title+' · '+dateLabel(f.event_date)})))}
         {field('group','Group name (optional)')}
-        {button('Link fixture to stage',()=>run(async ()=>{
-          await create('championship_meetings',{category_id:category.id,stage_id:requireValue(draft.stage),
-            event_id:requireValue(draft.fixture),group_name:draft.group || null});
-          setDraft({});
+        {button('Link fixture to round',()=>run(async ()=>{
+          await create('championship_meetings',{category_id:category.id,stage_id:requireValue(draft.stage,'Choose a competition round.'),
+            event_id:requireValue(draft.fixture,'Choose a fixture to link.'),group_name:draft.group || null});
+          setDraft({category:category.id});
         }))}
         {chooser('Change meeting status','statusMeeting',scheduleOptions)}
         {chooser('Schedule status','meetingStatus',asOptions({scheduled:'Scheduled',postponed:'Postponed',cancelled:'Cancelled'}),'scheduled')}
@@ -191,9 +270,10 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
         }))}
       </>}
     </View>}
-    {step==='Entries & draws' && hasProgression && structure && <View style={styles.rolePickRow}>
-      {button('Entries and riding numbers',()=>setEntryStep('entries'),entryStep==='entries')}
-      {button('Qualification rules',()=>setEntryStep('qualification'),entryStep==='qualification')}
+    {step==='Entries & draws' && <View style={styles.rolePickRow}>
+      {entriesAllowed && button('Rider or team entries',()=>move(step),entryStep==='entries')}
+      {entriesAllowed && button('Draws',()=>move(step,'draws'),entryStep==='draws')}
+      {hasProgression && structure && button('Qualification rules',()=>move(step,'qualification'),entryStep==='qualification')}
     </View>}
     {step==='Entries & draws' && entryStep==='entries' && <View style={styles.card}>
       {selectCategory}
@@ -213,7 +293,7 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
         {chooser('Parent club (optional)','club',clubs.map(c=>({id:c.id,label:c.name})))}
         {chooser('Entry status','entryStatus',asOptions(entryStates),'entered')}
         {button('Add entry',()=>run(async ()=>{
-          const code=requireValue(draft.code?.trim());
+          const code=requireValue(draft.code?.trim(),'Enter a unique entry code.');
           if (!/^[A-Za-z0-9-]{1,24}$/.test(code)) throw new Error('Use up to 24 letters, numbers or hyphens for the code.');
           let teamId=null;
           if (category.format!=='individual' && draft.teamName?.trim()) {
@@ -233,7 +313,7 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
           await create('championship_entries',{category_id:category.id,entry_code:code,
             display_name:category.protected_entries?null:draft.name?.trim()||null,club_id:draft.club||null,
             status:draft.entryStatus||'entered',team_id:teamId});
-          setDraft({});
+          setDraft({category:category.id});
         }))}
         {chooser('Existing entry','editEntry',entryOptions)}
         {button('Update existing entry status',()=>run(async ()=>{
@@ -244,6 +324,11 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
           await create('championship_entry_members',{category_id:category.id,entry_id:requireValue(draft.editEntry),
             rider_label:requireValue(draft.riderName?.trim()),club_id:draft.club||null});
         }))}
+      </>}
+    </View>}
+    {step==='Entries & draws' && entryStep==='draws' && <View style={styles.card}>
+      {selectCategory}
+      {!canEditEntries || !scheduleOptions.length || !entryOptions.length ? <Text style={styles.cardSub}>Draws require an open competition, a linked meeting and saved entries.</Text> : <>
         <Text style={styles.cardTitle}>Confirmed draw</Text>
         {chooser('Draw meeting','drawMeeting',scheduleOptions)}
         {chooser('Draw entry','drawEntry',entryOptions)}
@@ -252,8 +337,8 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
           {d.riding_number}. {entryOptions.find(item=>item.id===d.entry_id)?.label}
         </Text>)}
         {button('Save riding number',()=>run(async ()=>{
-          const meeting_id=requireValue(draft.drawMeeting);
-          const entry_id=requireValue(draft.drawEntry);
+          const meeting_id=requireValue(draft.drawMeeting,'Choose the meeting for this draw.');
+          const entry_id=requireValue(draft.drawEntry,'Select the rider or team.');
           const riding_number=requireValue(Number(draft.number),'Enter a riding number.');
           const {error}=await supabase.from('championship_draws').upsert({edition_id:edition.id,category_id:category.id,meeting_id,entry_id,riding_number},{onConflict:'meeting_id,entry_id'});
           if (error) throw error;
@@ -285,7 +370,7 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
             if (error) throw error;
           }))}
         </>}
-        {field('title','Route name')}{chooser('Destination stage','target',stageOptions)}
+        {field('title','Route name')}{chooser('Destination round','target',stageOptions)}
         {chooser('Qualification method','method',asOptions(routeMethods),'manual')}
         {chooser('Source meetings','sources',scheduleOptions,[],true)}
         {field('places','Qualifying places',false,{keyboardType:'number-pad'})}
@@ -300,13 +385,13 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
           const {data:route,error}=await supabase.rpc('add_championship_route',{p_edition:edition.id,p_category:category.id,
             p_target:requireValue(draft.target),p_title:title,p_method:method,p_places:places,p_source:rule_source,p_meetings:draft.sources||[]});
           if (error || !route) throw error || new Error('No route was saved.');
-          setDraft({});
+          setDraft({category:category.id});
         }))}
       </>}
     </View>}
     {step==='Preview' && <View style={styles.card}>
       <Text style={styles.cardTitle}>Review the championship</Text>
-      <Text style={styles.cardSub}>{(data.categories || []).length} categories · {(data.stages || []).length} stages · {(data.meetings || []).length} linked meetings</Text>
+      <Text style={styles.cardSub}>{(data.categories || []).length} categories · {(data.stages || []).length} rounds · {(data.meetings || []).length} linked meetings</Text>
       <Text style={styles.cardSub}>{(data.entries || []).length} entries · {(data.draws || []).length} confirmed riding numbers</Text>
       <Text style={styles.cardSub}>{(data.routes || []).length} qualification routes</Text>
       <Text style={styles.cardSub}>{dateLabel(edition.starts_on)} to {dateLabel(edition.ends_on)}</Text>
@@ -316,6 +401,7 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
           .sort((a,b)=>a.stage_no-b.stage_no).map(stage=>stage.title).join(' → ') || 'Add a competition format before publishing.'}</Text>
         <Text style={styles.cardSub}>{(data.meetings || []).filter(meeting=>meeting.category_id===item.id).length} scheduled meeting(s)</Text>
       </View>)}
+      {entryStep==='resources' && <>
       {!!regulations.length && <>
         {chooser('Regulation version','regulation',regulations.map(r=>({id:r.id,label:r.title+' · '+r.version})))}
         {button('Link regulation version',()=>run(async ()=>{
@@ -345,7 +431,9 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
           onCreated(copy,true);
         }))}
       </>}
-      {edition.status==='draft' && button(requested?'Confirm publication':'Preview publication',()=>{
+      </>}
+      {entryStep!=='resources' && !ready && <Text style={styles.cardSub}>{progress.length?progress.flatMap(item=>item.missing.map(note=>item.category.title+' · '+note)).join('\n'):'Add at least one category.'}</Text>}
+      {entryStep!=='resources' && ready && edition.status==='draft' && button(requested?'Confirm publication':'Preview publication',()=>{
         if (!requested) { setRequested(true); return; }
         run(async ()=>{
           const {error}=await supabase.rpc('set_championship_status',{p_edition:edition.id,p_status:'published',p_revision:edition.revision});
@@ -353,16 +441,16 @@ export default function ChampionshipEditor({ edition, data, permissions, fixture
           cancel();
         });
       },true)}
-      {edition.status==='published' && button('Confirm championship complete',()=>run(async ()=>{
+      {entryStep!=='resources' && edition.status==='published' && button('Confirm championship complete',()=>run(async ()=>{
         const {error}=await supabase.rpc('set_championship_status',{p_edition:edition.id,p_status:'completed',p_revision:edition.revision});
         if (error) throw error;
         await supabase.functions.invoke('send-push-acceptance',{body:{kind:'championship',edition_id:edition.id,notice_kind:'winners'}});
         cancel();
       }))}
     </View>}
-    {allowedPages.length>1 && <View style={styles.rolePickRow}>
+    {guide && allowedPages.length>1 && <View style={styles.rolePickRow}>
       {stepIndex>0 && button('Back',()=>move(allowedPages[stepIndex-1]))}
-      {stepIndex+1<allowedPages.length && button('Continue',()=>move(allowedPages[stepIndex+1]),true)}
+      {stepIndex+1<allowedPages.length && button('Next · '+pageTitle[allowedPages[stepIndex+1]],()=>move(allowedPages[stepIndex+1]),true)}
     </View>}
   </View>;
 }
