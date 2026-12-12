@@ -1,8 +1,14 @@
 # SevenThree Hub status
 
-## Round 3 · 12 December 2026
+## Feature freeze · 12 December 2026
 
-Owner passed 235 active iPhone checks on #18. Three championship groups were superseded. The [final draft and QA matrix](ROUND_3_CLOSURE.md) cover central-only championship operations and flexible links on Phase 3. [Only the short iPhone check remains for this draft](FINAL_IPHONE_CHECK.md). [Release gates](RELEASE_READINESS.md) remain open. Older sections are historical.
+[Final owner acceptance](OWNER_SIGNOFF_2026-12-12.md) complete on a708b0dd, draft #19. Physical iPhone checks passed 107/107 after 235/235 active Round 3 checks. Three superseded or deferred championship groups remain separate. All applicable [mobile QA items](ROUND_3_CLOSURE.md) reconciled.
+
+**External beta on hold.** Follow the [prioritised release plan](RELEASE_READINESS.md) and [owner decisions](OWNER_TODO.md). Central championship administration stays backend-only. The [desktop proposal](POST_LAUNCH_ROADMAP.md) is deferred. No new features, broad retest or release authority.
+
+## Historical context
+
+The sections below describe earlier milestones. Old prompts for acceptance or rollout are superseded by the current release plan.
 
 ## Round 2 · 12 December 2026
 

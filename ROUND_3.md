@@ -1,5 +1,7 @@
 # SevenThree Hub · Round 3 iPhone acceptance
 
+**Archived.** [Final sign-off](OWNER_SIGNOFF_2026-12-12.md) supersedes this exercise. Championship administration steps are retired.
+
 Use only branch `fix/round-2-acceptance`, based on #17 at `933cee80`. This is a private test build. Expect **Isolated Phase 3 · Remote push off** on the signed-in screen. Stop if the banner is missing. Never paste a password into a command or a screenshot.
 
 ## Start on Windows

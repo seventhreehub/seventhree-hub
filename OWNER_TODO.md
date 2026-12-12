@@ -1,6 +1,19 @@
 # Owner checklist for Phase 3
 
-**Current owner session** · Use the [final iPhone spot check](FINAL_IPHONE_CHECK.md) with the private Round 3 sign-ins. See [release gates](RELEASE_READINESS.md) separately. Earlier instructions below are historical.
+## Owner decisions for external beta
+
+[Owner acceptance is complete](OWNER_SIGNOFF_2026-12-12.md). No repeat walkthrough. The following decisions can be taken together when ready.
+
+1. **Apple publisher.** Confirm whether CSF or another eligible legal entity will publish and who can legally enrol it. Confirm the seller name, account ownership, organisation evidence and Apple waiver decision. Keep finances independent. Stop if a fee is required.
+2. **Android and testers.** Identify an authorised Play Console account if one exists, an Android device volunteer and a small private adult tester group. Confirm whether Android should begin with an isolated APK or Play internal testing. No invitations yet.
+3. **Safeguarding and privacy.** Confirm the beta audience, junior restrictions, privacy and retention wording, moderation cover and support contact. Keep third-party playback and real push off until separately reviewed.
+4. **Authorisations, when ready.** Confirm signing access and free build capacity before native builds. Approve any real push trial, store upload and distribution separately, including audience and channels. Merge, production changes, cleanup, public deployment and expenditure require their own explicit decisions.
+
+[Release plan and dependencies](RELEASE_READINESS.md)
+
+## Historical instructions only
+
+Do not launch earlier tests or execute old rollout instructions from this section.
 
 The first Phase 3 source accepted on iPhone was `034c49a`. The development branch is `phase3-security-reliability`. Use the isolated test project for device testing. Keep access credentials out of messages and commits. Record schema changes in `supabase/migrations/` and verify them in isolation before any approved live rollout.
 

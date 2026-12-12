@@ -1,5 +1,7 @@
 # SevenThree Hub · Final iPhone spot check
 
+**Completed 12 December 2026 · [107/107 passed](OWNER_SIGNOFF_2026-12-12.md).** Archived instructions for the accepted commit. No further walkthrough requested.
+
 Use the separate private Round 3 sign-ins. This replaces the previous walk-through. Keep account details out of screenshots. Sign out in Settings between accounts.
 
 1. **Start safely.** Close the old Expo window. GitHub Desktop → SevenThree Hub → Changes. Keep any personal edits safe. Fetch origin → Current branch → search for `fix/round-3-final-remediation` → switch → pull if offered. Repository → Show in Explorer → type `cmd` in the address bar and press Enter. Run each line separately.

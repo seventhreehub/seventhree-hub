@@ -1,5 +1,7 @@
 # SevenThree Hub store-readiness audit
 
+**Historical audit.** Use the [current release plan](RELEASE_READINESS.md) for outstanding work and the [owner sign-off](OWNER_SIGNOFF_2026-12-12.md) for accepted behaviour. Do not execute the historical cleanup instructions.
+
 3 December 2026. The review started from `main` at `6dde731`. The [staging feature checks](supabase/audits/staging-feature-checks.sql) use synthetic accounts in the isolated Phase 3 project and roll back all writes. Live database checks were read-only. The signed phone round and store review are still open.
 
 ## Feature coverage
