@@ -14,7 +14,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','66000000-0000-4000-8000-000000000001',true);
 insert into public.fixture_report_links(event_id,title,publisher,url) values
  ('66000000-0000-4000-8000-000000000011','Synthetic report','Test publisher','https://example.org/article'),
- ('66000000-0000-4000-8000-000000000011','Synthetic second report','Test publisher','https://example.org/article-two');
+ ('66000000-0000-4000-8000-000000000011','Synthetic second report','Test publisher','http://example.org/article-two');
 update public.fixture_report_links set title='Edited report' where title='Synthetic second report';
 do $$
 begin

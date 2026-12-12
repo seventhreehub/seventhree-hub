@@ -1,3 +1,4 @@
+import { sourceUrl as secureUrl, websiteUrl } from '../resources/links.mjs';
 export const categories = [
   ['highlights', 'Highlights'], ['interviews', 'Interviews & profiles'],
   ['match-reports', 'Match reports'], ['championships', 'Championships'],
@@ -13,15 +14,14 @@ export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 export const photoPath = /^[a-f0-9-]+\.(png|jpeg|webp)$/;
 
 export function httpsUrl(value) {
-  const text = String(value || '').trim();
-  if (!/^https:\/\/[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(?:[/?#][^\s\\]*)?$/i.test(text) || text.length > 2048) return null;
-  try {
-    const url = new URL(text);
-    if (url.username || url.password || !url.hostname.includes('.')) return null;
-    return url;
-  } catch {
-    return null;
-  }
+  const address = secureUrl(value);
+  return address ? new URL(address) : null;
+}
+
+function sourceHint(format) {
+  return ['youtube','instagram'].includes(format)
+    ? 'Use a supported HTTPS video link from the selected provider.'
+    : 'Enter a valid source website such as example.org/report (HTTP or HTTPS).';
 }
 
 export function videoSource(format, input) {
@@ -49,7 +49,7 @@ export function videoSource(format, input) {
 
 export function sourceUrl(format, input) {
   if (format === 'youtube' || format === 'instagram') return videoSource(format, input)?.url || null;
-  return httpsUrl(input)?.href || null;
+  return websiteUrl(input);
 }
 
 export function canEmbed(post, settings) {
@@ -83,9 +83,9 @@ export function parseArticle(text) {
     }
     const link = /^\[([^\]\n]+)\]\(([^)]+)\)$/.exec(part);
     if (link) {
-      const url = httpsUrl(link[2]);
-      if (!url) throw new Error('Article links must use a valid HTTPS address.');
-      return { type:'link', text:link[1], url:url.href };
+      const url = websiteUrl(link[2]);
+      if (!url) throw new Error('Article links must use a valid HTTP or HTTPS website address.');
+      return { type:'link', text:link[1], url };
     }
     return part.startsWith('## ') ? { type:'heading', text:part.slice(3).trim() }
       : { type:'paragraph', text:part };
@@ -126,7 +126,7 @@ export function publicationIssues(form) {
   if (!form.attribution.trim()) issues.attribution='Credit the creator or author and include any required photo credits.';
   if (form.format==='article' && !form.body.trim()) issues.body='Write the article or add a photo.';
   if (form.format!=='article' && !form.source_url?.trim()) issues.source_url='Add the original source URL.';
-  if (form.source_url?.trim() && !sourceUrl(form.format,form.source_url)) issues.source_url='Enter a supported HTTPS source address.';
+  if (form.source_url?.trim() && !sourceUrl(form.format,form.source_url)) issues.source_url=sourceHint(form.format);
   if (!form.reviewed) issues.reviewed='Complete the editorial review after your last change.';
   return issues;
 }
@@ -141,7 +141,7 @@ export function editorialValues(form, status, now, immediate = false) {
   const order = form.display_order?.trim() || '0';
   if (!title) throw new Error('Enter a title.');
   if (!/^\d{1,5}$/.test(order)) throw new Error('Display order must be between 0 and 99999.');
-  if (form.source_url?.trim() && !url) throw new Error('Enter a supported HTTPS source address.');
+  if (form.source_url?.trim() && !url) throw new Error(sourceHint(form.format));
   if (article.some(block => (block.type !== 'photo' && !block.text) || block.text.length > 5000)) throw new Error('Keep each article block between 1 and 5000 characters.');
   if (JSON.stringify(article).length > 60000) throw new Error('This article is too long.');
   const publish_at = immediate ? new Date(now).toISOString()

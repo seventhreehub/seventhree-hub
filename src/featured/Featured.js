@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, Image, Linking, Text, TouchableOpacity, View } from 'react-native';
 import { useTheme } from '../../theme';
 import { supabase } from '../../supabase';
-import { canEmbed, httpsUrl, photoPath, sourceUrl, videoSource } from './model.mjs';
+import { websiteUrl } from '../resources/links.mjs';
+import { canEmbed, photoPath, sourceUrl, videoSource } from './model.mjs';
 import Player from './Player';
 
 export const bucket = 'featured-media';
@@ -77,8 +78,8 @@ export function FeaturedDetail({ post, settings, urls, onRelated, preview = fals
         if (block.type === 'heading') return <Text key={i} accessibilityRole="header" style={[styles.cardTitle,{marginTop:8}]}>{block.text}</Text>;
         if (block.type === 'paragraph') return <Text key={i} style={[styles.postBody,{lineHeight:25}]}>{block.text}</Text>;
         if (block.type === 'link') {
-          const link = httpsUrl(block.url);
-          return link && <Action key={i} onPress={() => open(link.href)}>{block.text}</Action>;
+          const link = websiteUrl(block.url);
+          return link && <Action key={i} onPress={() => open(link)}>{block.text}</Action>;
         }
         if (block.type === 'photo' && urls[block.path]) return <Image key={i} source={{ uri:urls[block.path] }}
           resizeMode="contain" accessible accessibilityLabel={block.text} style={{width:'100%',height:240,borderRadius:12,backgroundColor:BRAND.card}} />;
