@@ -1,5 +1,9 @@
 # SevenThree Hub status
 
+## Round 3 · 12 December 2026
+
+Owner passed 235 active iPhone checks on #18. Three championship groups were superseded. The [final draft and QA matrix](ROUND_3_CLOSURE.md) cover central-only championship operations and flexible links on Phase 3. [Only the short iPhone check remains for this draft](FINAL_IPHONE_CHECK.md). [Release gates](RELEASE_READINESS.md) remain open. Older sections are historical.
+
 ## Round 2 · 12 December 2026
 
 Draft testing branch only. [Remediation and QA matrix](ROUND_2_REMEDIATION.md) · [Round 3 checks](ROUND_3.md). Phase 3 only, production unchanged.

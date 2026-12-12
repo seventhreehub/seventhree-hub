@@ -3,10 +3,8 @@ import { ActivityIndicator, Alert, Linking, Text, TouchableOpacity, View } from 
 import { supabase } from '../../supabase';
 import { dateLabel, dateTimeLabel } from '../displayDates.mjs';
 import { fixtureDisplay } from '../../fixtureTimes.mjs';
-import { sourceUrl } from '../resources/links.mjs';
+import { sourceUrl, websiteUrl } from '../resources/links.mjs';
 import { currentResults, routeMethods, scheduleStatus } from './model.mjs';
-import ChampionshipEditor from './ChampionshipEditor';
-import ChampionshipDecisions from './ChampionshipDecisions';
 import ResultsExports from '../exports/ResultsExports';
 
 const tableColumns = {
@@ -23,7 +21,7 @@ export function useChampionshipIndex(enabled, userId, revision) {
     if (!enabled) return;
     let current = true;
     Promise.all([
-      supabase.from('championship_editions').select('*').order('starts_on'),
+      supabase.from('championship_editions').select('*').neq('status','draft').order('starts_on'),
       supabase.from('championship_meetings').select('id,edition_id,event_id,status'),
     ]).then(([editions, meetings]) => {
       if (current && editions.data && meetings.data) setIndex({owner:userId,editions:editions.data,meetings:meetings.data});
@@ -37,10 +35,11 @@ export async function pushChampionship(id, noticeKind) {
   await supabase.functions.invoke('send-push-acceptance',{body:{kind:'championship',edition_id:id,notice_kind:noticeKind}});
 }
 
-function Link({ label, url, styles }) {
-  if (!sourceUrl(url)) return null;
+function Link({ label, url, styles, ordinary = false }) {
+  const address = ordinary ? websiteUrl(url) : sourceUrl(url);
+  if (!address) return null;
   return <TouchableOpacity accessibilityRole="link" style={styles.backBtn} onPress={async () => {
-    try { await Linking.openURL(sourceUrl(url)); } catch { Alert.alert('Could not open the original source'); }
+    try { await Linking.openURL(address); } catch { Alert.alert('Could not open the original source'); }
   }}><Text style={styles.backBtnText}>{label} ↗</Text></TouchableOpacity>;
 }
 
@@ -50,7 +49,7 @@ export function ChampionshipCard({ edition, meetings, events, open, styles }) {
   const venues = [...new Set(fixtures.map(event=>event.venue).filter(Boolean))];
   const dates = edition.starts_on===edition.ends_on ? dateLabel(edition.starts_on) :
     dateLabel(edition.starts_on)+' to '+dateLabel(edition.ends_on);
-  const status = fixtures.some(event=>event.is_live) ? 'Live' : edition.status==='draft' ? 'Draft' : 'Championship';
+  const status = fixtures.some(event=>event.is_live) ? 'Live' : 'Championship';
   return <TouchableOpacity accessibilityRole="button" style={styles.card} onPress={()=>open(edition.id)}>
     <Text style={styles.cardTag}>{status}</Text>
     <Text style={styles.cardTitle}>{edition.name}</Text>
@@ -59,35 +58,30 @@ export function ChampionshipCard({ edition, meetings, events, open, styles }) {
   </TouchableOpacity>;
 }
 
-export default function ChampionshipHub({ id, userId, canCreate, startEditing, nowMs, close, openEdition, openFixture, fixtures, clubs, leagues,
-  styles, brand, SearchPicker, beginFixture, scrollTop, onFollowChange }) {
+export default function ChampionshipHub({ id, userId, nowMs, close, openFixture, fixtures,
+  styles, brand, SearchPicker, onFollowChange }) {
   const [view,setView] = useState('Overview');
   const [edition,setEdition] = useState(null);
   const [data,setData] = useState({});
-  const [permissions,setPermissions] = useState([]);
   const [follow,setFollow] = useState(null);
   const [busy,setBusy] = useState(false);
-  const [editing,setEditing] = useState(id==='new' || startEditing);
   const [selected,setSelected] = useState(null);
   const [error,setError] = useState('');
   const [featured,setFeatured] = useState([]);
-  const [loading,setLoading] = useState(id!=='new');
+  const [loading,setLoading] = useState(true);
   const [version,setVersion] = useState(0);
   const refresh = ()=>setVersion(x=>x+1);
 
   useEffect(() => {
-    if (id==='new') return;
     let active = true;
     Promise.all([
-      supabase.from('championship_editions').select('*').eq('id',id).maybeSingle(),
-      userId ? supabase.rpc('championship_permissions',{p_edition:id}) : {data:[]},
+      supabase.from('championship_editions').select('*').neq('status','draft').eq('id',id).maybeSingle(),
       userId ? supabase.from('championship_follows').select('notify').eq('edition_id',id).maybeSingle() : {data:null},
       ...Object.entries(tableColumns).map(([table,columns])=>supabase.from(table).select(columns).eq('edition_id',id)),
-    ]).then(([details,grants,mine,...records]) => {
+    ]).then(([details,mine,...records]) => {
       if (!active) return;
       setError(details.error || !details.data || records.some(x=>x.error) ? 'Championship details are unavailable.' : '');
       setEdition(details.data);
-      setPermissions(grants.data || []);
       setFollow(mine.data);
       setData(Object.fromEntries(Object.keys(tableColumns).map((table,i)=>[table.replace('championship_',''),records[i].data || []])));
       setLoading(false);
@@ -117,12 +111,6 @@ export default function ChampionshipHub({ id, userId, canCreate, startEditing, n
     else { refresh(); onFollowChange?.(); }
   }
 
-  const helpers = { edition, data, permissions, fixtures, clubs, leagues, styles, brand, SearchPicker, refresh };
-  if (editing && (id==='new' || edition) && ((id==='new' && canCreate) || permissions.includes('manage_championships') || permissions.includes('manage_championship_entries'))) {
-    return <ChampionshipEditor {...helpers} cancel={()=>id==='new'?close():setEditing(false)} onCreated={openEdition}
-      beginFixture={beginFixture} guided={editing==='setup'} scrollTop={scrollTop}
-      openView={(tab,categoryId)=>{setSelected(categoryId);setView(tab);setEditing(false);scrollTop();}}/>;
-  }
   const category = data.categories?.find(c=>c.id===selected) || data.categories?.[0];
   const stages = (data.stages || []).filter(s=>s.category_id===category?.id).sort((a,b)=>a.stage_no-b.stage_no);
   const matches = (data.meetings || []).filter(m=>m.category_id===category?.id).map(meeting=>({
@@ -140,6 +128,9 @@ export default function ChampionshipHub({ id, userId, canCreate, startEditing, n
       <Text style={styles.cardSub}>{[m.group_name,m.fixture.venue,scheduleStatus(m,m.fixture,versions.has(m.id),nowMs)].filter(Boolean).join(' · ')}</Text>
       <Text style={styles.cardSub}>{time.track ? 'Track time · '+time.track : time.compact}</Text>
       {!!time.local && <Text style={styles.cardSub}>Your local time · {time.local}</Text>}
+      {view==='Schedule' && (data.draws || []).filter(d=>d.meeting_id===m.id)
+        .sort((a,b)=>a.riding_number-b.riding_number).map(d=>
+          <Text key={d.entry_id} style={styles.cardSub}>No. {d.riding_number} · {entries.get(d.entry_id)}</Text>)}
     </TouchableOpacity>;
   }
   return <View>
@@ -155,10 +146,6 @@ export default function ChampionshipHub({ id, userId, canCreate, startEditing, n
         <Text accessibilityRole="header" style={styles.sectionTitle}>{edition.name}</Text>
         <Text style={styles.cardSub}>{edition.season} · {edition.organiser} · {edition.status}</Text>
         <Text style={styles.cardSub}>{edition.starts_on}{edition.ends_on!==edition.starts_on?' to '+edition.ends_on:''}</Text>
-        {permissions.some(p=>p==='manage_championships'||p==='manage_championship_entries') &&
-          <TouchableOpacity accessibilityRole="button" style={styles.backBtn} onPress={()=>{setEditing(true);scrollTop();}}>
-            <Text style={styles.backBtnText}>Manage championship</Text>
-          </TouchableOpacity>}
         {userId && edition.status==='published' && <View style={{flexDirection:'row',gap:16,flexWrap:'wrap'}}>
           <TouchableOpacity accessibilityRole="button" style={styles.backBtn} disabled={busy}
             onPress={()=>changeFollow(follow?null:{notify:false})}><Text style={styles.backBtnText}>{follow?'Unfollow':'Follow championship'}</Text></TouchableOpacity>
@@ -185,7 +172,7 @@ export default function ChampionshipHub({ id, userId, canCreate, startEditing, n
         {(data.resources || []).map(r=><Link key={r.id} label={r.title+' · '+r.publisher} url={r.url} styles={styles}/>)}
         {featured.filter(post=>post.source_url && (post.match_id && (data.meetings || []).some(m=>m.event_id===post.match_id)
           || post.league_id && post.league_id===edition.league_id || post.club_id && post.club_id===edition.host_club_id))
-          .map(post=><Link key={post.id} label={[post.title,post.attribution].filter(Boolean).join(' · ')} url={post.source_url} styles={styles}/>)}
+          .map(post=><Link ordinary={['article','external'].includes(post.format)} key={post.id} label={[post.title,post.attribution].filter(Boolean).join(' · ')} url={post.source_url} styles={styles}/>)}
 
         {edition.status==='completed' && <TouchableOpacity accessibilityRole="button" onPress={()=>setView('Results')}>
           <Text style={styles.backBtnText}>View confirmed classifications →</Text>
@@ -248,9 +235,6 @@ export default function ChampionshipHub({ id, userId, canCreate, startEditing, n
           </TouchableOpacity>}
         </View>;
       })}
-      {((view==='Results' && permissions.includes('publish_championship_results')) ||
-        (view==='Progression' && permissions.includes('confirm_championship_progression'))) &&
-        <ChampionshipDecisions {...helpers} view={view} matches={matches} versions={versions} entries={entries} notify={pushChampionship}/>}
     </>}
   </View>;
 }

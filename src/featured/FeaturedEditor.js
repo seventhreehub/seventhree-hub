@@ -274,7 +274,7 @@ export default function FeaturedEditor({ isAdmin, Picker, clubs, matches, league
         <Field inputRef={node=>{fields.current.attribution=node;}} label="Creator or author and photo credits (required to publish)" value={form.attribution} onChangeText={value => update('attribution',value)} maxLength={160} />
         <Picker label="Format" options={formats.map(([id,label]) => ({id,label}))} selected={form.format} onSelect={value => update('format',value)} />
         <Picker label="Internal category" options={categories.map(([id,label]) => ({id,label}))} selected={form.category} onSelect={value => update('category',value)} />
-        <Field inputRef={node=>{fields.current.source_url=node;}} label={form.format==='article'?'Original source URL (optional)':'Original source URL (required to publish)'} value={form.source_url} onChangeText={value => update('source_url',value)} maxLength={2048} />
+        <Field inputRef={node=>{fields.current.source_url=node;}} label={form.format==='article'?'Original source URL (optional)':'Original source URL (required to publish)'} hint={['youtube','instagram'].includes(form.format)?'Video links require HTTPS. You can omit the prefix.':'For example, example.org/report. HTTPS is added unless you specify HTTP.'} value={form.source_url} onChangeText={value => update('source_url',value)} maxLength={2048} />
         {form.format==='youtube' && <Action disabled={busy} onPress={fillYouTubeMetadata}>Fill title and creator from YouTube</Action>}
         <View style={[styles.card,{gap:8}]}>
           <Text style={styles.cardTitle}>Cover photo</Text>

@@ -1,6 +1,6 @@
 # Owner checklist for Phase 3
 
-**Current owner session** · Use [Round 3](ROUND_3.md) on fix/round-2-acceptance. Older launch instructions below are historical for this session.
+**Current owner session** · Use the [final iPhone spot check](FINAL_IPHONE_CHECK.md) with the private Round 3 sign-ins. See [release gates](RELEASE_READINESS.md) separately. Earlier instructions below are historical.
 
 The first Phase 3 source accepted on iPhone was `034c49a`. The development branch is `phase3-security-reliability`. Use the isolated test project for device testing. Keep access credentials out of messages and commits. Record schema changes in `supabase/migrations/` and verify them in isolation before any approved live rollout.
 

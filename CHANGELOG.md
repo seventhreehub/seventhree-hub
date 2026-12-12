@@ -1,5 +1,10 @@
 # SevenThree Hub development changelog
 
+## Round 3 final remediation (12 December 2026)
+
+- Retired mobile championship management and four isolated grants. Added audited operator access, linked schedule protection, public draw display and organiser contact.
+- Normalised ordinary links across reports and Featured. Retained secure provider and document checks. [Evidence and rollback](ROUND_3_CLOSURE.md).
+
 ## Round 2 remediation (12 December 2026)
 
 - Added focused club, regional, league and championship administration. Separated memberships from applications, added Featured readiness checks and limited scoring setup and regulation edits to central operators.

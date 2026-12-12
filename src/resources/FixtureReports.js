@@ -3,7 +3,7 @@ import { ActivityIndicator, Alert, Linking, Text, TextInput, TouchableOpacity, V
 import CalendarField from '../CalendarField';
 import { dateLabel } from '../displayDates.mjs';
 import { supabase } from '../../supabase';
-import { optionalDate, sourceUrl } from './links.mjs';
+import { optionalDate, websiteUrl } from './links.mjs';
 
 const blank = {title:'', publisher:'', url:'', description:'', published_on:'', content_type:'match_report'};
 const kinds = {match_report:'Match report', preview:'Preview', draw:'Draw', results:'Results',
@@ -11,7 +11,7 @@ const kinds = {match_report:'Match report', preview:'Preview', draw:'Draw', resu
 const fields = [
   ['title', 'Article title'],
   ['publisher', 'Publisher'],
-  ['url', 'Article URL (required, HTTPS)'],
+  ['url', 'Article URL (e.g. example.org/report)'],
   ['description', 'Short description (optional)'],
 ];
 
@@ -37,9 +37,10 @@ export default function FixtureReports({ eventId, canEdit, styles, brand }) {
 
   async function save() {
     if (saving) return;
-    const url = sourceUrl(form.url);
-    if (!url || !form.title.trim() || !form.publisher.trim()) {
-      Alert.alert('Check this report', 'Enter an article title, publisher and valid public HTTPS link.');
+    const url = websiteUrl(form.url);
+    if (!url) return Alert.alert('Check the article URL', 'Enter a website such as example.org/report. HTTP and HTTPS links are supported.');
+    if (!form.title.trim() || !form.publisher.trim()) {
+      Alert.alert('Check this report', 'Enter an article title and publisher.');
       return;
     }
     let published_on;
@@ -79,7 +80,7 @@ export default function FixtureReports({ eventId, canEdit, styles, brand }) {
       {reports.map(report => (
         <View key={report.id} style={{paddingVertical:8,gap:4}}>
           <TouchableOpacity accessibilityRole="link" accessibilityHint="Opens the original article in your browser" onPress={async () => {
-            const url = sourceUrl(report.url);
+            const url = websiteUrl(report.url);
             try { if (!url) throw new Error(); await Linking.openURL(url); }
             catch { Alert.alert('Could not open this article'); }
           }}>
