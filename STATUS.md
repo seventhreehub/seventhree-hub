@@ -1,5 +1,9 @@
 # SevenThree Hub status
 
+## Isolated beta safety candidate · 12 December 2026
+
+[Preparation and evidence](release/README.md). No external release. Separate candidate for bilateral Marketplace protection, immediate cache clearing and restricted public officer fields. Two isolated migrations applied. 72 Node tests passed. Native checks, policy review and [owner gates](OWNER_TODO.md) remain. The following acceptance evidence applies to the frozen parent.
+
 ## Feature freeze · 12 December 2026
 
 [Final owner acceptance](OWNER_SIGNOFF_2026-12-12.md) complete on a708b0dd, draft #19. Physical iPhone checks passed 107/107 after 235/235 active Round 3 checks. Three superseded or deferred championship groups remain separate. All applicable [mobile QA items](ROUND_3_CLOSURE.md) reconciled.

@@ -1,5 +1,10 @@
 # SevenThree Hub development changelog
 
+## Isolated beta preparation · 12 December 2026
+
+- Restricted blocked Marketplace contact and conversations in Phase 3. Cleared affected mobile details on block. Withheld account identifiers from public officer cards.
+- Added [security evidence, privacy and safeguarding procedures, listing drafts, beta and recovery plans](release/README.md). No package upgrades, website edits, external delivery or production changes.
+
 ## Feature freeze and beta preparation · 12 December 2026
 
 - Recorded [107/107 final iPhone passes](OWNER_SIGNOFF_2026-12-12.md) on #19 and retained 235/235 active checks on #18. Reconciled the QA matrix and archived prior checklists.

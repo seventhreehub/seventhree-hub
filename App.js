@@ -398,6 +398,7 @@ function MainApp({ sharedContent }) {
 
   // CS Marketplace
   const [rawListings, setListings] = useState([]);
+  const blockListRevision = useRef(0);
   const [blockedUserIds, setBlockedUserIds] = useState([]);
   const listings = rawListings.filter((l) => !blockedUserIds.includes(l.seller_id));
   const [marketplaceFilter, setMarketplaceFilter] = useState('available');
@@ -3250,33 +3251,45 @@ function MainApp({ sharedContent }) {
   // ---- Safety: blocking, reporting, deleting ----
   async function fetchBlockedUsers(uid) {
     if (!uid) return;
+    const revision = authIdentity.current.revision;
+    const request = ++blockListRevision.current;
     const { data } = await supabase.from('user_blocks').select('blocked_id').eq('blocker_id', uid);
-    if (authIdentity.current.userId === uid && data) setBlockedUserIds(data.map((b) => b.blocked_id));
+    if (revision === authIdentity.current.revision && request === blockListRevision.current && authIdentity.current.userId === uid && data) setBlockedUserIds(data.map((b) => b.blocked_id));
   }
 
   async function blockUser(targetId) {
     if (!session?.user?.id || !targetId || targetId === session.user.id) return;
+    const revision = authIdentity.current.revision;
     const { error } = await supabase
       .from('user_blocks')
       .insert({ blocker_id: session.user.id, blocked_id: targetId });
+    if (authIdentity.current.revision !== revision) return;
     if (error && error.code !== '23505') {
       Alert.alert('Could not block', error.message);
       return;
     }
+    blockListRevision.current += 1;
     setBlockedUserIds((prev) => [...new Set([...prev, targetId])]);
+    // Invalidate pending reads and discard any contact already on screen.
+    if (selectedListing?.seller_id === targetId) closeListingDetail();
+    if (selectedThread?.author_id === targetId) closeDiscussionThread();
+    else if (replyingToPost?.authorId === targetId) setReplyingToPost(null);
   }
 
   async function unblockUser(targetId) {
     if (!session?.user?.id) return;
+    const revision = authIdentity.current.revision;
     const { error } = await supabase
       .from('user_blocks')
       .delete()
       .eq('blocker_id', session.user.id)
       .eq('blocked_id', targetId);
+    if (authIdentity.current.revision !== revision) return;
     if (error) {
       Alert.alert('Could not unblock', error.message);
       return;
     }
+    blockListRevision.current += 1;
     setBlockedUserIds((prev) => prev.filter((id) => id !== targetId));
   }
 
@@ -6678,7 +6691,7 @@ function MainApp({ sharedContent }) {
                         {!isGuest && !original && (
                           <TouchableOpacity
                             onPress={() =>
-                              setReplyingToPost({ id: post.id, authorName: author.name })
+                              setReplyingToPost({ id: post.id, authorId: post.author_id, authorName: author.name })
                             }
                           >
                             <Text style={styles.backBtnText}>↩ Reply</Text>

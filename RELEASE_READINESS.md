@@ -1,5 +1,7 @@
 # External beta readiness · 12 December 2026
 
+[Current release materials](release/README.md) include two isolated privacy fixes, candidate verification and outstanding gates. The statements below describe the accepted baseline. The Sites v9 source has since been inspected. Separate deployments remain unverified.
+
 **Feature freeze. Owner acceptance closed. External distribution on hold.** [Evidence](OWNER_SIGNOFF_2026-12-12.md) · [Consolidated owner actions](OWNER_TODO.md). No repeat of the full owner round. Restrict further changes to release-critical issues and the agreed release scope.
 
 ## 1 · Preserve the candidate and close safety gaps
