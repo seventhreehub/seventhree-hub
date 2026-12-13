@@ -53,8 +53,11 @@ jobs:
           [[ "$EXPO_PUBLIC_PHASE3_SUPABASE_ANON_KEY" =~ ^sb_publishable_[a-zA-Z0-9_-]+$ ]]
           node scripts/check-eas-test-backend.cjs
           ./node_modules/.bin/expo prebuild --platform android --no-install
+          # Runner already provides the required Java 17. Skip remote JDK provisioning.
+          java -version
+          sed -i '/^plugins { id("org.gradle.toolchains.foojay-resolver-convention")/d' node_modules/@react-native/gradle-plugin/settings.gradle.kts
           cd android
-          ./gradlew --no-daemon --max-workers=2 :app:assembleRelease -PreactNativeArchitectures=x86_64
+          ./gradlew -Porg.gradle.java.installations.auto-download=false --no-daemon --max-workers=2 :app:assembleRelease -PreactNativeArchitectures=x86_64
           test -s app/build/outputs/apk/release/app-release.apk
       - name: Prepare ephemeral Android 15 device
         run: |
