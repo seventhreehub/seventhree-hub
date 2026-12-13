@@ -1,0 +1,98 @@
+"""Isolated Android acceptance. Only case names and outcomes may enter public logs."""
+import base64
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+APP = "com.seventhreehub.app"
+ROLES = ("member","secretary","regional","australia","scorekeeper","global")
+tmp = Path(os.environ["RUNNER_TEMP"])
+secret = os.environ.pop("ANDROID_PHASE3_QA", "")
+accounts = json.loads(base64.b64decode(secret))["users"] if secret else {}
+failures = []
+evidence = Path("evidence")
+evidence.mkdir(exist_ok=True)
+
+def tap(text):
+    return {"tapOn": text}
+def see(text):
+    return {"extendedWaitUntil":{"visible": text,"timeout": 35000}}
+def scroll(text):
+    return {"scrollUntilVisible":{"element":text,"direction":"DOWN","timeout":20000,"visibilityPercentage":50}}
+def menu(name):
+    return [tap("More"),scroll(name),tap(name),"waitForAnimationToEnd"]
+def shot(name):
+    return {"takeScreenshot":str((evidence/name).resolve())}
+def launch():
+    return [{"launchApp":{"clearState": True}}]
+def login(role):
+    user=accounts[role]
+    return launch()+[see("rider@example.co.uk"),tap("rider@example.co.uk"),
+        {"inputText":user["email"]},"hideKeyboard",tap("••••••••"),
+        {"inputText":user["password"]},"hideKeyboard",
+        {"tapOn":{"text":"Sign In","index":1}},see("Matches"),see(".*Isolated Phase 3.*Remote push off.*"),
+        see("Latest news"),"waitForAnimationToEnd"]
+def case(name,steps):
+    with tempfile.TemporaryDirectory(dir=tmp) as work:
+        path=Path(work)/"flow.yaml"
+        path.write_text("appId: "+APP+"\n---\n"+json.dumps(steps,ensure_ascii=False))
+        try:
+            run=subprocess.run([str(tmp/"maestro/bin/maestro"),"test","--test-output-dir",work,str(path)],
+                stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=210,cwd=work)
+            ok=run.returncode==0
+            if not ok:
+                # Report only the step number, never login parameters, logs or UI trees.
+                print(name,"completed commands",run.stdout.count(b"COMPLETED"))
+        except subprocess.TimeoutExpired:
+            ok=False
+        if not ok:
+            failures.append(name)
+            if name.startswith("guest"):
+                with (evidence/(name+"-failure.png")).open("wb") as out:
+                    subprocess.run(["adb","exec-out","screencap","-p"],stdout=out,timeout=10)
+        print(name, "PASS" if ok else "FAIL",flush=True)
+        return ok
+
+guest=launch()+[scroll(".*Isolated Phase 3.*Remote push off.*"),scroll("Continue as Guest.*"),
+    tap("Continue as Guest.*"),see("Matches"),"waitForAnimationToEnd"]
+case("registration",launch()+[see("Create Account"),tap("Create Account"),see("Full Name"),
+    scroll("Read Terms"),tap("Read Terms"),see("Terms of Use")])
+case("recovery",launch()+[scroll("Forgot password.*"),tap("Forgot password.*"),see("Send Code"),shot("recovery")])
+case("guest-matches",guest+[tap("Matches"),see(".*Match Centre.*Results.*"),tap("Past Matches.*"),
+    see(".*Season:.*"),shot("season")])
+case("guest-clubs",guest+[tap("Clubs.*"),see("My Clubs & Squads"),see("Sign In / Register"),shot("guest-clubs")])
+for name,section,check in [
+    ("directory","Club Directory","Club Directory"),("standings","League Standings",".*Region:.*"),
+    ("featured","Featured","Featured"),("rules","Rules & Regulations","Search regulations"),
+    ("market","CS Marketplace.*","For Sale.*"),("discussions","Discussions","Discussions"),
+    ("settings","Settings & Help","Appearance & feedback")]:
+    case("guest-"+name,guest+menu(section)+[see(check),shot("guest-"+name)])
+if not accounts:
+    print("BLOCKED: ANDROID_PHASE3_QA unavailable. No signed-in claims.",flush=True)
+else:
+    for role in ROLES:
+        if not case(role+"-login",login(role)+[shot(role+"-home")]):
+            continue
+        if role=="member":
+            case("member-club",[tap("Clubs.*"),scroll(".*Open Club Hub.*"),tap(".*Open Club Hub.*"),
+                scroll(".*Training sessions.*"),tap(".*Training sessions.*"),shot("training")])
+            case("member-market",menu("CS Marketplace.*")+[see("Search Marketplace"),tap("Search Marketplace"),
+                {"inputText":"QA"},"hideKeyboard",tap("All"),scroll(".*QA .*"),tap(".*QA .*"),
+                see(".*Back to CS Marketplace.*"),shot("listing")])
+            case("member-featured",menu("Featured")+[see("Open QA.*"),tap("Open QA.*"),see(".*Back to Featured.*"),shot("article")])
+            case("member-standings",menu("League Standings")+[see(".*League:.*"),shot("member-table")])
+            case("member-championship",[tap("Matches"),see("Upcoming Matches.*"),scroll(".*, [0-9]+ matches"),
+                tap(".*, [0-9]+ matches"),scroll(".*Open championship.*"),tap(".*Open championship.*"),
+                see("Overview"),tap("Schedule"),tap("Progression"),tap("Results"),shot("championship")])
+        elif role=="secretary":
+            case("secretary-membership",[tap("Clubs.*"),scroll(".*Manage Club.*"),tap(".*Manage Club.*"),
+                see("Membership requests.*"),tap("Membership requests.*"),shot("requests")])
+        elif role=="global":
+            case("global-tools",menu("Global Admin")+[see("Permissions.*"),see("Users.*"),shot("global-tools")])
+        else:
+            case(role+"-scope",[tap("More"),scroll("Sign Out"),{"assertNotVisible":"Global Admin"},shot(role+"-scope")])
+        case(role+"-logout",[tap("Account and settings"),scroll("Sign Out"),tap("Sign Out"),see("Create Account")])
+if failures:
+    raise SystemExit("Failed cases: "+", ".join(failures))
