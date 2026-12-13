@@ -1,5 +1,9 @@
 # External beta preparation · 12 December 2026
 
+## 13 December update · distribution held
+
+[Two iPhone checks](PRIVACY_SPOT_CHECK.md) · [Safeguarding decision](JUNIOR_PROPOSAL.md) · [Advisor review](ADVISOR_REVIEW.md) · [Regulatory evidence](SOURCES.md). These supersede earlier admission, scan and source availability notes. Use only the two checks for owner verification.
+
 **Hold distribution.** #19 remains the accepted build. This separate candidate contains targeted privacy remediation and release evidence. Earlier acceptance exercises remain closed. Recheck only affected security behaviour and native-only gates. No signing, release, website change, real push or production migration occurred.
 
 | Priority | Work and evidence | Outstanding gate |

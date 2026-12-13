@@ -1,5 +1,9 @@
 # SevenThree Hub development changelog
 
+## 13 December 2026 · release documentation only
+
+- Recorded owner verification scope, isolated Advisor triage, refreshed guidance and proposed 13–17 safeguards. No runtime, package, policy or production changes.
+
 ## Isolated beta preparation · 12 December 2026
 
 - Restricted blocked Marketplace contact and conversations in Phase 3. Cleared affected mobile details on block. Withheld account identifiers from public officer cards.

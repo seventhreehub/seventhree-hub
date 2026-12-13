@@ -1,5 +1,7 @@
 # Safeguarding and moderation · working procedure
 
+[13 December proposal and adult admission gates](JUNIOR_PROPOSAL.md). The signed-device exercise below is deferred to release engineering. The only owner checks now requested are [these two](PRIVACY_SPOT_CHECK.md).
+
 ## Admission decision
 
 **Do not enrol juniors in this pilot.** The current privacy text recommends parental knowledge. The registration screen checks acceptance of terms. The inspected profiles, public schema and mobile code do not establish a verified age, guardian relationship, junior-specific access policy or enforceable adult-only registration. The owner has not tested a restricted junior tier. A store age rating, invite link or checkbox cannot fill that gap.
