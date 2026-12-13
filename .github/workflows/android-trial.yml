@@ -43,6 +43,33 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -accel-check
           npm ci
           node --test tests/phase3-build.test.cjs tests/supabase-selection.test.cjs
+      - name: Prepare ephemeral Android 15 device
+        run: |
+          curl -fsSL --retry 2 https://github.com/mobile-dev-inc/Maestro/releases/download/cli-2.13.0/maestro.zip -o "$RUNNER_TEMP/maestro.zip"
+          echo "ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff  $RUNNER_TEMP/maestro.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/maestro/bin/maestro"
+          image="system-images;android-35;default;x86_64"
+          echo no | avdmanager create avd -n hub -d pixel_5 -k "$image"
+          "$ANDROID_HOME/emulator/emulator" -list-avds
+          adb start-server
+          nohup "$ANDROID_HOME/emulator/emulator" -avd hub -no-window -no-audio -no-snapshot -no-boot-anim -gpu software -feature -Vulkan -accel on -no-metrics -memory 2048 -cores 2 </dev/null > "$RUNNER_TEMP/boot.log" 2>&1 &
+          pid=$!
+          for n in {1..90}; do
+            if ! kill -0 "$pid" 2>/dev/null; then break; fi
+            if timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then
+              echo 'Android boot complete'
+              adb shell settings put system screen_off_timeout 3600000
+              adb shell svc power stayon true
+              adb shell svc wifi disable
+              adb shell svc data disable
+              exit 0
+            fi
+            sleep 3
+          done
+          adb devices
+          tail -50 "$RUNNER_TEMP/boot.log"
+          exit 1
       - name: Build ephemeral x86_64 APK with the Expo template test key
         env:
           EAS_BUILD_PROFILE: phase3-android-smoke
@@ -75,30 +102,24 @@ jobs:
           GRADLE
           curl -sSL -o /dev/null -w "Central response %{http_code}\n" https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/jvm/org.jetbrains.kotlin.jvm.gradle.plugin/2.2.0/org.jetbrains.kotlin.jvm.gradle.plugin-2.2.0.pom
           cd android
-          ./gradlew --info -Porg.gradle.java.installations.auto-download=false --no-daemon --max-workers=2 :app:assembleRelease -PreactNativeArchitectures=x86_64
+          ./gradlew -Porg.gradle.java.installations.auto-download=false --no-daemon --max-workers=2 :app:assembleRelease -PreactNativeArchitectures=x86_64
           test -s app/build/outputs/apk/release/app-release.apk
-      - name: Prepare ephemeral Android 15 device
+      - name: Install and test on the offline emulator
         run: |
-          curl -fsSL --retry 2 https://github.com/mobile-dev-inc/Maestro/releases/download/cli-2.13.0/maestro.zip -o "$RUNNER_TEMP/maestro.zip"
-          echo "ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff  $RUNNER_TEMP/maestro.zip" | sha256sum -c -
-          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
-          chmod +x "$RUNNER_TEMP/maestro/bin/maestro"
-          image="system-images;android-35;default;x86_64"
-          echo no | avdmanager create avd -n hub -k "$image"
-      - name: Boot, install and test without publishing artefacts
-        run: |
-          emulator -avd hub -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -accel on > "$RUNNER_TEMP/boot.log" 2>&1 &
           trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
-          timeout 240 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done'
           adb shell input keyevent 82
           adb shell svc wifi disable
           adb shell svc data disable
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
+          adb shell wm size 1080x2280
+          adb shell wm density 380
           adb install android/app/build/outputs/apk/release/app-release.apk
           echo "Emulator booted and APK installed"
           timeout 300 "$RUNNER_TEMP/maestro/bin/maestro" test .maestro/guest-smoke.yaml > "$RUNNER_TEMP/guest.log" 2>&1 || {
-            grep -Ei 'FAILED|COMPLETED|Assertion is false|not found|Exception' "$RUNNER_TEMP/guest.log" | tail -20 || true
+            tail -40 "$RUNNER_TEMP/guest.log"
+            adb shell dumpsys window | grep mCurrentFocus || true
+            adb logcat -b crash -d | tail -30 || true
             exit 1
           }
           echo "Android guest flow passed"
