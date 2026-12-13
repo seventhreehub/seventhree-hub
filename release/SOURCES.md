@@ -1,5 +1,7 @@
 # Regulatory evidence and open checks
 
+**Current direction, 13 December** · [Controlled production beta](CONTROLLED_BETA.md) and [safety drafts](CONTROLLED_SAFETY.md) supersede conflicting earlier instructions below. [Evidence and open gates](CONTROLLED_EVIDENCE.md). No distribution.
+
 Revisited 13 December 2026. This is a release assessment, with no finding of compliance. Verify current provisions and commencement, service scope and local advice before each territory opens. A private beta still involves personal data.
 
 ## UK

@@ -1,5 +1,7 @@
 # Isolated beta runbook · distribution on hold
 
+**Current direction, 13 December** · [Controlled production beta](CONTROLLED_BETA.md) and [safety drafts](CONTROLLED_SAFETY.md) supersede conflicting earlier instructions below. [Evidence and open gates](CONTROLLED_EVIDENCE.md). No distribution.
+
 ## Native build readiness
 
 - Record revision, lock digest, build ID, signing team, channel, EAS quota and reviewer. Use a clean isolated workspace. Inspect upload contents for local settings, credentials, private maps, backups and test sign-ins. No remote builds or uploads authorised here.

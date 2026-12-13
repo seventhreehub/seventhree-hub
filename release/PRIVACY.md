@@ -1,5 +1,7 @@
 # Privacy review and draft disclosure worksheet
 
+**Current direction, 13 December** · [Controlled production beta](CONTROLLED_BETA.md) and [safety drafts](CONTROLLED_SAFETY.md) supersede conflicting earlier instructions below. [Evidence and open gates](CONTROLLED_EVIDENCE.md). No distribution.
+
 **Review required before invitation.** Draft for the controller, not a published notice or legal certification. The in-app legal.js and repository privacy page predate the latest workflows. Identify the actual controller, address, privacy contact and any joint responsibilities independently of publisher and CSF sponsorship. Keep the existing public support inbox. Verify processor terms, regions, transfers, subprocessors and incident contacts. Do not promise UK/EU-only processing without evidence.
 
 ## Data inventory for both stores

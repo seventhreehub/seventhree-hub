@@ -1,5 +1,7 @@
 # Final owner acceptance · 12 December 2026
 
+**Subsequent owner evidence** · [PC001 and PC002](release/PRIVACY_SPOT_CHECK.md) passed 19/19 on #21. No change to the functional baseline below.
+
 **Accepted and frozen.** The owner reported the following results on a physical iPhone using the isolated Phase 3 project. This record transcribes the owner's sign-off. The original [checklist at the exact build](https://github.com/seventhreehub/seventhree-hub/blob/a708b0dd3a9e8a61f3b6e0ade03ac84bf562f783/FINAL_IPHONE_CHECK.md) remains available.
 
 - Branch `fix/round-3-final-remediation`

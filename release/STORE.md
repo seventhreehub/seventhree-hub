@@ -1,5 +1,7 @@
 # Store listing drafts · UK English
 
+**Current direction, 13 December** · [Controlled production beta](CONTROLLED_BETA.md) and [safety drafts](CONTROLLED_SAFETY.md) supersede conflicting earlier instructions below. [Evidence and open gates](CONTROLLED_EVIDENCE.md). No distribution.
+
 See the [13 December source recheck](SOURCES.md) for updated availability and open policy checks.
 
 Keep private. Use the following copy only after the corresponding release services have passed review.

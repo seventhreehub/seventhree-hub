@@ -1,5 +1,7 @@
 # Production change control · plan only
 
+**Current direction, 13 December** · [Controlled production beta](CONTROLLED_BETA.md) and [safety drafts](CONTROLLED_SAFETY.md) supersede conflicting earlier instructions below. [Evidence and open gates](CONTROLLED_EVIDENCE.md). No distribution.
+
 No live queries, cleanup, backup or migration in this review. Never promote the acceptance client's settings. No live work is required for the isolated pilot.
 
 1. After approval verify project identity twice, assign operator and reviewer, record the UTC maintenance window and write pause, last compatible clients, function versions and authentication settings. Agree acceptable downtime and data loss. Stop if recovery cannot meet either.

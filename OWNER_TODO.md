@@ -1,12 +1,10 @@
-# Owner decisions · external beta
+# Owner decisions · controlled beta
 
-**No action needed to repeat owner acceptance.** [Release evidence](release/README.md) · [Accepted build](OWNER_SIGNOFF_2026-12-12.md). Resolve these items together when ready.
+**19/19 passed. No phone action today.** All eleven product decisions recorded. [Implementation](release/CONTROLLED_BETA.md) · [Evidence](release/CONTROLLED_EVIDENCE.md).
 
-1. **Now.** Run only the [two privacy checks](release/PRIVACY_SPOT_CHECK.md) on #21. Review the [13–17 proposal](release/JUNIOR_PROPOSAL.md) before any junior development. No broader retest.
-2. **Publisher and funding.** Confirm the legal controller, Apple publisher, authorised account holder, CSF role, fee waiver and any existing Play Console access. Keep donations independent and out of store beta pending review. Stop before any expense.
-3. **Tester access.** Confirm an Android volunteer and a private group of verified adults aged 18+ using fictional information only. Agree the pilot window, restricted registration and individual test accounts. Keep junior enrolment out until safeguarding controls are approved. No owner credentials shared.
-4. **Safety and privacy.** Confirm the safeguarding contact, moderator cover, support hours, age policy, retention and privacy wording. Verify the public support and deletion routes. Complete the controller and children's privacy review before allowing real user data.
-5. **Build and release gates.** Confirm signing access, free build quota and intended channels. Separately authorise signed builds, any real push trial, uploads and invitations. Hold invitations through the [database](release/ADVISOR_REVIEW.md), [policy](release/SOURCES.md) and native gates. Production access, backups, cleanup, merge, spending and deployment require explicit approval.
+1. Confirm controller and publisher identity, CSF role, Apple membership or fee waiver, Play access, Android volunteer and zero-cost signing capacity. No spending.
+2. Identify the second trusted adult moderator, independent safeguarding contact, coverage and appeal route. Obtain specialist scope review for UK and Australia, transfers, age assurance and retention before invitations. Keep unresolved jurisdictions closed.
+3. Later, select 5–10 trusted adults for genuine production use. No names or passwords needed now. Only after technical gates pass, separately approve staging acceptance, merge, backup, production cutover, signing, delivery tests, invitations and distribution. Junior activation remains separate.
 
 ## Historical instructions only
 

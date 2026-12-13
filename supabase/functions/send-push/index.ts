@@ -35,6 +35,8 @@ Deno.serve(async (req) => {
   const { data: who, error: whoErr } = await userClient.auth.getUser();
   if (whoErr || !who?.user) return json({ error: 'Please sign in first.' }, 401);
   const caller = who.user.id;
+  const { data: access, error: accessError } = await userClient.rpc('account_access');
+  if (accessError || access?.band !== 'adult') return json({ error: 'Adult account required.' }, 403);
 
   const db = createClient(url, serviceKey, { auth: { persistSession: false } });
 

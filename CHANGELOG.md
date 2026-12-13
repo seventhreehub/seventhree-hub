@@ -1,5 +1,9 @@
 # SevenThree Hub development changelog
 
+## Controlled admission candidate · 13 December 2026
+
+- Closed the two owner privacy checks. Drafted invitation-only real-data rollout and restricted age bands. Added diagnostics, admission and moderation controls, private media candidate and transaction-only coverage. Junior access remains off. No rollout.
+
 ## 13 December 2026 · release documentation only
 
 - Recorded owner verification scope, isolated Advisor triage, refreshed guidance and proposed 13–17 safeguards. No runtime, package, policy or production changes.

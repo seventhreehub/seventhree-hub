@@ -1,5 +1,7 @@
 # Safeguarding proposal · 13 December 2026
 
+**Current direction, 13 December** · [Controlled production beta](CONTROLLED_BETA.md) and [safety drafts](CONTROLLED_SAFETY.md) supersede conflicting earlier instructions below. [Evidence and open gates](CONTROLLED_EVIDENCE.md). No distribution.
+
 **Decision requested for future design only.** Keep registration at 13 minimum wherever permitted, with a distinct restricted account from 13 through 17. Higher local limits prevail. No junior implementation, enrolment or public launch approved. The accepted client checks terms, which cannot establish age. An adult can also post information about a child. Protect guests and sporting records from day one.
 
 ## Gate A · private adult pilot

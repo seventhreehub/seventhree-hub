@@ -1,5 +1,9 @@
 # SevenThree Hub status
 
+## Controlled adult soft launch · 13 December 2026
+
+**Hold distribution.** #21 [owner privacy checks](release/PRIVACY_SPOT_CHECK.md) passed 19/19. Eleven decisions supersede the earlier pilot and junior proposals. [Candidate and sequence](release/CONTROLLED_BETA.md) · [Verification limits](release/CONTROLLED_EVIDENCE.md) · [Safeguarding gates](release/CONTROLLED_SAFETY.md). No production change. Earlier entries are historical.
+
 ## Safeguarding review · 13 December 2026
 
 #19 remains frozen and accepted. #21 approved for [two owner checks](release/PRIVACY_SPOT_CHECK.md), both pending. [Isolated database review](release/ADVISOR_REVIEW.md) and [junior proposal](release/JUNIOR_PROPOSAL.md) ready for review. Verified 18+ only with fictional data for any future private pilot. No distribution or implementation approval.

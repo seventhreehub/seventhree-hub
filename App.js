@@ -1,3 +1,8 @@
+import Media from './src/safety/Media';
+import Support, {contactSupport} from './src/safety/Support';
+import {Gate,Registration,CaseReview,AccountReview,PrivateLookup,JuniorSpace} from './src/safety/Access';
+import {stripPhotoMetadata} from './supabase/functions/_shared/photo.mjs';
+import {ImageManipulator,SaveFormat} from 'expo-image-manipulator';
 import React, { useState, useEffect, useEffectEvent, useRef } from 'react';
 import {
   AppState,
@@ -166,6 +171,7 @@ async function selectPhotos(options) {
 }
 
 const REPORT_REASONS = [
+  'Safeguarding concern',
   'Spam or scam',
   'Abusive or offensive',
   'Unsafe or inappropriate',
@@ -205,7 +211,11 @@ async function setDevicePushBinding(userId, token, register) {
   }
 }
 
-function MainApp({ sharedContent }) {
+function MainApp({ sharedContent,access }) {
+  const junior=access.band==='junior';
+  const adult=access.band==='adult';
+  const [ageBand,setAgeBand]=useState(null);
+  const [juniorRows,setJuniorRows]=useState([]);
   const {BRAND,styles,mode}=useTheme();
   const insets = useSafeAreaInsets();
 
@@ -229,8 +239,7 @@ function MainApp({ sharedContent }) {
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [reportTarget, setReportTarget] = useState(null);
   const [adminReports, setAdminReports] = useState([]);
-  const [resolvingReport, setResolvingReport] = useState(null);
-  const reportResolutionBusy = useRef(false);
+
   const creatingProfileRef = useRef(false);
   const [newsPosts, setNewsPosts] = useState([]);
   const [newsTitle, setNewsTitle] = useState('');
@@ -751,7 +760,7 @@ function MainApp({ sharedContent }) {
         setAdminAuditLogs([]);
         setAdminReports([]);
         setReportTarget(null);
-        setResolvingReport(null);
+        setJuniorRows([]);
         setSelectedAdminUser(null);
         setAdminSearch('');
         setAdminPage(null);
@@ -909,6 +918,10 @@ function MainApp({ sharedContent }) {
     if (leadersResult.data) setPublicClubLeaders(leadersResult.data);
     if (profilesResult?.data) setAllProfiles(profilesResult.data);
     if (rolesResult?.data) setAllUserRoles(rolesResult.data);
+    if(signedIn){
+      const {data}=await supabase.rpc('junior_memberships');
+      if(authIdentity.current.revision===revision)setJuniorRows(data||[]);
+    }
   }
 
   async function fetchLeagueCatalog() {
@@ -1307,12 +1320,8 @@ function MainApp({ sharedContent }) {
 
   async function fetchAdminReports() {
     const revision = authIdentity.current.revision;
-    const { data } = await supabase
-      .from('content_reports')
-      .select('*')
-      .eq('status', 'open')
-      .order('created_at', { ascending: false });
-    if (data && authIdentity.current.revision === revision) setAdminReports(data);
+    const {data}=await supabase.rpc('case_feed');
+    if(authIdentity.current.revision===revision)setAdminReports(data||[]);
   }
 
   async function fetchAdminAuditLogs() {
@@ -1415,15 +1424,15 @@ function MainApp({ sharedContent }) {
   }
 
   // --- ROLE & PERMISSION CHECKS ---
-  const isGlobalAdmin=(userProfile?.base_roles||[]).includes('admin')||userClubMemberships.some(m=>m.status==='approved'&&(m.roles||[]).includes('admin'));
-  const ownGrants=adminGrants.filter(g=>g.permission!=='manage_regulations'&&g.user_id===session?.user?.id&&!g.revoked_at);
+  const isGlobalAdmin=adult&&((userProfile?.base_roles||[]).includes('admin')||userClubMemberships.some(m=>m.status==='approved'&&(m.roles||[]).includes('admin')));
+  const ownGrants=(adult?adminGrants:[]).filter(g=>g.permission!=='manage_regulations'&&g.user_id===session?.user?.id&&!g.revoked_at);
   function hasGrant(permission,clubId=null,leagueName=null){
     if(isGlobalAdmin)return true;
     const club=clubs.find(c=>c.id===clubId);
     const league=leagueCatalog.find(l=>l.name===leagueName);
     return ownGrants.some(g=>g.permission===permission&&(g.scope_type==='global'||(g.scope_type==='club'&&!!clubId&&g.scope_value===clubId)||(g.scope_type==='league'&&!!league&&g.scope_value===league.id)||(g.scope_type==='region'&&!!g.scope_value&&(g.scope_value===club?.region||g.scope_value===league?.region))));
   }
-  const canModerate=hasGrant('moderate_content');
+  const canModerate=hasGrant('moderate_content')||userClubMemberships.some(m=>m.status==='approved'&&m.roles?.includes('club_secretary'));
   const canPostNews=hasGrant('post_news');
   const canManageFeatured=!isGuest&&!!activeUserId&&hasGrant('manage_featured_content');
   const canManageSelectedStandings=!!selectedStandingsLeague&&hasGrant('manage_standings',null,selectedStandingsLeague);
@@ -2293,23 +2302,11 @@ function MainApp({ sharedContent }) {
         {
           text: 'Also Send via Email',
           onPress: () => {
-            const subj = encodeURIComponent(`SevenThree Hub Suggestion — ${senderName}`);
-            const body = encodeURIComponent(cleanMsg);
-            Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=${subj}&body=${body}`).catch(() => {});
+            void contactSupport(cleanMsg);
           },
         },
       ]
     );
-  }
-
-  function handleContactSupport() {
-    const senderInfo = userProfile?.full_name
-      ? `${userProfile.full_name} (${userProfile.email || ''})`
-      : 'Guest User';
-    const subject = encodeURIComponent(`SevenThree Hub Support — ${senderInfo}`);
-    Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=${subject}`).catch(() => {
-      Alert.alert('Support Email', `Reach us directly at ${SUPPORT_EMAIL}`);
-    });
   }
 
   function handleDonatePress() {
@@ -2326,10 +2323,8 @@ function MainApp({ sharedContent }) {
       : [...currentBase, roleToToggle];
     if (updatedBase.length === 0) updatedBase = ['spectator'];
 
-    const { error } = await supabase
-      .from('profiles')
-      .update({ base_roles: updatedBase })
-      .eq('id', targetProfile.id);
+    const { error } = await supabase.rpc('set_adult_roles',{target:targetProfile.id,granted:updatedBase});
+    if(error)return Alert.alert('Role update refused','Check the account status and your permissions.');
 
     if (!error) {
       setSelectedAdminUser({ ...targetProfile, base_roles: updatedBase });
@@ -2396,18 +2391,21 @@ function MainApp({ sharedContent }) {
     if (!uri || !userId) return null;
     const revision = authIdentity.current.revision;
     try {
-      const response = await fetch(uri);
-      const arrayBuffer = await response.arrayBuffer();
+      const context=ImageManipulator.manipulate(uri);
+      const rendered=await context.renderAsync();
+      const encoded=await rendered.saveAsync({format:SaveFormat.JPEG,compress:0.88});
+      const response=await fetch(encoded.uri);
+      const arrayBuffer=stripPhotoMetadata(await response.arrayBuffer());
       if (authIdentity.current.userId !== userId || authIdentity.current.revision !== revision) return null;
       if (clubId) {
-        const extension = /\.(jpg|jpeg|png|webp|heic)(?:[?#].*)?$/i.exec(uri)?.[1].toLowerCase() || 'jpg';
+        const extension = 'jpg';
         const contentType = `image/${extension === 'jpg' ? 'jpeg' : extension}`;
         const path = createClubPhotoObjectName(userId, clubId, extension);
         const { error } = await supabase.storage.from(CLUB_DISCUSSION_PHOTO_BUCKET)
           .upload(path, arrayBuffer, { contentType });
         return error ? null : `${CLUB_DISCUSSION_PHOTO_BUCKET}/${path}`;
       }
-      const fileExt = uri.split('.').pop()?.toLowerCase() || 'jpg';
+      const fileExt = 'jpg';
       const fileName = `${userId}/${Date.now()}_${indexSuffix}.${fileExt}`;
       const { error } = await supabase.storage
         .from('discussion-photos')
@@ -3077,9 +3075,21 @@ function MainApp({ sharedContent }) {
   }
 
   async function approveMemberRequest(membershipId) {
-    await supabase.from('user_roles').update({ status: 'approved' }).eq('id', membershipId);
+    if(juniorRows.includes(membershipId))return confirmGuardian(membershipId,true);
+    const {error}=await supabase.from('user_roles').update({status:'approved'}).eq('id',membershipId);
+    if(error)return Alert.alert('Approval unavailable','Refresh and check whether secretary confirmation is required.');
     await fetchPublicData();
-    if (session) await fetchUserProfile(session.user.id);
+    if(session)await fetchUserProfile(session.user.id);
+  }
+
+  function confirmGuardian(id,confirmed){
+    Alert.alert(confirmed?'Guardian permission required':'Withdraw guardian permission',
+      confirmed?'As club secretary, confirm parental or guardian permission under club safeguarding procedures. This decision is logged.':'Membership will return to pending and affected availability replies will be removed.',[
+       {text:'Cancel',style:'cancel'},{text:confirmed?'I confirm permission':'Withdraw',onPress:async()=>{
+        const {error}=await supabase.rpc('junior_membership',{request_id:id,consent_confirmed:confirmed});
+        if(error)return Alert.alert('Check secretary authority and membership status');
+        await fetchPublicData();
+       }}]);
   }
 
   async function declineMemberRequest(membershipId) {
@@ -3171,6 +3181,7 @@ function MainApp({ sharedContent }) {
           Alert.alert('Password too short', 'Please use at least 8 characters.');
           return;
         }
+        if (!ageBand) return Alert.alert('Age declaration required','Select the applicable age group to register.');
         if (!acceptedTerms) {
           Alert.alert('Terms of Use', 'Please tick the box to accept the Terms of Use and Privacy Notice.');
           return;
@@ -3180,7 +3191,7 @@ function MainApp({ sharedContent }) {
           email: cleanEmail,
           password,
           options: {
-            data: { full_name: fullName.trim(), roles: cleanRoles, club_ids: selectedClubIds },
+            data: { age_band:ageBand,terms_accepted:true,full_name: fullName.trim(), roles: cleanRoles, club_ids: selectedClubIds },
           },
         });
         if (error) {
@@ -3362,40 +3373,6 @@ function MainApp({ sharedContent }) {
       }
       if (selectedListing) await openListingDetail(selectedListing);
     });
-  }
-
-  async function resolveReport(report, removeContent) {
-    const userId = session?.user?.id;
-    if (!userId || !canModerate || reportResolutionBusy.current) return;
-    const revision = authIdentity.current.revision;
-    const current = () => authIdentity.current.revision === revision;
-    reportResolutionBusy.current = true;
-    setResolvingReport(report.id);
-    try {
-      const { data: outcome, error } = await supabase.rpc('resolve_content_report', {
-        p_report_id: report.id,
-        p_remove_content: removeContent,
-      });
-      if (!current()) return;
-      if (error) {
-        Alert.alert('Could not update report', 'Please refresh and try again.');
-        return;
-      }
-      if (outcome === 'unavailable') {
-        Alert.alert('Content unavailable', 'The content may already have been removed. Review the report before dismissing it.');
-        return;
-      }
-      await fetchAdminReports();
-    } catch (_error) {
-      if (current()) Alert.alert('Could not update report', 'Please refresh and try again.');
-    } finally {
-      reportResolutionBusy.current = false;
-      setResolvingReport(null);
-    }
-  }
-
-  function reviewReportRemoval(report) {
-    confirmDelete('reported item', () => resolveReport(report, true));
   }
 
   function handleDeleteAccount() {
@@ -4137,8 +4114,8 @@ function MainApp({ sharedContent }) {
       ['Training sessions','Upcoming training and responses',sessions.filter(event=>event.event_type==='training'&&awaiting(event)).length,member],
       ['Fixtures','Upcoming and live matches',0,true],
       ['Availability','Respond to outstanding requests',sessions.filter(awaiting).length,member],
-      ['Members','Approved club roster',0,member],
-      ['Club discussions','Private club conversations',0,!!clubDiscussion],
+      ['Members','Approved club roster',0,member&&adult],
+      ['Club discussions','Private club conversations',0,!!clubDiscussion&&(adult||access.community)],
       ['Photos','Match photos and scoresheets',0,!!photos.length],
       ['Membership requests','Review applications',requests.length,canManageMemberships(viewingClub.id)],
       ['Club management','Manage this club',0,canOpenClubAdmin(viewingClub.id)],
@@ -4321,14 +4298,14 @@ function MainApp({ sharedContent }) {
                       </TouchableOpacity>
                     </View>
 
-                    <View style={[styles.adminMemberBox, { marginTop: 12, marginBottom: 0 }]}>
+                    {canManageClub(viewingClub.id)&&<View style={[styles.adminMemberBox, { marginTop: 12, marginBottom: 0 }]}>
                       <Text style={{ color: BRAND.green, fontSize: 12, fontWeight: '700' }}>
                         Teammates Going ({goingList.length}): {goingNames || 'None yet'}
                       </Text>
                       <Text style={{ color: BRAND.red, fontSize: 12, fontWeight: '700', marginTop: 4 }}>
                         Not Going ({notGoingList.length}): {notGoingNames || 'None yet'}
                       </Text>
-                    </View>
+                    </View>}
                   </View>
                 );
               })
@@ -4622,6 +4599,9 @@ function MainApp({ sharedContent }) {
                     )}
                   </View>
 
+                  {juniorRows.includes(memberRow.id)&&memberRow.status==='approved'&&isClubSecretary(id)&&
+                    <TouchableOpacity style={styles.manageClubBtn} onPress={()=>confirmGuardian(memberRow.id,false)}>
+                     <Text style={styles.manageClubBtnText}>Withdraw guardian permission</Text></TouchableOpacity>}
                   {canRemoveClubMember(memberRow) && (
                     <TouchableOpacity style={[styles.manageClubBtn, { borderColor: BRAND.red, marginTop: 8 }]}
                       disabled={!!removingMemberId} onPress={() => confirmRemoveClubMember(memberRow)}>
@@ -4749,7 +4729,7 @@ function MainApp({ sharedContent }) {
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.toggleBtn, authMode === 'signup' && styles.toggleBtnActive]}
-                onPress={() => setAuthMode('signup')}
+                onPress={() => {setAgeBand(null);setAcceptedTerms(false);setAuthMode('signup');}}
               >
                 <Text style={styles.toggleText}>Create Account</Text>
               </TouchableOpacity>
@@ -4822,6 +4802,7 @@ function MainApp({ sharedContent }) {
 
             {authMode === 'signup' && (
               <View style={{ marginTop: 14 }}>
+                <Registration value={ageBand} change={setAgeBand}/>
                 <TouchableOpacity
                   style={{ flexDirection: 'row', alignItems: 'center' }}
                   onPress={() => setAcceptedTerms((v) => !v)}
@@ -4868,6 +4849,7 @@ function MainApp({ sharedContent }) {
           </View>
           )}
 
+          <Support/>
           <Text style={styles.cardSub}>Owner acceptance · Isolated Phase 3 · Remote push off</Text>
           <TouchableOpacity style={styles.guestBtn} onPress={() => setIsGuest(true)}>
             <Text style={styles.guestBtnText}>Continue as Guest (Read-Only) →</Text>
@@ -6034,7 +6016,9 @@ function MainApp({ sharedContent }) {
               leagues={leagueCatalog} brand={BRAND} styles={styles} SearchPicker={SearchPicker}/>
           )}
 
-          {activeSection === 'marketplace' && !selectedListing && (
+          {activeSection==='marketplace'&&!adult&&(junior&&access.marketplace?
+            <JuniorSpace photos={access.photos} market report={setReportTarget}/>:<Text style={styles.cardSub}>Marketplace is available to eligible signed-in members.</Text>)}
+          {activeSection === 'marketplace' && adult && !selectedListing && (
             <View>
               <View style={styles.rowBetween}>
                 <Text style={styles.sectionTitle}>CS Marketplace</Text>
@@ -6249,7 +6233,7 @@ function MainApp({ sharedContent }) {
             </View>
           )}
 
-          {activeSection === 'marketplace' && selectedListing && (
+          {activeSection === 'marketplace' && adult && selectedListing && (
             <View>
               <View style={styles.rowBetween}>
                 <TouchableOpacity style={styles.backBtn} onPress={closeListingDetail}>
@@ -6303,6 +6287,7 @@ function MainApp({ sharedContent }) {
                   </ScrollView>
                 )}
                 <Text style={[styles.postBody, { marginTop: 8 }]}>{selectedListing.description}</Text>
+                {access.photos&&<Media key={selectedListing.id} purpose="listing" subject={selectedListing.id} upload={selectedListing.seller_id===activeUserId}/>}
 
                 {(() => {
                   const seller = getAuthorInfo(selectedListing.seller_id);
@@ -6434,7 +6419,10 @@ function MainApp({ sharedContent }) {
           )}
 
           {/* SECTION 6: DISCUSSIONS WITH EMOJI REACTIONS & THREADED REPLIES */}
-          {activeSection === 'forums' && !selectedChannel && (
+          {activeSection==='forums'&&!adult&&(!junior||!access.community)&&<Text style={styles.cardSub}>Discussions are available to eligible signed-in members.</Text>}
+          {activeSection==='forums'&&junior&&access.community&&selectedChannel&&
+            <JuniorSpace photos={access.photos} club={selectedChannel.scope==='club'} key={selectedChannel.id} channel={selectedChannel.id} report={setReportTarget} back={()=>setSelectedChannel(null)}/>}
+          {activeSection === 'forums' && (adult||(junior&&access.community)) && !selectedChannel && (
             <View>
               <Text style={styles.sectionTitle}>Discussions</Text>
               {visibleChannels.map((ch) => {
@@ -6461,14 +6449,14 @@ function MainApp({ sharedContent }) {
             </View>
           )}
 
-          {activeSection === 'forums' && selectedChannel && !canAccessChannel(selectedChannel) && (
+          {activeSection === 'forums' && adult && selectedChannel && !canAccessChannel(selectedChannel) && (
             <TouchableOpacity style={styles.card} onPress={() => navigateToSection('forums')}>
               <Text style={styles.cardTitle}>Club members only</Text>
               <Text style={styles.backBtnText}>← Back to Discussions</Text>
             </TouchableOpacity>
           )}
 
-          {activeSection === 'forums' && selectedChannel && canAccessChannel(selectedChannel) && !selectedThread && (
+          {activeSection === 'forums' && adult && selectedChannel && canAccessChannel(selectedChannel) && !selectedThread && (
             <View>
               <TouchableOpacity style={styles.backBtn} onPress={() => navigateToSection('forums')}>
                 <Text style={styles.backBtnText}>← Back to Channels</Text>
@@ -6621,7 +6609,7 @@ function MainApp({ sharedContent }) {
             </View>
           )}
 
-          {activeSection === 'forums' && selectedChannel && canAccessChannel(selectedChannel) && selectedThread && (
+          {activeSection === 'forums' && adult && selectedChannel && canAccessChannel(selectedChannel) && selectedThread && (
             <View>
               <View style={styles.rowBetween}>
                 <TouchableOpacity style={styles.backBtn} onPress={closeDiscussionThread}>
@@ -6642,6 +6630,7 @@ function MainApp({ sharedContent }) {
               </View>
 
               <Text style={styles.sectionTitle}>{selectedThread.title}</Text>
+              {access.photos&&selectedChannel.scope==='club'&&<Media key={selectedThread.id} purpose="thread" subject={selectedThread.id} upload={selectedThread.author_id===activeUserId}/>}
               {!isGuest && (selectedThread.author_id === session?.user?.id || isGlobalAdmin) && (
                 <TouchableOpacity style={{ marginBottom: 10 }} onPress={() => handleDeleteThread(selectedThread)}>
                   <Text style={styles.cardSub}>🗑 Delete this post</Text>
@@ -6831,6 +6820,7 @@ function MainApp({ sharedContent }) {
           {activeSection === 'settings' && settingsSubPage === 'menu' && (
             <View>
               <Text style={styles.sectionTitle}>Settings & Support</Text>
+              <Support/>
 
               <TouchableOpacity style={styles.card} onPress={() => setSettingsSubPage('profile')}>
                 <View style={styles.rowBetween}>
@@ -6909,6 +6899,7 @@ function MainApp({ sharedContent }) {
                 <Text style={styles.backBtnText}>← Back to Settings</Text>
               </TouchableOpacity>
               <Text style={styles.sectionTitle}>Profile & Club Memberships</Text>
+              {access.photos&&activeUserId&&<Media purpose="profile" subject={activeUserId} upload/>}
               {isGuest ? (
                 <View style={styles.card}>
                   <Text style={styles.cardSub}>Sign in or register to manage your profile.</Text>
@@ -7156,49 +7147,14 @@ function MainApp({ sharedContent }) {
                 <Text style={styles.cardTag}>DIRECT CONTACT</Text>
                 <Text style={styles.cardTitle}>Need Help or Club Verification?</Text>
                 <Text style={styles.cardSub}>Email SevenThree Hub directly at {SUPPORT_EMAIL}.</Text>
-                <TouchableOpacity style={styles.primaryBtn} onPress={handleContactSupport}>
+                <TouchableOpacity style={styles.primaryBtn} onPress={()=>contactSupport()}>
                   <Text style={styles.primaryBtnText}>✉️ Email {SUPPORT_EMAIL}</Text>
                 </TouchableOpacity>
               </View>
             </View>
           )}
 
-          {activeSection==='moderation'&&canModerate&&!isGuest&&(<View><Text style={styles.sectionTitle}>Moderation</Text>              <View style={styles.card}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.cardTag}>⚑ REPORTS ({adminReports.length})</Text>
-                  <TouchableOpacity onPress={fetchAdminReports}>
-                    <Text style={styles.backBtnText}>↻ Refresh</Text>
-                  </TouchableOpacity>
-                </View>
-                {adminReports.length === 0 ? (
-                  <Text style={[styles.cardSub, { marginTop: 6 }]}>No open reports.</Text>
-                ) : (
-                  adminReports.map((r) => (
-                    <View key={r.id} style={styles.adminMemberBox}>
-                      <Text style={styles.membershipClub}>
-                        {r.content_type.replace(/_/g, ' ')} • {r.reason}
-                      </Text>
-                      <Text style={[styles.cardSub, { marginTop: 2 }]}>
-                        Reported by {getAuthorInfo(r.reporter_id).name}
-                        {r.reported_user_id ? ` • about ${getAuthorInfo(r.reported_user_id).name}` : ''}
-                      </Text>
-                      {r.content_preview ? (
-                        <Text style={[styles.postBody, { fontSize: 13, marginTop: 4 }]}>{r.content_preview}</Text>
-                      ) : null}
-                      <View style={[styles.rolePickRow, { marginTop: 8 }]}>
-                        <TouchableOpacity style={styles.smallOrangeBtn} disabled={!!resolvingReport} onPress={() => reviewReportRemoval(r)}>
-                          <Text style={styles.smallOrangeBtnText}>Remove content</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity style={styles.chip} disabled={!!resolvingReport} onPress={() => resolveReport(r, false)}>
-                          <Text style={styles.chipText}>Dismiss</Text>
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-                  ))
-                )}
-              </View>
-
-</View>)}
+          {activeSection==='moderation'&&canModerate&&!isGuest&&(<View><Text style={styles.sectionTitle}>Moderation</Text><CaseReview reports={adminReports} refresh={fetchAdminReports} platform={hasGrant('moderate_content')}/></View>)}
           {activeSection==='delegated_admin' && !isGuest && <View>
             <Text accessibilityRole="header" style={styles.sectionTitle}>My admin tools</Text>
             {!ownGrants.length && <Text style={styles.cardSub}>You currently have no delegated permissions.</Text>}
@@ -7282,41 +7238,7 @@ function MainApp({ sharedContent }) {
                 <Text style={styles.cardTitle}>{title}</Text><Text style={styles.cardSub}>{description}</Text>
               </TouchableOpacity>)}
 
-              {adminPage === 'Moderation' && <View style={styles.card}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.cardTag}>⚑ REPORTS ({adminReports.length})</Text>
-                  <TouchableOpacity onPress={fetchAdminReports}>
-                    <Text style={styles.backBtnText}>↻ Refresh</Text>
-                  </TouchableOpacity>
-                </View>
-                {adminReports.length === 0 ? (
-                  <Text style={[styles.cardSub, { marginTop: 6 }]}>No open reports.</Text>
-                ) : (
-                  adminReports.map((r) => (
-                    <View key={r.id} style={styles.adminMemberBox}>
-                      <Text style={styles.membershipClub}>
-                        {r.content_type.replace(/_/g, ' ')} • {r.reason}
-                      </Text>
-                      <Text style={[styles.cardSub, { marginTop: 2 }]}>
-                        Reported by {getAuthorInfo(r.reporter_id).name}
-                        {r.reported_user_id ? ` • about ${getAuthorInfo(r.reported_user_id).name}` : ''}
-                      </Text>
-                      {r.content_preview ? (
-                        <Text style={[styles.postBody, { fontSize: 13, marginTop: 4 }]}>{r.content_preview}</Text>
-                      ) : null}
-                      <View style={[styles.rolePickRow, { marginTop: 8 }]}>
-                        <TouchableOpacity style={styles.smallOrangeBtn} disabled={!!resolvingReport} onPress={() => reviewReportRemoval(r)}>
-                          <Text style={styles.smallOrangeBtnText}>Remove content</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity style={styles.chip} disabled={!!resolvingReport} onPress={() => resolveReport(r, false)}>
-                          <Text style={styles.chipText}>Dismiss</Text>
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-                  ))
-                )}
-              </View>}
-
+              {adminPage === 'Moderation' && <CaseReview reports={adminReports} refresh={fetchAdminReports} platform={hasGrant('moderate_content')}/>}
               {adminPage === 'Suggestions' && <View style={styles.card}>
                 <View style={styles.rowBetween}>
                   <Text style={styles.cardTag}>💡 USER SUGGESTIONS</Text>
@@ -7476,9 +7398,10 @@ function MainApp({ sharedContent }) {
               </View>}
 
               {adminPage === 'Users' && <>
+              <PrivateLookup refresh={fetchPublicData}/>
               <TextInput keyboardAppearance={mode}
                 style={[styles.input, { marginBottom: 14 }]}
-                placeholder="Search users by name or email..."
+                placeholder="Search adult members by name..."
                 placeholderTextColor={BRAND.muted}
                 value={adminSearch}
                 onChangeText={setAdminSearch}
@@ -7521,6 +7444,7 @@ function MainApp({ sharedContent }) {
                 <Text style={styles.backBtnText}>← Back to All Users</Text>
               </TouchableOpacity>
               <Text style={styles.sectionTitle}>{selectedAdminUser.full_name}</Text>
+              <AccountReview key={selectedAdminUser.id} target={selectedAdminUser.id} refresh={fetchPublicData}/>
               <View style={styles.card}>
                 <Text style={styles.cardTitle}>Correct display name</Text>
                 <TextInput accessibilityLabel="Corrected display name" placeholder="Corrected display name"
@@ -7720,7 +7644,7 @@ function MainApp({ sharedContent }) {
 export default function App({ sharedContent }) {
   return (
     <SafeAreaProvider>
-      <ThemeProvider><MainApp sharedContent={sharedContent} /></ThemeProvider>
+      <ThemeProvider><Gate>{access=><MainApp access={access} sharedContent={sharedContent}/>}</Gate></ThemeProvider>
     </SafeAreaProvider>
   );
 }
