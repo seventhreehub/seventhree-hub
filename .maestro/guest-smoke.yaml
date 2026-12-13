@@ -2,14 +2,25 @@ appId: com.seventhreehub.app
 ---
 - launchApp:
     clearState: true
+- scrollUntilVisible:
+    element: ".*Isolated Phase 3.*Remote push off.*"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Continue as Guest.*"
+    direction: DOWN
+- tapOn: "Continue as Guest.*"
 - extendedWaitUntil:
-    visible: 'Continue as Guest.*'
-    timeout: 30000
-- tapOn: 'Continue as Guest.*'
-- tapOn: 'Matches'
-- assertVisible: 'Match Centre & Results'
-- tapOn: 'Past Matches.*'
-- assertVisible: 'Season'
-- tapOn: 'More'
-- tapOn: 'CS Marketplace.*'
-- assertVisible: 'For Sale.*'
+    visible: "Matches"
+    timeout: 45000
+- tapOn: "Matches"
+- assertVisible: "Match Centre & Results"
+- tapOn: "Past Matches.*"
+- assertVisible: ".*Season:.*"
+- tapOn: "More"
+- scrollUntilVisible:
+    element: "CS Marketplace.*"
+    direction: DOWN
+- tapOn: "CS Marketplace.*"
+- assertVisible: "Marketplace is available to eligible signed-in members.*"
+- assertNotVisible: "For Sale.*"

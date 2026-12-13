@@ -1,0 +1,82 @@
+name: Isolated Android guest trial
+on:
+  push:
+    branches: [qa/android-emulator-trial]
+permissions:
+  contents: read
+jobs:
+  guest:
+    if: github.repository == 'seventhreehub/seventhree-hub' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      EXPO_NO_DOTENV: '1'
+      EXPO_NO_TELEMETRY: '1'
+      MAESTRO_CLI_NO_ANALYTICS: '1'
+      EXPO_PUBLIC_PHASE3_TEST: '1'
+      SEVENTHREE_TEST_SUPABASE_REF: djinsuxoqmbuxorfiqzd
+      EXPO_PUBLIC_PHASE3_SUPABASE_URL: https://djinsuxoqmbuxorfiqzd.supabase.co
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Check acceleration and build tools
+        run: |
+          test -c /dev/kvm
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          df -h .
+      - name: Check project and isolation
+        run: |
+          emulator -accel-check
+          npm ci
+          node --test tests/phase3-build.test.cjs tests/supabase-selection.test.cjs
+      - name: Build ephemeral x86_64 APK with the Expo template test key
+        env:
+          EAS_BUILD_PROFILE: phase3-android-smoke
+          EAS_BUILD_PLATFORM: android
+          EXPO_PUBLIC_PHASE3_SUPABASE_ANON_KEY: sb_publishable_offline_fixture_only
+          NODE_ENV: production
+        run: |
+          [[ "$EXPO_PUBLIC_PHASE3_SUPABASE_ANON_KEY" =~ ^sb_publishable_[a-zA-Z0-9_-]+$ ]]
+          node scripts/check-eas-test-backend.cjs
+          ./node_modules/.bin/expo prebuild --platform android --no-install
+          cd android
+          ./gradlew --no-daemon --max-workers=2 :app:assembleRelease -PreactNativeArchitectures=x86_64
+          test -s app/build/outputs/apk/release/app-release.apk
+      - name: Prepare ephemeral Android 15 device
+        run: |
+          curl -fsSL --retry 2 https://github.com/mobile-dev-inc/Maestro/releases/download/cli-2.13.0/maestro.zip -o "$RUNNER_TEMP/maestro.zip"
+          echo "ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff  $RUNNER_TEMP/maestro.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/maestro/bin/maestro"
+          image="system-images;android-35;default;x86_64"
+          sdkmanager "$image" </dev/null
+          echo no | avdmanager create avd -n hub -k "$image"
+      - name: Boot, install and test without publishing artefacts
+        run: |
+          emulator -avd hub -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -accel on > "$RUNNER_TEMP/boot.log" 2>&1 &
+          trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
+          timeout 240 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done'
+          adb shell input keyevent 82
+          adb shell svc wifi disable
+          adb shell svc data disable
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb install android/app/build/outputs/apk/release/app-release.apk
+          echo "Emulator booted and APK installed"
+          timeout 300 "$RUNNER_TEMP/maestro/bin/maestro" test .maestro/guest-smoke.yaml > "$RUNNER_TEMP/guest.log" 2>&1 || {
+            grep -Ei 'FAILED|COMPLETED|Assertion is false|not found|Exception' "$RUNNER_TEMP/guest.log" | tail -20 || true
+            exit 1
+          }
+          echo "Android guest flow passed"
