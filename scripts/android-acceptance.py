@@ -6,6 +6,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 import time
+import re
+import xml.etree.ElementTree as ET
 
 APP = "com.seventhreehub.app"
 ROLES = ("member","secretary","regional","australia","scorekeeper","global")
@@ -35,6 +37,32 @@ def login(role):
         {"inputText":user["password"]},"hideKeyboard",
         {"tapOn":{"text":"Sign In","index":1}},see("Matches"),see(".*Isolated Phase 3.*Remote push off.*"),
         see("Welcome back.*"),"waitForAnimationToEnd"]
+def probe_player(provider):
+    # Optional visual evidence only. Never guess coordinates or act on consent prompts.
+    try:
+        subprocess.run(["adb","shell","uiautomator","dump","/sdcard/player.xml"],
+            check=True,capture_output=True,timeout=12)
+        tree=ET.fromstring(subprocess.check_output(["adb","exec-out","cat","/sdcard/player.xml"],timeout=8))
+        targets=[]
+        for node in tree.iter("node"):
+            if node.get("package")!=APP or node.get("enabled")!="true":
+                continue
+            if any(node.get(key,"").strip().lower() in ("play","play video","play video (k)","play (k)")
+                   for key in ("text","content-desc")):
+                x,y,r,b=map(int,re.findall(r"-?\d+",node.get("bounds","")))
+                if 0<=x<r<=1080 and 300<y<b<1930:
+                    targets.append(((x+r)//2,(y+b)//2))
+        if len(targets)!=1:
+            print(provider,"no unique visible Play control")
+            return
+        subprocess.run(["adb","shell","input","tap",*map(str,targets[0])],check=True,timeout=8)
+        for i in (1,2):
+            time.sleep(7)
+            frame=subprocess.check_output(["adb","exec-out","screencap","-p"],timeout=15)
+            (evidence/f"{provider}-probe-{i}.png").write_bytes(frame)
+    except (subprocess.SubprocessError,ValueError,ET.ParseError):
+        print(provider,"playback probe unavailable")
+
 def case(name,steps):
     with tempfile.TemporaryDirectory(dir=tmp) as work:
         capture = steps[-1].get("captureAfter") if isinstance(steps[-1],dict) else None
@@ -43,8 +71,12 @@ def case(name,steps):
         path=Path(work)/"flow.yaml"
         path.write_text("appId: "+APP+"\n---\n"+json.dumps(steps,ensure_ascii=False))
         try:
-            run=subprocess.run([str(tmp/"maestro/bin/maestro"),"test","--test-output-dir",work,str(path)],
-                stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=210,cwd=work)
+            command=[str(tmp/"maestro/bin/maestro"),"test","--test-output-dir",work,str(path)]
+            run=subprocess.run(command,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=210,cwd=work)
+            if name=="registration" and run.returncode and b"COMPLETED" not in run.stdout:
+                print("First cold launch completed zero steps. Retrying once.",flush=True)
+                time.sleep(5)
+                run=subprocess.run(command,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=210,cwd=work)
             ok=run.returncode==0
             if not ok:
                 # Report only the step number, never login parameters, logs or UI trees.
@@ -58,6 +90,8 @@ def case(name,steps):
             ok=frame.startswith(b"\x89PNG\r\n\x1a\n")
             if ok:
                 (evidence/(capture+".png")).write_bytes(frame)
+                if capture in ("youtube","instagram"):
+                    probe_player(capture)
         if not ok:
             failures.append(name)
             if not name.endswith(("-login","-logout")) and name not in ("recovery","registration"):
