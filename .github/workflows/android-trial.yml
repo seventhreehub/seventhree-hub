@@ -66,8 +66,6 @@ jobs:
               echo 'Android boot complete'
               adb shell settings put system screen_off_timeout 3600000
               adb shell svc power stayon true
-              adb shell svc wifi disable
-              adb shell svc data disable
               exit 0
             fi
             sleep 3
@@ -113,11 +111,9 @@ jobs:
           cd android
           ./gradlew -Porg.gradle.java.installations.auto-download=false --no-daemon --max-workers=2 :app:assembleRelease -PreactNativeArchitectures=x86_64
           test -s app/build/outputs/apk/release/app-release.apk
-      - name: Install and test on the offline emulator
+      - name: Install and test guest UI with rejected test key
         run: |
           adb shell input keyevent 82
-          adb shell svc wifi disable
-          adb shell svc data disable
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
           adb shell wm size 1080x2280
@@ -125,6 +121,7 @@ jobs:
           adb install android/app/build/outputs/apk/release/app-release.apk
           echo "Emulator booted and APK installed"
           mkdir -p evidence .maestro/evidence
+          test "$(curl --max-time 15 -s -o /dev/null -w "%{http_code}" -H "apikey: sb_publishable_offline_fixture_only" "$EXPO_PUBLIC_PHASE3_SUPABASE_URL/rest/v1/")" = 401
           collect() {
             adb exec-out screencap -p > evidence/final.png
             find "$HOME/.maestro/tests" .maestro "$RUNNER_TEMP/maestro-output" -type f -name '*.png' -exec cp {} evidence/ \; 2>/dev/null || true
@@ -139,7 +136,7 @@ jobs:
           }
           tail -25 "$RUNNER_TEMP/guest.log"
           echo "Android guest flow passed"
-      - name: Encrypt only offline QA screenshots
+      - name: Encrypt QA screenshots
         if: always() && hashFiles('evidence/*.png') != ''
         run: |
           cat > "$RUNNER_TEMP/viewer.pem" <<'CERT'
