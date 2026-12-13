@@ -38,7 +38,9 @@ jobs:
           df -h .
       - name: Check project and isolation
         run: |
-          emulator -accel-check
+          sdkmanager "emulator" "platform-tools" "system-images;android-35;default;x86_64" </dev/null
+          test -x "$ANDROID_HOME/emulator/emulator"
+          "$ANDROID_HOME/emulator/emulator" -accel-check
           npm ci
           node --test tests/phase3-build.test.cjs tests/supabase-selection.test.cjs
       - name: Build ephemeral x86_64 APK with the Expo template test key
@@ -61,7 +63,6 @@ jobs:
           unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
           chmod +x "$RUNNER_TEMP/maestro/bin/maestro"
           image="system-images;android-35;default;x86_64"
-          sdkmanager "$image" </dev/null
           echo no | avdmanager create avd -n hub -k "$image"
       - name: Boot, install and test without publishing artefacts
         run: |
