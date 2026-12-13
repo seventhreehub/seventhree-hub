@@ -10,7 +10,7 @@ Run `npm ci` then `npm run start:phase3`. If prompted use only the Phase 3 Test 
 
 ## 1 · Club officer display
 
-- [ ] As a guest open Menu → Club Directory → United Kingdom → North & Scotland → QA Alder Vale CSC. Check **Jo Taylor** under Club Secretary. Repeat signed in as **Sam Brooks** (scorekeeper). Both should load without errors or an account identifier. No manager is expected here.
+- [ ] As a guest open Menu → Club Directory → United Kingdom → North & Scotland → QA Alder Vale CSC → **Club information**. Check **Jo Taylor** under Club Secretary. Repeat signed in as **Sam Brooks** (scorekeeper). Both should load without errors or an account identifier. No manager is expected here.
 
 This checks display only. Database permissions for the hidden account identifier were checked separately. A club contact field is separate.
 

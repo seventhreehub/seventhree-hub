@@ -2,11 +2,11 @@
 
 **No action needed to repeat owner acceptance.** [Release evidence](release/README.md) · [Accepted build](OWNER_SIGNOFF_2026-12-12.md). Resolve these items together when ready.
 
-0. **Now.** Run only the [two privacy checks](release/PRIVACY_SPOT_CHECK.md) on #21. Review the [13–17 proposal](release/JUNIOR_PROPOSAL.md) before any junior development. No broader retest.
-1. **Publisher and funding.** Confirm the legal controller, Apple publisher, authorised account holder, CSF role, fee waiver and any existing Play Console access. Keep donations independent and out of store beta pending review. Stop before any expense.
-2. **Tester access.** Confirm an Android volunteer and a private group of verified adults aged 18+ using fictional information only. Agree the pilot window, restricted registration and individual test accounts. Keep junior enrolment out until safeguarding controls are approved. No owner credentials shared.
-3. **Safety and privacy.** Confirm the safeguarding contact, moderator cover, support hours, age policy, retention and privacy wording. Verify the public support and deletion routes. Complete the controller and children's privacy review before allowing real user data.
-4. **Build and release gates.** Confirm signing access, free build quota and intended channels. Separately authorise signed builds, any real push trial, uploads and invitations. Hold invitations through the [database](release/ADVISOR_REVIEW.md), [policy](release/SOURCES.md) and native gates. Production access, backups, cleanup, merge, spending and deployment require explicit approval.
+1. **Now.** Run only the [two privacy checks](release/PRIVACY_SPOT_CHECK.md) on #21. Review the [13–17 proposal](release/JUNIOR_PROPOSAL.md) before any junior development. No broader retest.
+2. **Publisher and funding.** Confirm the legal controller, Apple publisher, authorised account holder, CSF role, fee waiver and any existing Play Console access. Keep donations independent and out of store beta pending review. Stop before any expense.
+3. **Tester access.** Confirm an Android volunteer and a private group of verified adults aged 18+ using fictional information only. Agree the pilot window, restricted registration and individual test accounts. Keep junior enrolment out until safeguarding controls are approved. No owner credentials shared.
+4. **Safety and privacy.** Confirm the safeguarding contact, moderator cover, support hours, age policy, retention and privacy wording. Verify the public support and deletion routes. Complete the controller and children's privacy review before allowing real user data.
+5. **Build and release gates.** Confirm signing access, free build quota and intended channels. Separately authorise signed builds, any real push trial, uploads and invitations. Hold invitations through the [database](release/ADVISOR_REVIEW.md), [policy](release/SOURCES.md) and native gates. Production access, backups, cleanup, merge, spending and deployment require explicit approval.
 
 ## Historical instructions only
 
