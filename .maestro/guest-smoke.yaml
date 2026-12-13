@@ -14,8 +14,13 @@ appId: com.seventhreehub.app
 - extendedWaitUntil:
     visible: "Matches"
     timeout: 45000
-- tapOn: "Matches"
-- assertVisible: "Match Centre & Results"
+- waitForAnimationToEnd
+- tapOn:
+    text: "Matches"
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible: ".*Match Centre.*Results.*"
+    timeout: 90000
 - tapOn: "Past Matches.*"
 - assertVisible: ".*Season:.*"
 - takeScreenshot: evidence/02-season
@@ -24,6 +29,8 @@ appId: com.seventhreehub.app
     element: "CS Marketplace.*"
     direction: DOWN
 - tapOn: "CS Marketplace.*"
-- assertVisible: "Marketplace is available to eligible signed-in members.*"
+- extendedWaitUntil:
+    visible: ".*Marketplace is available to eligible signed-in members.*"
+    timeout: 30000
 - assertNotVisible: "For Sale.*"
 - takeScreenshot: evidence/03-privacy

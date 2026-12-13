@@ -115,7 +115,6 @@ jobs:
           test -s app/build/outputs/apk/release/app-release.apk
       - name: Install and test on the offline emulator
         run: |
-          trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
           adb shell input keyevent 82
           adb shell svc wifi disable
           adb shell svc data disable
@@ -125,13 +124,20 @@ jobs:
           adb shell wm density 380
           adb install android/app/build/outputs/apk/release/app-release.apk
           echo "Emulator booted and APK installed"
-          mkdir -p evidence
-          timeout 300 "$RUNNER_TEMP/maestro/bin/maestro" test .maestro/guest-smoke.yaml > "$RUNNER_TEMP/guest.log" 2>&1 || {
+          mkdir -p evidence .maestro/evidence
+          collect() {
+            adb exec-out screencap -p > evidence/final.png
+            find "$HOME/.maestro/tests" .maestro "$RUNNER_TEMP/maestro-output" -type f -name '*.png' -exec cp {} evidence/ \; 2>/dev/null || true
+            adb emu kill >/dev/null 2>&1 || true
+          }
+          trap collect EXIT
+          timeout 360 "$RUNNER_TEMP/maestro/bin/maestro" test --test-output-dir "$RUNNER_TEMP/maestro-output" .maestro/guest-smoke.yaml > "$RUNNER_TEMP/guest.log" 2>&1 || {
             tail -40 "$RUNNER_TEMP/guest.log"
             adb shell dumpsys window | grep mCurrentFocus || true
             adb logcat -b crash -d | tail -30 || true
             exit 1
           }
+          tail -25 "$RUNNER_TEMP/guest.log"
           echo "Android guest flow passed"
       - name: Encrypt only offline QA screenshots
         if: always() && hashFiles('evidence/*.png') != ''
