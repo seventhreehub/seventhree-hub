@@ -1,5 +1,7 @@
 # Store listing drafts · UK English
 
+See the [13 December source recheck](SOURCES.md) for updated availability and open policy checks.
+
 Keep private. Use the following copy only after the corresponding release services have passed review.
 
 | Field | Draft |

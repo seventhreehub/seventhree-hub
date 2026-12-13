@@ -1,5 +1,9 @@
 # SevenThree Hub status
 
+## Safeguarding review · 13 December 2026
+
+#19 remains frozen and accepted. #21 approved for [two owner checks](release/PRIVACY_SPOT_CHECK.md), both pending. [Isolated database review](release/ADVISOR_REVIEW.md) and [junior proposal](release/JUNIOR_PROPOSAL.md) ready for review. Verified 18+ only with fictional data for any future private pilot. No distribution or implementation approval.
+
 ## Isolated beta safety candidate · 12 December 2026
 
 [Preparation and evidence](release/README.md). No external release. Separate candidate for bilateral Marketplace protection, immediate cache clearing and restricted public officer fields. Two isolated migrations applied. 72 Node tests passed. Native checks, policy review and [owner gates](OWNER_TODO.md) remain. The following acceptance evidence applies to the frozen parent.
