@@ -1,4 +1,4 @@
-name: Android acceptance
+name: Android UI checks (see role coverage)
 on:
   push:
     branches: [qa/android-acceptance]
@@ -6,6 +6,7 @@ permissions:
   contents: read
 jobs:
   acceptance:
+    name: ${{ github.ref_name }} Android UI
     if: github.repository == 'seventhreehub/seventhree-hub' && github.event.repository.private == false
     runs-on: ubuntu-24.04
     timeout-minutes: 50
@@ -134,12 +135,16 @@ jobs:
           umask 077
           trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
           python scripts/android-acceptance.py
-      - name: Require role coverage
+      - name: Record role coverage
         if: always()
         env:
           ENABLED: ${{ secrets.ANDROID_PHASE3_QA != '' }}
         run: |
-          [[ "$ENABLED" == true ]] || { echo "Role checks blocked. Private input missing."; exit 1; }
+          if [[ "$ENABLED" != true ]]; then
+            echo "::warning::Guest navigation only. Signed-in acceptance blocked by missing secret."
+            echo "### Partial run. No private input, signed-in acceptance blocked." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
       - name: Encrypt QA screenshots
         if: always() && hashFiles('evidence/*.png') != ''
         run: |

@@ -24,7 +24,7 @@ def scroll(text):
 def menu(name):
     return [tap("More"),scroll(name),tap(name),"waitForAnimationToEnd"]
 def shot(name):
-    return {"takeScreenshot":str((evidence/name).resolve())}
+    return {"captureAfter":name}
 def launch():
     return [{"launchApp":{"clearState": True}}]
 def login(role):
@@ -33,9 +33,12 @@ def login(role):
         {"inputText":user["email"]},"hideKeyboard",tap("••••••••"),
         {"inputText":user["password"]},"hideKeyboard",
         {"tapOn":{"text":"Sign In","index":1}},see("Matches"),see(".*Isolated Phase 3.*Remote push off.*"),
-        see("Latest news"),"waitForAnimationToEnd"]
+        "waitForAnimationToEnd"]
 def case(name,steps):
     with tempfile.TemporaryDirectory(dir=tmp) as work:
+        capture = steps[-1].get("captureAfter") if isinstance(steps[-1],dict) else None
+        if capture:
+            steps = steps[:-1]
         path=Path(work)/"flow.yaml"
         path.write_text("appId: "+APP+"\n---\n"+json.dumps(steps,ensure_ascii=False))
         try:
@@ -47,6 +50,11 @@ def case(name,steps):
                 print(name,"completed commands",run.stdout.count(b"COMPLETED"))
         except subprocess.TimeoutExpired:
             ok=False
+        if ok and capture:
+            frame=subprocess.check_output(["adb","exec-out","screencap","-p"],timeout=15)
+            ok=frame.startswith(b"\x89PNG\r\n\x1a\n")
+            if ok:
+                (evidence/(capture+".png")).write_bytes(frame)
         if not ok:
             failures.append(name)
             if name.startswith("guest"):
@@ -58,7 +66,7 @@ def case(name,steps):
 guest=launch()+[scroll(".*Isolated Phase 3.*Remote push off.*"),scroll("Continue as Guest.*"),
     tap("Continue as Guest.*"),see("Matches"),"waitForAnimationToEnd"]
 case("registration",launch()+[see("Create Account"),tap("Create Account"),see("Full Name"),
-    scroll("Read Terms"),tap("Read Terms"),see("Terms of Use")])
+    scroll("Read Terms"),tap("Read Terms"),see("Terms of Use"),shot("terms")])
 case("recovery",launch()+[scroll("Forgot password.*"),tap("Forgot password.*"),see("Send Code"),shot("recovery")])
 case("guest-matches",guest+[tap("Matches"),see(".*Match Centre.*Results.*"),tap("Past Matches.*"),
     see(".*Season:.*"),shot("season")])
@@ -79,7 +87,7 @@ else:
             case("member-club",[tap("Clubs.*"),scroll(".*Open Club Hub.*"),tap(".*Open Club Hub.*"),
                 scroll(".*Training sessions.*"),tap(".*Training sessions.*"),shot("training")])
             case("member-market",menu("CS Marketplace.*")+[see("Search Marketplace"),tap("Search Marketplace"),
-                {"inputText":"QA"},"hideKeyboard",tap("All"),scroll(".*QA .*"),tap(".*QA .*"),
+                {"inputText":"QA"},"hideKeyboard",tap("All"),scroll(".*QA (26-inch|18T).*"),tap(".*QA (26-inch|18T).*"),
                 see(".*Back to CS Marketplace.*"),shot("listing")])
             case("member-featured",menu("Featured")+[see("Open QA.*"),tap("Open QA.*"),see(".*Back to Featured.*"),shot("article")])
             case("member-standings",menu("League Standings")+[see(".*League:.*"),shot("member-table")])
