@@ -97,10 +97,14 @@ jobs:
               }
           }
           beforeSettings { s ->
+              s.pluginManagement.repositories.maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+              s.pluginManagement.repositories.google()
+              s.pluginManagement.repositories.gradlePluginPortal()
               mirror(s.pluginManagement.repositories)
               mirror(s.dependencyResolutionManagement.repositories)
           }
           beforeProject { p ->
+              p.buildscript.repositories.maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
               mirror(p.buildscript.repositories)
               mirror(p.repositories)
           }
