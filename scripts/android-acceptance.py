@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 
 APP = "com.seventhreehub.app"
 ROLES = ("member","secretary","regional","australia","scorekeeper","global")
@@ -19,8 +20,8 @@ def tap(text):
     return {"tapOn": text}
 def see(text):
     return {"extendedWaitUntil":{"visible": text,"timeout": 35000}}
-def scroll(text):
-    return {"scrollUntilVisible":{"element":text,"direction":"DOWN","timeout":20000,"visibilityPercentage":50}}
+def scroll(text,direction="DOWN"):
+    return {"scrollUntilVisible":{"element":text,"direction":direction,"timeout":20000,"visibilityPercentage":50}}
 def menu(name):
     return [tap("More"),scroll(name),tap(name),"waitForAnimationToEnd"]
 def shot(name):
@@ -51,6 +52,8 @@ def case(name,steps):
         except subprocess.TimeoutExpired:
             ok=False
         if ok and capture:
+            if capture in ("youtube","instagram"):
+                time.sleep(8)  # Allow provider responses to appear in the private evidence.
             frame=subprocess.check_output(["adb","exec-out","screencap","-p"],timeout=15)
             ok=frame.startswith(b"\x89PNG\r\n\x1a\n")
             if ok:
@@ -92,13 +95,15 @@ else:
                 {"tapOn":{"point":"43%,61%"}},
                 see(".*Back to CS Marketplace.*"),scroll("Questions & Offers.*"),shot("listing")])
             case("member-featured",menu("Featured")+[scroll("Open QA Match day at Alder Vale"),tap("Open QA Match day at Alder Vale"),see(".*Back to Featured.*"),shot("article")])
-            case("member-youtube",menu("Featured")+[scroll("Open 2025 World Championship Final.*"),
-                tap("Open 2025 World Championship Final.*"),scroll("Open on YouTube"),
-                see("Load YouTube player"),tap("Load YouTube player"),scroll("Close player"),
+            case("member-youtube",[scroll(".*Back to Featured.*","UP"),tap(".*Back to Featured.*"),
+                see("Featured"),scroll("Open 2025 World Championship Final.*"),
+                tap("Open 2025 World Championship Final.*"),scroll("Load YouTube player"),
+                see("Load YouTube player"),tap("Load YouTube player"),scroll("Close player"),scroll("Open on YouTube"),
                 {"waitForAnimationToEnd":{"timeout":5000}},shot("youtube")])
-            case("member-instagram",menu("Featured")+[scroll("Open Cycle Speedway with Harleigh Rochester"),
+            case("member-instagram",[scroll(".*Back to Featured.*","UP"),tap(".*Back to Featured.*"),
+                see("Featured"),scroll("Open Cycle Speedway with Harleigh Rochester"),
                 tap("Open Cycle Speedway with Harleigh Rochester"),scroll("Load Instagram player"),
-                tap("Load Instagram player"),scroll("Close player"),"waitForAnimationToEnd",shot("instagram")])
+                tap("Load Instagram player"),scroll("Close player"),scroll("Open on Instagram"),"waitForAnimationToEnd",shot("instagram")])
             case("member-standings",menu("League Standings")+[see(".*League:.*"),tap(".*League:.*"),
                 scroll("QA Winter Test League"),tap("QA Winter Test League"),see(".*QA Alder Vale A.*"),shot("member-table")])
             case("member-championship",[tap("Matches"),see("Upcoming"),scroll("December 2026, [0-9]+ matches"),
