@@ -53,11 +53,29 @@ jobs:
           [[ "$EXPO_PUBLIC_PHASE3_SUPABASE_ANON_KEY" =~ ^sb_publishable_[a-zA-Z0-9_-]+$ ]]
           node scripts/check-eas-test-backend.cjs
           ./node_modules/.bin/expo prebuild --platform android --no-install
-          # Runner already provides the required Java 17. Skip remote JDK provisioning.
-          java -version
-          sed -i '/^plugins { id("org.gradle.toolchains.foojay-resolver-convention")/d' node_modules/@react-native/gradle-plugin/settings.gradle.kts
+          # Use Google's Central mirror on shared runners. Preserve Google and plugin repositories.
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/central.gradle <<'GRADLE'
+          def mirror = { repos ->
+              repos.all { repo ->
+                  if (repo instanceof org.gradle.api.artifacts.repositories.MavenArtifactRepository &&
+                      repo.url.host == 'repo.maven.apache.org') {
+                      repo.setUrl('https://maven-central.storage-download.googleapis.com/maven2/')
+                  }
+              }
+          }
+          beforeSettings { s ->
+              mirror(s.pluginManagement.repositories)
+              mirror(s.dependencyResolutionManagement.repositories)
+          }
+          beforeProject { p ->
+              mirror(p.buildscript.repositories)
+              mirror(p.repositories)
+          }
+          GRADLE
+          curl -sSL -o /dev/null -w "Central response %{http_code}\n" https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/jvm/org.jetbrains.kotlin.jvm.gradle.plugin/2.2.0/org.jetbrains.kotlin.jvm.gradle.plugin-2.2.0.pom
           cd android
-          ./gradlew -Porg.gradle.java.installations.auto-download=false --no-daemon --max-workers=2 :app:assembleRelease -PreactNativeArchitectures=x86_64
+          ./gradlew --info -Porg.gradle.java.installations.auto-download=false --no-daemon --max-workers=2 :app:assembleRelease -PreactNativeArchitectures=x86_64
           test -s app/build/outputs/apk/release/app-release.apk
       - name: Prepare ephemeral Android 15 device
         run: |
