@@ -33,7 +33,7 @@ def login(role):
         {"inputText":user["email"]},"hideKeyboard",tap("••••••••"),
         {"inputText":user["password"]},"hideKeyboard",
         {"tapOn":{"text":"Sign In","index":1}},see("Matches"),see(".*Isolated Phase 3.*Remote push off.*"),
-        "waitForAnimationToEnd"]
+        see("Welcome back.*"),"waitForAnimationToEnd"]
 def case(name,steps):
     with tempfile.TemporaryDirectory(dir=tmp) as work:
         capture = steps[-1].get("captureAfter") if isinstance(steps[-1],dict) else None
@@ -57,7 +57,7 @@ def case(name,steps):
                 (evidence/(capture+".png")).write_bytes(frame)
         if not ok:
             failures.append(name)
-            if name.startswith("guest"):
+            if not name.endswith(("-login","-logout")) and name not in ("recovery","registration"):
                 with (evidence/(name+"-failure.png")).open("wb") as out:
                     subprocess.run(["adb","exec-out","screencap","-p"],stdout=out,timeout=10)
         print(name, "PASS" if ok else "FAIL",flush=True)
@@ -85,22 +85,42 @@ else:
             continue
         if role=="member":
             case("member-club",[tap("Clubs.*"),scroll(".*Open Club Hub.*"),tap(".*Open Club Hub.*"),
-                scroll(".*Training sessions.*"),tap(".*Training sessions.*"),shot("training")])
+                scroll(".*Training sessions.*"),tap(".*Training sessions.*"),"waitForAnimationToEnd",shot("training")])
             case("member-market",menu("CS Marketplace.*")+[see("Search Marketplace"),tap("Search Marketplace"),
-                {"inputText":"QA"},"hideKeyboard",tap("All"),scroll(".*QA (26-inch|18T).*"),tap(".*QA (26-inch|18T).*"),
-                see(".*Back to CS Marketplace.*"),shot("listing")])
-            case("member-featured",menu("Featured")+[see("Open QA.*"),tap("Open QA.*"),see(".*Back to Featured.*"),shot("article")])
-            case("member-standings",menu("League Standings")+[see(".*League:.*"),shot("member-table")])
-            case("member-championship",[tap("Matches"),see("Upcoming Matches.*"),scroll(".*, [0-9]+ matches"),
-                tap(".*, [0-9]+ matches"),scroll(".*Open championship.*"),tap(".*Open championship.*"),
+                {"inputText":"bike"},"hideKeyboard",tap("All"),see(".*QA 26-inch Cycle Speedway bike.*"),
+                # Tap the title beneath the horizontal image scroller on our fixed Pixel profile.
+                {"tapOn":{"point":"43%,61%"}},
+                see(".*Back to CS Marketplace.*"),scroll("Questions & Offers.*"),shot("listing")])
+            case("member-featured",menu("Featured")+[scroll("Open QA Match day at Alder Vale"),tap("Open QA Match day at Alder Vale"),see(".*Back to Featured.*"),shot("article")])
+            case("member-youtube",menu("Featured")+[scroll("Open 2025 World Championship Final.*"),
+                tap("Open 2025 World Championship Final.*"),scroll("Open on YouTube"),
+                see("Load YouTube player"),tap("Load YouTube player"),scroll("Close player"),
+                {"waitForAnimationToEnd":{"timeout":5000}},shot("youtube")])
+            case("member-instagram",menu("Featured")+[scroll("Open Cycle Speedway with Harleigh Rochester"),
+                tap("Open Cycle Speedway with Harleigh Rochester"),scroll("Load Instagram player"),
+                tap("Load Instagram player"),scroll("Close player"),"waitForAnimationToEnd",shot("instagram")])
+            case("member-standings",menu("League Standings")+[see(".*League:.*"),tap(".*League:.*"),
+                scroll("QA Winter Test League"),tap("QA Winter Test League"),see(".*QA Alder Vale A.*"),shot("member-table")])
+            case("member-championship",[tap("Matches"),see("Upcoming"),scroll("December 2026, [0-9]+ matches"),
+                tap("December 2026, [0-9]+ matches"),scroll(".*Open championship.*"),tap(".*Open championship.*"),
                 see("Overview"),tap("Schedule"),tap("Progression"),tap("Results"),shot("championship")])
         elif role=="secretary":
             case("secretary-membership",[tap("Clubs.*"),scroll(".*Manage Club.*"),tap(".*Manage Club.*"),
-                see("Membership requests.*"),tap("Membership requests.*"),shot("requests")])
+                see("Membership requests.*"),tap("Membership requests.*"),see("Membership requests"),shot("requests")])
         elif role=="global":
             case("global-tools",menu("Global Admin")+[see("Permissions.*"),see("Users.*"),shot("global-tools")])
-        else:
-            case(role+"-scope",[tap("More"),scroll("Sign Out"),{"assertNotVisible":"Global Admin"},shot(role+"-scope")])
+        elif role in ("regional","australia"):
+            scope = ["Manage standings"] if role=="regional" else ["QA Southern Dunes CSC","QA Banksia Park CSC"]
+            case(role+"-scope",[tap("More"),scroll("My admin tools"),{"assertNotVisible":"Global Admin"},
+                tap("My admin tools"),see("Manage fixtures")]+[see(label) for label in scope]+[shot(role+"-scope")])
+        elif role=="scorekeeper":
+            case("scorekeeper-permissions",[tap("More"),scroll("Settings & Help"),
+                {"assertNotVisible":"Global Admin"},{"assertNotVisible":"My admin tools"},tap("Settings & Help"),
+                see("Appearance & feedback"),tap("Matches"),see("Past Matches"),tap("Past Matches"),
+                scroll("December 2026, [0-9]+ matches"),tap("December 2026, [0-9]+ matches"),
+                scroll("Open QA Live Score Practice"),tap("Open QA Live Score Practice"),
+                see(".*Update Score / Report.*"),{"assertNotVisible":".*Edit Fixture.*"},
+                tap(".*Update Score / Report.*"),scroll("Scoring Mode"),shot("scoring")])
         case(role+"-logout",[tap("Account and settings"),scroll("Sign Out"),tap("Sign Out"),see("Create Account")])
 if failures:
     raise SystemExit("Failed cases: "+", ".join(failures))
