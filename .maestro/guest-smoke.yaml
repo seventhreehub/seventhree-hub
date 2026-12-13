@@ -9,6 +9,7 @@ appId: com.seventhreehub.app
 - scrollUntilVisible:
     element: "Continue as Guest.*"
     direction: DOWN
+- takeScreenshot: evidence/01-welcome
 - tapOn: "Continue as Guest.*"
 - extendedWaitUntil:
     visible: "Matches"
@@ -17,6 +18,7 @@ appId: com.seventhreehub.app
 - assertVisible: "Match Centre & Results"
 - tapOn: "Past Matches.*"
 - assertVisible: ".*Season:.*"
+- takeScreenshot: evidence/02-season
 - tapOn: "More"
 - scrollUntilVisible:
     element: "CS Marketplace.*"
@@ -24,3 +26,4 @@ appId: com.seventhreehub.app
 - tapOn: "CS Marketplace.*"
 - assertVisible: "Marketplace is available to eligible signed-in members.*"
 - assertNotVisible: "For Sale.*"
+- takeScreenshot: evidence/03-privacy

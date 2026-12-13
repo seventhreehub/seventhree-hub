@@ -50,7 +50,12 @@ jobs:
           unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
           chmod +x "$RUNNER_TEMP/maestro/bin/maestro"
           image="system-images;android-35;default;x86_64"
-          echo no | avdmanager create avd -n hub -d pixel_5 -k "$image"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          export ANDROID_USER_HOME="$HOME/.android"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -f -n hub -p "$ANDROID_AVD_HOME/hub.avd" -d pixel_5 -k "$image"
+          test -s "$ANDROID_AVD_HOME/hub.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/hub.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/hub.ini"
           "$ANDROID_HOME/emulator/emulator" -list-avds
           adb start-server
           nohup "$ANDROID_HOME/emulator/emulator" -avd hub -no-window -no-audio -no-snapshot -no-boot-anim -gpu software -feature -Vulkan -accel on -no-metrics -memory 2048 -cores 2 </dev/null > "$RUNNER_TEMP/boot.log" 2>&1 &
@@ -116,6 +121,7 @@ jobs:
           adb shell wm density 380
           adb install android/app/build/outputs/apk/release/app-release.apk
           echo "Emulator booted and APK installed"
+          mkdir -p evidence
           timeout 300 "$RUNNER_TEMP/maestro/bin/maestro" test .maestro/guest-smoke.yaml > "$RUNNER_TEMP/guest.log" 2>&1 || {
             tail -40 "$RUNNER_TEMP/guest.log"
             adb shell dumpsys window | grep mCurrentFocus || true
@@ -123,3 +129,41 @@ jobs:
             exit 1
           }
           echo "Android guest flow passed"
+      - name: Encrypt only offline QA screenshots
+        if: always() && hashFiles('evidence/*.png') != ''
+        run: |
+          cat > "$RUNNER_TEMP/viewer.pem" <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIEOTCCAqGgAwIBAgIUeQGVOBNaNuMjkwWPYHpZzGOyuG8wDQYJKoZIhvcNAQEL
+          BQAwLDEqMCgGA1UEAwwhU2V2ZW5UaHJlZSBvZmZsaW5lIFFBIHNjcmVlbnNob3Rz
+          MB4XDTI2MTIxMzE1NDIwMVoXDTM2MTIxMDE1NDIwMVowLDEqMCgGA1UEAwwhU2V2
+          ZW5UaHJlZSBvZmZsaW5lIFFBIHNjcmVlbnNob3RzMIIBojANBgkqhkiG9w0BAQEF
+          AAOCAY8AMIIBigKCAYEAj5fenQwGFRj72a6myQxR9//vNST4qZNYBSEEKTPIoFI2
+          r3u9zPiZwAN5zVhsyIcY5R2g5tsydpn6nN5VfI8s2/Iz80GvP6QYbD+pNJmwQaiM
+          SMwivKm3mmc2bNiiZGyppV1BqII1lufAEW9junhPGv8mBknyK377asVy/dinBIdI
+          pUgfDNKr7ZDrQAdYWy9bEmhCJh1z25snGWULTxs4rVeuhjv2pP+RGTU57aHHQbvn
+          iNRW2Po1YnFBjZ0ttbeKCW1ek774qv+QvfXhddAlzh/tZ2zjfSG983ixIiR6XUL/
+          ZQB4Gsg0fwiXIEMYUsRYm2IJhZL7E/iAKjKKIqz0GDtXl/V8M7uRXBtoonxLBgY5
+          /g8X6wi3jpZ1Ph8LN/tf8ViU/t8bX05p2+LX8n7taFUzhRZDM088ShsdrVo65miM
+          IR2jYgkW0Okt4ZnjsR8lLReO/ghYwX/IL+hGz6jVswjHnnf6bs0XaG1cmYCi7ZWP
+          lcEIirWBF3h24KjNUjPTAgMBAAGjUzBRMB0GA1UdDgQWBBRAZKMUveZFOP/EHuqz
+          TG/00v6PFTAfBgNVHSMEGDAWgBRAZKMUveZFOP/EHuqzTG/00v6PFTAPBgNVHRMB
+          Af8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBgQA3KEh1dRzMvUun4jarVs15jvmQ
+          HG/CdUBFfFT1vNw2ZSpIcwQeLYs/rXbS4lc+32aHpjD3xQkx3N28+U54tYz45lGB
+          ER/3Z7xNU+uXLHe5LfqWli+p6IaStMswQ87cGocaXbcolZGXcu7OLDmXer23DKPa
+          upoQrhyi/7CdE7nx/XCWOKZgZGTKJKrqTL8KTFi5bb1tIuzGIddIs4BP0UKXJyiw
+          G+LU58irTbz/J8scvIEsXNPzV3iZoFZcaeZnfdYiST81m/+bm02JijOdCJhd4iBH
+          P+Js2W9wKhuyRWSh6pj9bAFl1IV50QGo9Tp3U2+cFa94D9VHvdNO+JuPA6l0XDSS
+          bms+XmaX9/irytzddWMjstpx2XroKZIutDx3wtRfmUgkoEeZkzua289apF5RUKGZ
+          r8RHKq8GXAC/+t9oPYWTRNKUwcAk87ubkiKRgkq2G9p322KvhuVSLKcU+XZwOXoj
+          W2WjFoQfLvgCcDZEMf831RzdL5GVDUnA2s61q9Y=
+          -----END CERTIFICATE-----
+          CERT
+          tar -cf - evidence/*.png | openssl cms -encrypt -binary -aes-256-cbc -outform DER -out "$RUNNER_TEMP/offline.cms" "$RUNNER_TEMP/viewer.pem"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && hashFiles('evidence/*.png') != ''
+        with:
+          name: encrypted-guest-evidence
+          path: ${{ runner.temp }}/offline.cms
+          retention-days: 1
+          compression-level: 0
