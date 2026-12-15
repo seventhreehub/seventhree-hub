@@ -16,7 +16,7 @@ def find(label,screen):
    for n in nodes.iter('node'):
     if any(label in n.get(a,'') for a in ['text','content-desc']):
      x,y,r,b=map(int,re.findall(r'-?\d+',n.get('bounds')))
-     if b>y and r>x:return ((x+r)//2,(y+b)//2)
+     if b>y and r>x and (label!="Le Fevre" or y>300):return ((x+r)//2,(y+b)//2)
   except Exception: pass
   time.sleep(1)
  raise RuntimeError(screen)
@@ -67,5 +67,5 @@ def run():
  take()
  print(adb('emu','screenrecord','stop')[:120])
  time.sleep(2)
- if Path(path).exists(): Path(path).rename(out/'native.webm')
+ if Path(path).exists(): __import__('shutil').copyfile(path,out/'native.webm')
 run()

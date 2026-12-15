@@ -94,7 +94,7 @@ jobs:
           node scripts/check-eas-test-backend.cjs
           umask 077
           for attempt in {1..80}; do
-            if curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/qa/input-$GITHUB_RUN_ID/sample.enc" -o /tmp/sample.enc 2>/dev/null; then break; fi
+            if curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/qa/input-$GITHUB_RUN_ID/sample.enc?attempt=$attempt" -o /tmp/sample.enc 2>/dev/null; then break; fi
             sleep 10
           done
           base64 -d /tmp/sample.enc > /tmp/data.enc

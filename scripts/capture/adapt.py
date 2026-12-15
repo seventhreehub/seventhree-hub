@@ -26,3 +26,10 @@ supabase.storage.from=()=>({getPublicUrl:key=>({data:{publicUrl:sample.images[ke
 """
 s.write_text(a)
 Path('capture-data.json').write_text(json.dumps(data))
+# Suppress only the internal environment diagnostic during this isolated, non-distributed recording.
+# Do not touch navigation, colours, layout styles or any feature components.
+app=Path('App.js')
+src=app.read_text()
+banner="""      <Text style={[styles.cardSub,{textAlign:'center',paddingVertical:4}]}>Isolated Phase 3 · Remote push off</Text>"""
+assert src.count(banner)==1
+app.write_text(src.replace(banner,''))
