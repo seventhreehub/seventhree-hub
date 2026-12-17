@@ -1,3 +1,5 @@
+import {randomUUID} from 'expo-crypto';
+import {boundedMatchRequest,captureMatchRevisions,isStaleScoreError,matchHasScore,prepareScoreRequest} from './matchEdits.mjs';
 import Media, { OfficialFixturePhotos, ReplyMedia } from './src/safety/Media';
 import Support, {contactSupport} from './src/safety/Support';
 import {Gate,Registration,CaseReview,CaseReceipts,AccountReview,PrivateLookup,JuniorSpace} from './src/safety/Access';
@@ -248,6 +250,14 @@ function MainApp({ sharedContent,access }) {
   const matchFollowBusy=useRef(false);
   const matchFollowRequest=useRef(0);
   const matchResultWriteBusy=useRef(false);
+  const fixtureWriteBusy=useRef(false);
+  const fixtureCreateAttempt=useRef(null);
+  const matchEditBase=useRef(null);
+  const fixtureEditBase=useRef(null);
+  const pendingScoreSave=useRef(null);
+  const [scoreReviewReason,setScoreReviewReason]=useState('');
+  const [scoreSaveStatus,setScoreSaveStatus]=useState('');
+  const [matchConnection,setMatchConnection]=useState('checking');
   const [onlyMyClubs, setOnlyMyClubs] = useState(false);
   const [matchRemindersOn, setMatchRemindersOn] = useState(true);
 
@@ -767,6 +777,13 @@ function MainApp({ sharedContent,access }) {
         setNewThreadTitle('');
         setNewThreadFirstPost('');
         setReplyText('');
+        setEditingMatchReport(false);
+        setSavingMatchReport(false);
+        setCreatingEvent(false);
+        matchEditBase.current=null;
+        fixtureEditBase.current=null;
+        fixtureCreateAttempt.current=null;
+        pendingScoreSave.current=null;
         setOnlyMyClubs(false);
         setExpandedMonths({});
         setEditingFixtureDetails(null);
@@ -1384,7 +1401,9 @@ function MainApp({ sharedContent,access }) {
     if (authIdentity.current.revision === revision) await fetchAdminGrants();
   }
 
+  const eventReadSequence=useRef(0);
   async function fetchClubEventsAndAvailability() {
+    const request=++eventReadSequence.current;
     const { revision, userId } = authIdentity.current;
     const [events, availability, announcements, dismissals] = await Promise.all([
       supabase.from('club_events').select('*').order('event_timestamp', { ascending: true, nullsFirst: false }),
@@ -1393,8 +1412,14 @@ function MainApp({ sharedContent,access }) {
       userId ? supabase.from('club_announcement_dismissals').select('announcement_id').eq('user_id', userId) : null,
     ]);
 
-    if (authIdentity.current.revision !== revision) return;
-    if (events.data) setClubEvents(events.data);
+    if (authIdentity.current.revision !== revision || request!==eventReadSequence.current) return;
+    if (events.data) setClubEvents(current=>{
+      const known=new Map(current.map(row=>[row.id,row]));
+      return events.data.map(row=>{
+        const previous=known.get(row.id);
+        return previous&&(previous.score_revision>row.score_revision||previous.fixture_revision>row.fixture_revision)?previous:row;
+      });
+    });
     if (availability?.data) setEventAvailability(availability.data);
     if (announcements?.data) setClubAnnouncements(announcements.data);
     if (dismissals?.data) setDismissedAnnouncementIds(dismissals.data.map(row => row.announcement_id));
@@ -1452,6 +1477,8 @@ function MainApp({ sharedContent,access }) {
 
   function beginEditFixture(match) {
     if (!canEditFixtureDetails(match)) return;
+    fixtureEditBase.current=captureMatchRevisions(match);
+    if (!fixtureEditBase.current) return Alert.alert('Fixture editing unavailable','Reconnect to the candidate test database.');
     if (groupedMeetingIds.has(match.id)) return Alert.alert('Championship schedule', 'Email '+SUPPORT_EMAIL+' to change this meeting.');
     const host=clubs.find(c=>c.id===match.club_id);
     const competition=leagueCatalog.find(l=>l.name===match.competition);
@@ -1480,7 +1507,7 @@ function MainApp({ sharedContent,access }) {
 
   function canEditMatchOrLiveScore(m){return !!session?.user?.id&&!isGuest&&!!m&&(canEditFixtureDetails(m)||(m.scorekeeper_ids||[]).includes(session.user.id));}
   function canDelegateScorekeeper(m){return canEditFixtureDetails(m);}
-  function canDeleteMatch(m){return !!session?.user?.id&&!isGuest&&!!m&&(hasGrant('manage_fixtures',m.club_id,m.competition)||(m.created_by===session.user.id&&!!m.club_id&&canManageClub(m.club_id)));}
+  function canDeleteMatch(m){return !!session?.user?.id&&!isGuest&&!!m&&!m.is_live&&!matchHasScore(m)&&!m.match_report&&!m.scoresheet_urls?.length&&(hasGrant('manage_fixtures',m.club_id,m.competition)||(m.created_by===session.user.id&&!!m.club_id&&canManageClub(m.club_id)));}
   const canCreateAnyFixture=!isGuest&&!!session?.user?.id&&(isGlobalAdmin||ownGrants.some(g=>g.permission==='manage_fixtures')||userClubMemberships.some(m=>m.status==='approved'&&(m.roles||[]).some(r=>r==='club_secretary'||r==='manager')));
   function isClubSecretary(clubId) {
     if (isGlobalAdmin) return true;
@@ -1795,22 +1822,32 @@ function MainApp({ sharedContent,access }) {
       event_date:formattedDateTime,event_timestamp:schedule.instant.toISOString(),event_timezone:schedule.zone,
     };
     const revision = authIdentity.current.revision;
-    if (creatingEvent) return;
+    if (creatingEvent || fixtureWriteBusy.current) return;
     if (editingFixtureDetails) {
       const current = clubEvents.find(e => e.id === editingFixtureDetails);
       if (!canEditFixtureDetails(current) || !canScheduleForClub(primaryClubId,compName) || (primaryClubId!==current.club_id && !(hasGrant('manage_fixtures',current.club_id,current.competition)&&hasGrant('manage_fixtures',primaryClubId,compName)))) {
         Alert.alert('Permission denied', 'Only an authorised fixture editor may change these details. Club leaders must retain their own host club.');
         return;
       }
+      const base=fixtureEditBase.current;
+      if (!base || base.event!==current.id || base.expected_fixture!==current.fixture_revision) {
+        return Alert.alert('Fixture changed','Your draft is still open. Copy any changes you need, then reopen Edit Fixture to load the latest version.');
+      }
+      fixtureWriteBusy.current=true;
       setCreatingEvent(true);
       try {
-        const { data, error } = await supabase.from('club_events').update({
+        const { data, error } = await boundedMatchRequest(signal=>supabase.from('club_events').update({
+          fixture_revision:base.expected_fixture+1,
           club_id: primaryClubId, participating_club_ids: linkedClubs, competition: compName,
           title: newEventTitle.trim(), ...timing,
           venue: newEventVenue.trim(), venue_lat: selectedVenueCoords?.lat ?? null, venue_lng: selectedVenueCoords?.lng ?? null,
-        }).eq('id', current.id).eq('event_type', 'match').select('id').maybeSingle();
+        }).eq('id', current.id).eq('event_type', 'match').eq('fixture_revision',base.expected_fixture)
+          .select('id').maybeSingle().abortSignal(signal));
         if (authIdentity.current.revision !== revision) return;
-        if (error || !data) return Alert.alert('Could not save fixture', error?.message || 'Permission denied or fixture no longer exists.');
+        if (error || !data) {
+          await fetchClubEventsAndAvailability();
+          return Alert.alert('Fixture save not confirmed','Your draft is still open. Refresh the fixture before retrying.');
+        }
         await recordAuditLog('edit_fixture', 'club_event', current.id, 'Updated fixture details');
         if (authIdentity.current.revision !== revision) return;
         setEditingFixtureDetails(null);
@@ -1821,6 +1858,7 @@ function MainApp({ sharedContent,access }) {
       } catch (error) {
         if (authIdentity.current.revision === revision) Alert.alert('Could not save fixture', error?.message || 'Please try again.');
       } finally {
+        fixtureWriteBusy.current=false;
         setCreatingEvent(false);
       }
       return;
@@ -1829,11 +1867,7 @@ function MainApp({ sharedContent,access }) {
       Alert.alert('Host club required', 'Choose a club you manage as the first participating club.');
       return;
     }
-    setCreatingEvent(true);
-
-    const { data: createdRow, error } = await supabase
-      .from('club_events')
-      .insert({
+    const fields={
         club_id: primaryClubId,
         participating_club_ids: linkedClubs,
         event_type: effectiveType,
@@ -1845,48 +1879,73 @@ function MainApp({ sharedContent,access }) {
         venue_lng: selectedVenueCoords?.lng || null,
         score_mode: effectiveType === 'match' ? fixtureScoreMode : 'team',
         created_by: session.user.id,
-      })
-      .select()
-      .single();
+    };
+    // Reuse the ID after an uncertain response, even if the draft changed.
+    // A confirmed prior insert is shown as saved and edited through the fixture editor.
+    if (!fixtureCreateAttempt.current) fixtureCreateAttempt.current=randomUUID();
+    const eventId=fixtureCreateAttempt.current;
+    fixtureWriteBusy.current=true;
+    setCreatingEvent(true);
+    try {
+      let data,error,recovered=false;
+      try {
+        ({data,error}=await boundedMatchRequest(signal=>supabase.from('club_events')
+          .insert({...fields,id:eventId}).select().single().abortSignal(signal)));
+        if(error?.code==='23505'){
+          ({data,error}=await boundedMatchRequest(signal=>supabase.from('club_events').select()
+            .eq('id',eventId).eq('created_by',session.user.id).single().abortSignal(signal)));
+          recovered=Boolean(data&&!error);
+        }
+      } catch(cause) {error=cause;}
+      if(authIdentity.current.revision!==revision)return;
 
-    if (error) {
-      Alert.alert('Could not create', error.message);
-    } else {
-      await recordAuditLog(
-        `create_${effectiveType}`,
-        'club_event',
-        createdRow?.id,
-        `${newEventTitle.trim()} (${formattedDateTime})`
-      );
-
-      const isPast = +schedule.instant < Date.now();
-      const seasonYear=eventDateTime.getUTCFullYear();
-      setNewEventTitle('');
-      setNewEventVenue('');
-      setVenueSearchResults([]);
-      setSelectedVenueCoords(null);
-      setCustomCompetition('');
-      setFixtureClubIds([]);
-      setShowDatePicker(false);
-      setShowTimePicker(false);
-      setCreatingFixtureInHub(false);
-      await fetchClubEventsAndAvailability();
-
-      if (effectiveType === 'match' && isPast) {
-        setMatchCentreTab('past');
-        setSelectedArchiveYear(seasonYear);
-        Alert.alert(
-          'Past Match Added',
-          `Added to Past Matches (${seasonYear} Season). Tap the match card to add the final score, match report, or scoresheet photos.`
-        );
+      const createdRow=data;
+      if (error||!data) {
+        Alert.alert('Fixture save not confirmed','Check the connection and retry this same fixture. Its save reference is kept while this form is open.');
       } else {
-        Alert.alert(
-          'Scheduled',
-          `${effectiveType === 'training' ? 'Training session' : 'Fixture'} saved for ${formattedDateTime}.`
+        await recordAuditLog(
+          `create_${effectiveType}`,
+          'club_event',
+          createdRow?.id,
+          `${newEventTitle.trim()} (${formattedDateTime})`
         );
+
+        if(authIdentity.current.revision!==revision)return;
+        fixtureCreateAttempt.current=null;
+        const isPast = +new Date(createdRow.event_timestamp) < Date.now();
+        const seasonYear=trackYear(createdRow) || eventDateTime.getUTCFullYear();
+        setNewEventTitle('');
+        setNewEventVenue('');
+        setVenueSearchResults([]);
+        setSelectedVenueCoords(null);
+        setCustomCompetition('');
+        setFixtureClubIds([]);
+        setShowDatePicker(false);
+        setShowTimePicker(false);
+        setCreatingFixtureInHub(false);
+        await fetchClubEventsAndAvailability();
+        if(authIdentity.current.revision!==revision)return;
+
+        if(recovered){
+          Alert.alert('Earlier fixture confirmed','The fixture was already saved. Open it in the Match Centre to check the details or make further changes.');
+        } else if (effectiveType === 'match' && isPast) {
+          setMatchCentreTab('past');
+          setSelectedArchiveYear(seasonYear);
+          Alert.alert(
+            'Past Match Added',
+            `Added to Past Matches (${seasonYear} Season). Tap the match card to add the final score, match report, or scoresheet photos.`
+          );
+        } else {
+          Alert.alert(
+            'Scheduled',
+            `${effectiveType === 'training' ? 'Training session' : 'Fixture'} saved for ${formattedDateTime}.`
+          );
+        }
       }
+    } finally {
+      fixtureWriteBusy.current=false;
+      if(authIdentity.current.revision===revision)setCreatingEvent(false);
     }
-    setCreatingEvent(false);
   }
 
   function confirmDeleteMatch(matchObj) {
@@ -1908,10 +1967,11 @@ function MainApp({ sharedContent,access }) {
           style: 'destructive',
           onPress: async () => {
             setDeletingMatch(true);
-            const { error } = await supabase.from('club_events').delete().eq('id', matchObj.id);
+            const { data,error } = await supabase.from('club_events').delete().eq('id', matchObj.id)
+              .eq('fixture_revision',matchObj.fixture_revision).eq('score_revision',matchObj.score_revision).select('id').maybeSingle();
             setDeletingMatch(false);
-            if (error) {
-              Alert.alert('Could not delete', error.message);
+            if (error||!data) {
+              Alert.alert('Could not delete', 'The fixture may have changed or now contains a result. Refresh it.');
               return;
             }
             await recordAuditLog('delete_fixture', 'club_event', matchObj.id, matchObj.title);
@@ -1928,6 +1988,16 @@ function MainApp({ sharedContent,access }) {
   function openMatchDetail(matchObj) {
     setEditingFixtureDetails(null);
     setViewingMatchId(matchObj.id);
+    loadScoreDraft(matchObj);
+    setScorekeeperSearchInput('');
+    setEditingMatchReport(false);
+  }
+
+  function loadScoreDraft(matchObj) {
+    matchEditBase.current=captureMatchRevisions(matchObj);
+    pendingScoreSave.current=null;
+    setScoreReviewReason('');
+    setScoreSaveStatus('');
     setEditResultSummary(matchObj.result_summary || '');
     setEditMatchReportText(matchObj.match_report || '');
     setEditIsLive(Boolean(matchObj.is_live));
@@ -1935,8 +2005,6 @@ function MainApp({ sharedContent,access }) {
     setEditIndividualScores(Array.isArray(matchObj.individual_scores) ? matchObj.individual_scores : []);
     setNewIndRiderName('');
     setNewIndRiderPts('');
-    setScorekeeperSearchInput('');
-    setEditingMatchReport(false);
   }
 
   async function handleAddDelegatedScorekeeper() {
@@ -1965,8 +2033,8 @@ function MainApp({ sharedContent,access }) {
     const updatedKeepers = [...currentKeepers, matchedProfile.id];
     const { data,error } = await supabase
       .from('club_events')
-      .update({ scorekeeper_ids: updatedKeepers })
-      .eq('id', activeMatch.id).select('id').maybeSingle();
+      .update({ scorekeeper_ids: updatedKeepers,fixture_revision:activeMatch.fixture_revision+1 })
+      .eq('fixture_revision',activeMatch.fixture_revision).eq('id', activeMatch.id).select('id').maybeSingle();
 
     if (error || !data) {
       Alert.alert('Could not assign', error?.message || 'This fixture is unavailable or access changed.');
@@ -1988,19 +2056,18 @@ function MainApp({ sharedContent,access }) {
     const activeMatch = clubEvents.find((e) => e.id === viewingMatchId);
     if (!canDelegateScorekeeper(activeMatch)) return;
     const updatedKeepers = (activeMatch.scorekeeper_ids || []).filter((id) => id !== userIdToRemove);
-    const { error } = await supabase
+    const { data,error } = await supabase
       .from('club_events')
-      .update({ scorekeeper_ids: updatedKeepers })
-      .eq('id', activeMatch.id);
-    if (!error) {
-      await fetchClubEventsAndAvailability();
-    }
+      .update({ scorekeeper_ids: updatedKeepers,fixture_revision:activeMatch.fixture_revision+1 })
+      .eq('fixture_revision',activeMatch.fixture_revision).eq('id', activeMatch.id).select('id').maybeSingle();
+    await fetchClubEventsAndAvailability();
+    if(error||!data)Alert.alert('Could not remove scorekeeper','The fixture may have changed. Check the updated list and try again.');
   }
 
   function addOrUpdateIndividualRiderScore() {
     const rName = newIndRiderName.trim();
-    const rPts = parseInt(newIndRiderPts.trim(), 10);
-    if (!rName || Number.isNaN(rPts)) {
+    const rPts = Number(newIndRiderPts.trim());
+    if (!rName || !/^-?\d+$/.test(newIndRiderPts.trim()) || !Number.isSafeInteger(rPts) || Math.abs(rPts)>999999999999999) {
       Alert.alert('Missing info', 'Enter a rider name and numeric points.');
       return;
     }
@@ -2033,31 +2100,109 @@ function MainApp({ sharedContent,access }) {
     setEditIndividualScores((prev) => prev.filter((_, i) => i !== index));
   }
 
-  async function handleSaveMatchReport() {
-    const activeMatch=clubEvents.find(e=>e.id===viewingMatchId);
-    if(!activeMatch||!session?.user||!canEditMatchOrLiveScore(activeMatch)||matchResultWriteBusy.current)return;
-    const rev=authIdentity.current.revision;
-    matchResultWriteBusy.current=true;setSavingMatchReport(true);
-    try{
-      const cleanScore=editResultSummary.trim()||null,cleanReport=editMatchReportText.trim()||null;
-      const {data,error}=await supabase.from('club_events').update({
-        is_live:editIsLive,score_mode:editScoreMode,result_summary:cleanScore,
-        individual_scores:editIndividualScores,match_report:cleanReport
-      }).eq('id',activeMatch.id).select('id').maybeSingle();
-      if(authIdentity.current.revision!==rev)return;
-      if(error||!data){Alert.alert('Save failed',error?.message||'Match is unavailable or permission was revoked.');return;}
-      const indSummary=editScoreMode==='individual'&&editIndividualScores.length>0?' | Top: '+editIndividualScores[0].rider+' ('+editIndividualScores[0].points+'pts)':'';
-      await recordAuditLog(editIsLive?'live_score_update':'update_match_report','club_event',activeMatch.id,activeMatch.title+(cleanScore?' — '+cleanScore:'')+indSummary);
-      const championshipMeeting=championshipIndex.meetings.find(m=>m.event_id===activeMatch.id);
-      if (editIsLive && championshipMeeting) void pushChampionship(championshipMeeting.edition_id,'live');
-      if(authIdentity.current.revision!==rev)return;
-      // Server validates a recent, genuine result publication recorded by the DB trigger.
-      if(!editIsLive&&(cleanScore||editIndividualScores.length>0))requestServerPush({kind:'match_result',event_id:activeMatch.id});
+  function handleSaveMatchReport() {
+    const match=clubEvents.find(e=>e.id===viewingMatchId);
+    if (!match || matchResultWriteBusy.current) return;
+    const base=matchEditBase.current;
+    if (!base || base.event!==match.id) return Alert.alert('Reload this match before scoring');
+    const fields={
+      live:editIsLive,mode:editScoreMode,summary:editResultSummary.trim()||null,
+      riders:editIndividualScores,report:editMatchReportText.trim()||null,reason_text:scoreReviewReason.trim()||null,
+    };
+    const formerlyFinal=!match.is_live&&matchHasScore(match);
+    const changedScore=Boolean(match.is_live)!==fields.live||(match.score_mode||'team')!==fields.mode
+      ||(match.result_summary||null)!==fields.summary||JSON.stringify(match.individual_scores||[])!==JSON.stringify(fields.riders);
+    const publish=!formerlyFinal&&!fields.live&&(fields.summary||fields.riders.length);
+    if (formerlyFinal&&changedScore&&!canEditFixtureDetails(match)&&!pendingScoreSave.current) {
+      return Alert.alert('Final result','Ask a fixture manager to correct or reopen this result.');
+    }
+    const save=()=>persistMatchScore(match,base,fields);
+    if ((formerlyFinal&&changedScore)||publish) {
+      return Alert.alert(formerlyFinal?(fields.live?'Reopen match?':'Correct final result?'):'Publish final result?',
+        formerlyFinal?'Your decision and review reason are recorded.':'Check that the scores are complete before publishing.',[
+          {text:'Cancel',style:'cancel'},{text:'Confirm',onPress:save},
+        ]);
+    }
+    return save();
+  }
+
+  async function persistMatchScore(match,base,fields) {
+    if (!canEditMatchOrLiveScore(match)||matchResultWriteBusy.current) return;
+    const revision=authIdentity.current.revision;
+    const request=prepareScoreRequest(base,fields,pendingScoreSave.current,randomUUID);
+    pendingScoreSave.current=request;
+    matchResultWriteBusy.current=true;
+    setSavingMatchReport(true);
+    setScoreSaveStatus('Saving to SevenThree Hub…');
+    try {
+      const {data,error}=await boundedMatchRequest(signal=>supabase.rpc('save_match_score',request.args).abortSignal(signal));
+      if(authIdentity.current.revision!==revision)return;
+      if(error||!data) {
+        setScoreSaveStatus(isStaleScoreError(error)
+          ?'Someone changed this match. Your draft is still here. Load the latest score before saving again.'
+          :error?.code==='42501'||error?.code==='22023'
+            ?error.message
+            :'Save not confirmed. Keep this editor open and retry the same score when the connection returns.');
+        return;
+      }
+      pendingScoreSave.current=null;
+      if(data.published) requestServerPush({kind:'match_result',event_id:match.id});
+      const meeting=championshipIndex.meetings.find(m=>m.event_id===match.id);
+      if(fields.live&&meeting&&!data.replayed) void pushChampionship(meeting.edition_id,'live');
       setEditingMatchReport(false);
-      await fetchClubEventsAndAvailability();
-      if(authIdentity.current.revision===rev)Alert.alert('Saved',editIsLive?'Live score updated!':'Match score & report saved.');
-    }catch(error){if(authIdentity.current.revision===rev)Alert.alert('Save failed',error?.message||'Refresh before retrying.');}
-    finally{matchResultWriteBusy.current=false;setSavingMatchReport(false);}
+      setScoreSaveStatus('');
+      void refreshActiveMatch(match.id);
+      Alert.alert('Saved',data.replayed?'The earlier save was confirmed.':fields.live?'Live score saved.':'Score and report saved.');
+    } catch {
+      if(authIdentity.current.revision===revision)setScoreSaveStatus('Save not confirmed. Keep this editor open and retry when the connection returns.');
+    } finally {
+      matchResultWriteBusy.current=false;
+      if(authIdentity.current.revision===revision)setSavingMatchReport(false);
+    }
+  }
+
+  const matchReadSequence=useRef(0);
+  async function refreshActiveMatch(id) {
+    const revision=authIdentity.current.revision;
+    const request=++matchReadSequence.current;
+    const current=()=>authIdentity.current.revision===revision&&matchReadSequence.current===request;
+    try {
+      const {data,error}=await boundedMatchRequest(signal=>supabase.from('club_events').select('*').eq('id',id)
+        .maybeSingle().abortSignal(signal));
+      if(!current())return null;
+      if(error||!data){setMatchConnection(error?'offline':'unavailable');return null;}
+      setMatchConnection('connected');
+      setClubEvents(rows=>rows.map(row=>row.id===data.id&&
+        !(row.score_revision>data.score_revision||row.fixture_revision>data.fixture_revision)?data:row));
+      return data;
+    }catch{
+      if(current())setMatchConnection('offline');
+      return null;
+    }
+  }
+
+  useEffect(()=>{
+    if(activeSection!=='hub'||!viewingMatchId)return;
+    let inProgress=false;
+    const refresh=async()=>{
+      if(inProgress||AppState.currentState==='background'||AppState.currentState==='inactive')return;
+      inProgress=true;
+      try{await refreshActiveMatch(viewingMatchId);}finally{inProgress=false;}
+    };
+    setMatchConnection('checking');
+    void refresh();
+    const interval=setInterval(refresh,15000);
+    const listener=AppState.addEventListener('change',state=>{if(state==='active')void refresh();});
+    return ()=>{matchReadSequence.current+=1;clearInterval(interval);listener.remove();};
+  },[activeSection,viewingMatchId,activeUserId]);
+
+  function confirmReloadScore(match) {
+    Alert.alert('Load latest score?', 'This replaces the unsaved edits on this device.',[
+      {text:'Cancel',style:'cancel'},{text:'Load latest',onPress:async()=>{
+        const latest=await refreshActiveMatch(match.id);
+        if(latest)loadScoreDraft(latest);
+      }},
+    ]);
   }
 
   async function sendAvailabilityNotification(eventObj, specificClubId = null) {
@@ -5161,7 +5306,17 @@ function MainApp({ sharedContent,access }) {
                       {canEditMatchOrLiveScore(activeViewingMatch) && !editingFixtureDetails && (
                         <TouchableOpacity
                           style={styles.smallOrangeBtn}
-                          onPress={() => setEditingMatchReport(!editingMatchReport)}
+                          disabled={savingMatchReport}
+                          onPress={() => {
+                            if(editingMatchReport){
+                              Alert.alert('Close score editor?', 'Unsaved changes on this device will be discarded.',[
+                                {text:'Keep editing',style:'cancel'},{text:'Close editor',onPress:()=>setEditingMatchReport(false)},
+                              ]);
+                            }else{
+                              loadScoreDraft(activeViewingMatch);
+                              setEditingMatchReport(true);
+                            }
+                          }}
                         >
                           <Text style={styles.smallOrangeBtnText}>
                             {editingMatchReport ? 'Cancel' : '✎ Update Score / Report'}
@@ -5300,6 +5455,8 @@ function MainApp({ sharedContent,access }) {
                     styles={styles} brand={BRAND}/>
                 )}
 
+                {activeViewingMatch.is_live&&!editingMatchReport&&(matchConnection==='offline'||matchConnection==='unavailable')&&
+                  <Text accessibilityLiveRegion="polite" style={styles.cardSub}>Live score refresh unavailable. Showing the last loaded score.</Text>}
                 <FixtureExports key={activeViewingMatch.id} fixture={activeViewingMatch} clubs={clubs} nowMs={nowMs}
                   clubNames={getParticipatingClubNames(activeViewingMatch)}
                   clubLogos={Object.fromEntries(getParticipatingClubs(activeViewingMatch).map(club=>[club.name,clubLogoUrl(club.id)]))} styles={styles} brand={BRAND}
@@ -5326,6 +5483,19 @@ function MainApp({ sharedContent,access }) {
               {editingMatchReport && (
                 <View style={[styles.card, styles.cardHighlight]}>
                   <Text style={styles.cardTag}>LIVE SCORES & POST-MATCH REPORT</Text>
+                  <Text accessibilityLiveRegion="polite" style={styles.cardSub}>
+                    {matchConnection==='offline'?'Connection unavailable. Showing the last loaded score.':
+                    matchConnection==='unavailable'?'Match unavailable. Access may have changed.':
+                    matchConnection==='checking'?'Checking the connection…':'Match connection checked.'}
+                  </Text>
+                  {!!scoreSaveStatus&&<Text accessibilityLiveRegion="polite" style={styles.cardSub}>{scoreSaveStatus}</Text>}
+                  <TouchableOpacity disabled={savingMatchReport} accessibilityRole="button" style={styles.backBtn}
+                    onPress={()=>confirmReloadScore(activeViewingMatch)}>
+                    <Text style={styles.backBtnText}>Load latest score</Text>
+                  </TouchableOpacity>
+                  {!activeViewingMatch.is_live&&matchHasScore(activeViewingMatch)&&canEditFixtureDetails(activeViewingMatch)&&
+                    <TextInput accessibilityLabel="Reason for correcting or reopening the result" placeholder="Reason for correction or reopening (no private details)"
+                      value={scoreReviewReason} onChangeText={setScoreReviewReason} maxLength={500} style={styles.input}/>}
 
                   <View style={[styles.settingSwitchRow, { borderTopWidth: 0, paddingTop: 4, marginTop: 4 }]}>
                     <View style={{ flex: 1 }}>

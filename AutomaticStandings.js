@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Modal, Platform, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { supabase } from './supabase';
+import { boundedMatchRequest } from './matchEdits.mjs';
+import { wallFromInstant } from './fixtureTimes.mjs';
 
 export const automaticFormats = {
   'North & Scotland League': 'north_scotland',
@@ -191,8 +193,9 @@ export function AutomaticFixture({ styles, fixture, league, canScore, onPublishe
   const [preview, setPreview] = useState(null);
   const [reason, setReason] = useState('');
   const draftVersion = useRef(0);
+  const editRevision = useRef(null);
   const { busy, run } = useAction();
-  const year = new Date(fixture.event_timestamp).getUTCFullYear();
+  const year = wallFromInstant(fixture.event_timestamp, 'Europe/London')?.getUTCFullYear();
 
   async function load(alive) {
     const { data: current, error } = await supabase.from('standings_seasons').select('*')
@@ -212,9 +215,10 @@ export function AutomaticFixture({ styles, fixture, league, canScore, onPublishe
 
   useEffect(() => {
     if (year >= 2027) run(load);
-  }, [fixture.id, league.id, year]);
+  }, [fixture.id, fixture.score_revision, league.id, year]);
 
   function openEditor() {
+    editRevision.current=round.revision;
     setEntries(round.team_ids.map(teamId => {
       const saved = round.result.find(row => row.team_id === teamId);
       return { team_id: teamId, status: saved?.status || 'raced',
@@ -240,18 +244,21 @@ export function AutomaticFixture({ styles, fixture, league, canScore, onPublishe
     if (action === 'publish' && preview?.version !== submittedVersion) return;
     run(async alive => {
       if (action === 'preview') {
-        const { data, error } = await supabase.rpc('preview_standings_result', { p_event: fixture.id, p_results: payload });
+        const {data,error}=await boundedMatchRequest(signal=>supabase.rpc('preview_standings_result',{
+          p_event:fixture.id,p_results:payload,
+        }).abortSignal(signal));
         if (error) throw error;
         if (alive() && draftVersion.current === submittedVersion) setPreview({ version: submittedVersion, result: data });
         return;
       }
-      const oldRevision = round.revision;
-      const { data, error } = await supabase.rpc('publish_standings_result', {
-        p_event: fixture.id, p_revision: oldRevision,
-        p_results: action === 'reverse' ? null : payload,
-        p_reverse_reason: action === 'reverse' ? reason : null,
-      });
-      if (error) throw error;
+      const oldRevision=editRevision.current;
+      const {data,error}=await boundedMatchRequest(signal=>supabase.rpc('publish_standings_result',{
+        p_event:fixture.id,p_revision:oldRevision,
+        p_results:action==='reverse'?null:payload,
+        p_reverse_reason:action==='reverse'?reason:null,
+      }).abortSignal(signal));
+      if (error||!Number.isInteger(data)) throw new Error(error?.code ? error.message
+        : 'Save not confirmed. Keep this editor open and retry the same result when the connection returns.');
       if (!alive()) return;
       setStage('');
       setReason('');
@@ -271,11 +278,12 @@ export function AutomaticFixture({ styles, fixture, league, canScore, onPublishe
     {round?.status === 'unpublished' && <Text style={styles.cardSub}>Live scores do not count towards standings. Publish the agreed official scores here.</Text>}
 
     {!stage && <View style={styles.rolePickRow}>
+      <Button styles={styles} disabled={busy} onPress={()=>run(load)}>Refresh official result</Button>
       {canScore && round && <Button styles={styles} disabled={busy} onPress={openEditor}>
         {round.status === 'published' ? 'Amend official result' : 'Enter official result'}
       </Button>}
       {canScore && round && round.status !== 'reversed' && <Button styles={styles} disabled={busy}
-        onPress={() => setStage('reverse')}>Reverse or cancel</Button>}
+        onPress={() => {editRevision.current=round.revision;setStage('reverse');}}>Reverse or cancel</Button>}
     </View>}
     <Modal visible={stage === 'result' && canScore} animationType="slide" presentationStyle="fullScreen"
       onRequestClose={() => { if (!busy) setStage(''); }}>
