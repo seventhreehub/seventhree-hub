@@ -205,6 +205,12 @@ export function createScoreVault({read, seal, open, write, remove, purge = remov
   };
 }
 
+const officialResultMessages = new Set([
+  'Use the official championship workflow for this result',
+  'Use the automatic standings result editor',
+  'Publish the result through automatic standings',
+]);
+
 export async function submitScoreDraft({record, identity, authorize, send, vault, makeId, stillActive = () => true}) {
   if (record.owner !== identity?.owner) return {state: 'denied', record: null};
   const access = await authorize();
@@ -223,11 +229,12 @@ export async function submitScoreDraft({record, identity, authorize, send, vault
   if (!stillActive()) return {state: 'closed', record: pending};
   const {data, error} = await send(pending.pending).catch(() => ({}));
   if (error?.code === '40001') return {state: 'conflict', record: pending};
-  if (error?.code === '42501' || error?.status === 401 || error?.status === 403) {
+  const officialResultRequired = error?.code === '42501' && officialResultMessages.has(error.message);
+  if (!officialResultRequired && (error?.code === '42501' || error?.status === 401 || error?.status === 403)) {
     await vault.revokeOffline(record.owner, record.fixture.id).catch(() => {});
     return {state: 'denied', record: null};
   }
-  if (error?.code === '22023') {
+  if (officialResultRequired || error?.code === '22023') {
     const editable = {...pending, pending: null};
     await vault.put(editable);
     return {state: 'invalid', record: editable, detail: error.message};

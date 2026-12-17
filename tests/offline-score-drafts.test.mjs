@@ -177,3 +177,17 @@ test('provisional saves and official corrections remain different actions', asyn
     authorize: async () => ({...ready, fixture: recorded}),
   })).state, 'manager');
 });
+
+test('an official standings or championship route rejection leaves the provisional draft editable', async () => {
+  const storage = device(), vault = storage.restart();
+  const final = {...draft, fields: {...draft.fields, live: false}};
+  await vault.authorize(final);
+  const message = 'Publish the result through automatic standings';
+  const outcome = await submit(vault, final, {send: async () => ({error: {code: '42501', status: 403, message}})});
+  assert.equal(outcome.state, 'invalid');
+  assert.equal(outcome.detail, message);
+  const [saved] = await storage.restart().list(identity.owner);
+  assert.equal(saved.pending, null);
+  assert.equal(saved.fields.summary, draft.fields.summary);
+  assert.equal(offlineScoreAllowed(saved, identity), true);
+});
