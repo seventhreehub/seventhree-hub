@@ -170,8 +170,9 @@ end $$;
 create policy "Private image isolation" on storage.objects as restrictive for all to authenticated
  using(bucket_id in ('regulation-pdfs','featured-media','club-logos') or (select app_private.my_band())='adult')
  with check((select app_private.my_band())='adult');
-create policy "No public member uploads" on storage.objects as restrictive for insert to authenticated
- with check(bucket_id<>'discussion-photos');
+-- New community uploads go through review. Existing reads and deletion policies stay intact.
+create policy "No legacy member uploads" on storage.objects as restrictive for insert to authenticated
+ with check(bucket_id not in ('discussion-photos','club-discussion-photos'));
 create policy "Block thread contact" on public.discussion_threads as restrictive to authenticated
  using(app_private.marketplace_interaction_allowed(author_id));
 create policy "Block post contact" on public.discussion_posts as restrictive to authenticated
@@ -502,7 +503,18 @@ end $$;
 -- Restricted photo references use opaque content IDs, not public account folders.
 -- Only the media service can attach an object after re-encoding. No raw client policies.
 insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
- values('reviewed-photos','reviewed-photos',false,1048576,array['image/jpeg']);
+ values('reviewed-photos','reviewed-photos',false,1048576,array['image/jpeg'])
+ on conflict (id) do nothing;
+do $$
+begin
+ perform 1 from storage.buckets
+ where id='reviewed-photos' and name='reviewed-photos' and public is false
+  and file_size_limit=1048576 and allowed_mime_types=array['image/jpeg']
+ for share;
+ if not found then
+  raise exception 'Incompatible reviewed-photos bucket configuration' using errcode='23514';
+ end if;
+end $$;
 create table app_private.media(
  id uuid primary key, owner_id uuid not null references auth.users on delete cascade,
  kind text not null check(kind in ('listing','thread','profile')), subject uuid not null,

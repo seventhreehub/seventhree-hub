@@ -69,7 +69,7 @@ import { selectHomeFixture } from './fixtureSelection';
 import { clockLabel, defaultFixtureZone, deviceZone, fixtureDisplay, legacyTrackLabel, reminderSlots,
   trackYear, wallCandidates, wallFromInstant, wallInput, zoneOptions , trackDateKey } from './fixtureTimes.mjs';
 import { shareFixtureCalendar } from './fixtureCalendar';
-import { CLUB_DISCUSSION_PHOTO_BUCKET, createClubPhotoObjectName, resolveDiscussionPhotos } from './discussionPhotos';
+import { resolveDiscussionPhotos } from './discussionPhotos';
 import { HomeDashboard, BottomDock, HubIcon, FixtureCard, MonthHeader, AuthBrand, DashboardSkeleton, SectionSkeleton, AppearancePicker, ClubBadge, ClubNotificationDot } from './HubUI';
 import { BlurTargetView } from 'expo-blur';
 import { selectHaptic, useGlassPreferences } from './GlassSurface';
@@ -524,7 +524,6 @@ function MainApp({ sharedContent,access }) {
   const [threadCommentCounts, setThreadCommentCounts] = useState({});
   const [newThreadTitle, setNewThreadTitle] = useState('');
   const [newThreadFirstPost, setNewThreadFirstPost] = useState('');
-  const [newThreadImageUri, setNewThreadImageUri] = useState(null);
   const [creatingThread, setCreatingThread] = useState(false);
   const [selectedThread, setSelectedThread] = useState(null);
   const [posts, setPosts] = useState([]);
@@ -555,7 +554,6 @@ function MainApp({ sharedContent,access }) {
   }, [clubEvents, eventAvailability, matchRemindersOn, activeUserId, championshipReminderMeetings]);
   const [replyingToPost, setReplyingToPost] = useState(null);
   const [replyText, setReplyText] = useState('');
-  const [replyImageUri, setReplyImageUri] = useState(null);
   const [sendingReply, setSendingReply] = useState(false);
 
   const [notificationResponse, setNotificationResponse] = useState(null);
@@ -781,9 +779,7 @@ function MainApp({ sharedContent,access }) {
         setThreadCommentCounts({});
         setNewThreadTitle('');
         setNewThreadFirstPost('');
-        setNewThreadImageUri(null);
         setReplyText('');
-        setReplyImageUri(null);
         setOnlyMyClubs(false);
         setExpandedMonths({});
         setEditingFixtureDetails(null);
@@ -2365,15 +2361,6 @@ function MainApp({ sharedContent,access }) {
     if (session && targetUserId === session.user.id) await fetchUserProfile(session.user.id);
   }
 
-  async function pickPhoto(setUriCallback) {
-    const revision = authIdentity.current.revision;
-    const photos = await selectPhotos({
-      allowsEditing: true,
-      quality: 0.7,
-    });
-    if (authIdentity.current.revision === revision && photos.length > 0) setUriCallback(photos[0].uri);
-  }
-
   async function pickMultipleMarketplacePhotos() {
     const revision = authIdentity.current.revision;
     const photos = await selectPhotos({
@@ -2386,7 +2373,7 @@ function MainApp({ sharedContent,access }) {
     }
   }
 
-  async function uploadStorageImage(uri, indexSuffix = 0, clubId = null) {
+  async function uploadStorageImage(uri, indexSuffix = 0) {
     const userId = session?.user?.id;
     if (!uri || !userId) return null;
     const revision = authIdentity.current.revision;
@@ -2397,14 +2384,6 @@ function MainApp({ sharedContent,access }) {
       const response=await fetch(encoded.uri);
       const arrayBuffer=stripPhotoMetadata(await response.arrayBuffer());
       if (authIdentity.current.userId !== userId || authIdentity.current.revision !== revision) return null;
-      if (clubId) {
-        const extension = 'jpg';
-        const contentType = `image/${extension === 'jpg' ? 'jpeg' : extension}`;
-        const path = createClubPhotoObjectName(userId, clubId, extension);
-        const { error } = await supabase.storage.from(CLUB_DISCUSSION_PHOTO_BUCKET)
-          .upload(path, arrayBuffer, { contentType });
-        return error ? null : `${CLUB_DISCUSSION_PHOTO_BUCKET}/${path}`;
-      }
       const fileExt = 'jpg';
       const fileName = `${userId}/${Date.now()}_${indexSuffix}.${fileExt}`;
       const { error } = await supabase.storage
@@ -2834,20 +2813,13 @@ function MainApp({ sharedContent,access }) {
     const userId = session?.user?.id;
     if (!newThreadTitle.trim() || !newThreadFirstPost.trim() || !userId || !channel || loading) return;
     const revision = authIdentity.current.revision;
-    const clubId = channel.scope === 'club' ? channel.club_id : null;
     setLoading(true);
     try {
-      const uploadedImageUrl = await uploadStorageImage(newThreadImageUri, 0, clubId);
-      if (authIdentity.current.revision !== revision) return;
-      if (newThreadImageUri && !uploadedImageUrl) {
-        Alert.alert('Could not upload photo', 'Choose the photo again or remove it to post without a photo.');
-        return;
-      }
       const { data: threadData, error } = await supabase.rpc('create_discussion_with_first_post', {
         p_channel_id: channel.id,
         p_title: newThreadTitle.trim(),
         p_body: newThreadFirstPost.trim(),
-        p_image_url: uploadedImageUrl,
+        p_image_url: null,
       }).single();
       if (authIdentity.current.revision !== revision) return;
       if (error || !threadData) {
@@ -2864,7 +2836,6 @@ function MainApp({ sharedContent,access }) {
       if (authIdentity.current.revision !== revision) return;
       setNewThreadTitle('');
       setNewThreadFirstPost('');
-      setNewThreadImageUri(null);
       setCreatingThread(false);
       await openChannel(channel);
       if (authIdentity.current.revision === revision) await openThread(threadData, channel);
@@ -2994,24 +2965,16 @@ function MainApp({ sharedContent,access }) {
     const userId = session?.user?.id;
     const thread = selectedThread;
     const channel = selectedChannel;
-    if ((!replyText.trim() && !replyImageUri) || !userId || !thread || !channel || sendingReply) return;
+    if (!replyText.trim() || !userId || !thread || !channel || sendingReply) return;
     const revision = authIdentity.current.revision;
     const request = threadReadRequest.current;
-    const clubId = channel.scope === 'club' ? channel.club_id : null;
     setSendingReply(true);
     try {
-      const uploadedImageUrl = await uploadStorageImage(replyImageUri, 0, clubId);
-      if (authIdentity.current.revision !== revision) return;
-      if (replyImageUri && !uploadedImageUrl) {
-        Alert.alert('Could not upload photo', 'Choose the photo again or remove it to reply without a photo.');
-        return;
-      }
       const { error } = await supabase.from('discussion_posts').insert({
         thread_id: thread.id,
         author_id: userId,
         parent_post_id: replyingToPost?.id || null,
-        body: replyText.trim() || '(Photo attached)',
-        image_url: uploadedImageUrl,
+        body: replyText.trim(),
       });
       if (authIdentity.current.revision !== revision || threadReadRequest.current !== request) return;
       if (error) {
@@ -3020,7 +2983,6 @@ function MainApp({ sharedContent,access }) {
         return;
       }
       setReplyText('');
-      setReplyImageUri(null);
       setReplyingToPost(null);
       const replyCount = await fetchThreadPosts(thread, channel);
       if (replyCount !== undefined && authIdentity.current.revision === revision) {
@@ -3195,13 +3157,16 @@ function MainApp({ sharedContent,access }) {
           },
         });
         if (error) {
-          Alert.alert('Sign up failed', error.message);
+          Alert.alert(
+            'Registration unavailable',
+            'We could not complete registration right now. Try again later or use Email technical support.'
+          );
         } else if (data?.session && data?.user) {
           // The identity-change effect creates the profile and loads the data.
         } else if (data?.user) {
           Alert.alert(
             'Check your email',
-            'We have sent you a message. Open it to confirm your email address, then sign in here.'
+            'If registration can continue, you’ll receive a confirmation email. Open the link, then sign in here.'
           );
           setAuthMode('login');
         }
@@ -6500,17 +6465,7 @@ function MainApp({ sharedContent,access }) {
                     value={newThreadFirstPost}
                     onChangeText={setNewThreadFirstPost}
                   />
-                  <TouchableOpacity
-                    style={styles.photoAttachBtn}
-                    onPress={() => pickPhoto(setNewThreadImageUri)}
-                  >
-                    <Text style={styles.photoAttachText}>
-                      {newThreadImageUri ? '✓ Photo Attached' : '📷 Attach Photo'}
-                    </Text>
-                  </TouchableOpacity>
-                  {newThreadImageUri && (
-                    <Image source={{ uri: newThreadImageUri }} style={styles.previewImage} />
-                  )}
+                  {access.photos && selectedChannel.scope === 'club' && <Text style={styles.cardSub}>After publishing, open your discussion to submit a photo for review.</Text>}
                   <TouchableOpacity style={styles.primaryBtn} onPress={handleCreateThread}>
                     <Text style={styles.primaryBtnText}>Publish Post</Text>
                   </TouchableOpacity>
@@ -6799,12 +6754,6 @@ function MainApp({ sharedContent,access }) {
                       value={replyText}
                       onChangeText={setReplyText}
                     />
-                    <TouchableOpacity style={styles.photoAttachBtn} onPress={() => pickPhoto(setReplyImageUri)}>
-                      <Text style={styles.photoAttachText}>
-                        {replyImageUri ? '✓ Photo Attached' : '📷 Attach Photo'}
-                      </Text>
-                    </TouchableOpacity>
-                    {replyImageUri && <Image source={{ uri: replyImageUri }} style={styles.previewImage} />}
                     <TouchableOpacity style={styles.primaryBtn} onPress={handleSendReply}>
                       <Text style={styles.primaryBtnText}>
                         {replyingToPost ? 'Post Reply' : 'Post Comment'}
