@@ -76,7 +76,8 @@ test('offline recovery verifies the owner and session ID in the cached token sco
   const makeSession = claims => ({
     user: {id: identity.owner}, access_token: 'header.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.signature',
   });
-  assert.deepEqual(scoringIdentity(makeSession({sub: identity.owner, session_id: identity.sessionId})), identity);
+  assert.deepEqual(scoringIdentity(makeSession({sub: identity.owner, session_id: identity.sessionId, user_metadata: {name: 'Łucja Żółć'}})), identity);
+  assert.equal(scoringIdentity({...makeSession({}), access_token: 'header.ab=.signature'}), null);
   assert.equal(scoringIdentity(makeSession({sub: other.owner, session_id: identity.sessionId})), null);
   assert.equal(scoringIdentity(makeSession({sub: identity.owner})), null);
   assert.equal(scoringIdentity(null), null);

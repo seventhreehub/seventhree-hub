@@ -8,10 +8,32 @@ const text = (value, max) => typeof value === 'string' && value.length <= max;
 const nonNegativeInt = value => Number.isSafeInteger(value) && value >= 0;
 export const offlineScoreWindow = 12 * 60 * 60 * 1000;
 
+// React Native does not consistently supply the browser's atob function.
+function decodeJwtPayload(token) {
+  const parts = token.split('.');
+  const encoded = parts[1];
+  if (parts.length !== 3 || !encoded || encoded.length > 16384 || encoded.length % 4 === 1) throw new Error('Invalid JWT');
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  const bytes = new Uint8Array(Math.floor(encoded.length * 6 / 8));
+  let bits = 0, value = 0, position = 0;
+  for (const character of encoded) {
+    const digit = alphabet.indexOf(character);
+    if (digit < 0) throw new Error('Invalid JWT');
+    value = (value << 6) | digit;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes[position++] = value >>> bits;
+      value &= (1 << bits) - 1;
+    }
+  }
+  if (value !== 0) throw new Error('Invalid JWT');
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
 export function scoringIdentity(session) {
   try {
-    const payload = session.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-    const claims = JSON.parse(atob(payload.padEnd(Math.ceil(payload.length / 4) * 4, '=')));
+    const claims = decodeJwtPayload(session.access_token);
     if (uuid(session.user.id) && claims.sub === session.user.id && uuid(claims.session_id)) {
       return {owner: session.user.id, sessionId: claims.session_id};
     }
