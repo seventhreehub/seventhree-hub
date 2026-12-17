@@ -60,8 +60,17 @@ create function app_private.band(who uuid) returns text language sql stable secu
   join auth.users u on u.id=who and u.email_confirmed_at is not null
   where a.uid=who and a.state='active' and (a.band='adult' or (a.band='junior' and c.juniors))), 'disputed')
 $$;
+create function app_private.has_active_session(who uuid, session_claim text) returns boolean
+ language sql stable security definer set search_path='' as $$
+ select exists(select from auth.sessions s where s.user_id=who
+  and s.id=case when session_claim ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+       then session_claim::uuid end
+  and (s.not_after is null or s.not_after>now()))
+$$;
+revoke all on function app_private.has_active_session(uuid,text) from public,anon,authenticated;
 create function app_private.my_band() returns text language sql stable security definer set search_path='' as $$
- select app_private.band(auth.uid())
+ select case when app_private.has_active_session(auth.uid(),auth.jwt()->>'session_id')
+  then app_private.band(auth.uid()) else 'disputed' end
 $$;
 create function public.account_access() returns jsonb language sql stable security definer set search_path='' as $$
  select jsonb_build_object('band',app_private.my_band(),'revision',coalesce(a.revision,0),
@@ -502,12 +511,20 @@ create table app_private.media(
 );
 alter table app_private.media enable row level security;
 revoke all on app_private.media from public,anon,authenticated;
-create function public.media_authorise(actor uuid, asset uuid, purpose text, source_id uuid, uploading boolean)
+create function app_private.media_object_exists(owner_id uuid, asset uuid) returns boolean
+ language sql stable security definer set search_path='' as $$
+ select exists(select from storage.objects
+  where bucket_id='reviewed-photos' and name=$1::text||'/'||$2::text||'.jpg')
+$$;
+revoke all on function app_private.media_object_exists(uuid,uuid) from public,anon,authenticated;
+
+create function public.media_authorise(actor uuid, asset uuid, purpose text, source_id uuid, uploading boolean, session_claim text)
  returns text language plpgsql security definer set search_path='' as $$
 declare m app_private.media; eligible boolean; moderator boolean; band text:=app_private.band(actor);
 begin
- if band not in ('adult','junior') or (select photos from app_private.admission) is not true then return null; end if;
+ if not app_private.has_active_session(actor,session_claim) or band not in ('adult','junior') or (select photos from app_private.admission) is not true then return null; end if;
  perform set_config('request.jwt.claim.sub',actor::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',actor,'session_id',session_claim)::text,true);
  moderator:=public.can_moderate();
  if uploading then
   if purpose='listing' then
@@ -524,7 +541,7 @@ begin
   return actor::text||'/'||asset::text||'.jpg';
  end if;
  select * into m from app_private.media where id=asset;
- if not found or m.status='removed' then return null; end if;
+ if not found or m.status='removed' or not app_private.media_object_exists(m.owner_id,m.id) then return null; end if;
  if not moderator then
   if m.status<>'approved' or app_private.band(m.owner_id) not in ('adult','junior')
      or not app_private.marketplace_interaction_allowed(m.owner_id) then return null; end if;
@@ -541,10 +558,20 @@ begin
  end if;
  return m.owner_id::text||'/'||asset::text||'.jpg';
 end $$;
-revoke all on function public.media_authorise(uuid,uuid,text,uuid,boolean) from public,anon,authenticated;
-grant execute on function public.media_authorise(uuid,uuid,text,uuid,boolean) to service_role;
+revoke all on function public.media_authorise(uuid,uuid,text,uuid,boolean,text) from public,anon,authenticated;
+grant execute on function public.media_authorise(uuid,uuid,text,uuid,boolean,text) to service_role;
+-- Release an upload reservation only if Storage confirms it has no object.
+create function public.discard_failed_media(actor uuid, asset uuid) returns void
+ language sql security definer set search_path='' as $$
+ delete from app_private.media m where m.id=asset and m.owner_id=actor and m.status='pending'
+  and not app_private.media_object_exists(m.owner_id,m.id)
+$$;
+revoke all on function public.discard_failed_media(uuid,uuid) from public,anon,authenticated;
+grant execute on function public.discard_failed_media(uuid,uuid) to service_role;
+
 create function public.media_items(purpose text,source_id uuid) returns setof uuid language sql stable security definer set search_path='' as $$
  select id from app_private.media m where (select photos from app_private.admission) and
+ (select app_private.my_band()) in ('adult','junior') and app_private.media_object_exists(m.owner_id,m.id) and
  ((public.can_moderate() and purpose='queue' and status='pending') or
  (m.status='approved' and m.kind=purpose and m.subject=source_id and app_private.marketplace_interaction_allowed(m.owner_id) and
  ((m.kind='profile' and m.owner_id=auth.uid()) or
@@ -559,7 +586,8 @@ begin
  if not public.can_moderate() then raise exception 'Moderator required'; end if;
  update app_private.media set status=case when approve then 'approved' else 'removed' end,
   reviewed_by=auth.uid(),reviewed_at=now() where id=asset and owner_id<>auth.uid()
-  and (status='pending' or (status='approved' and approve is false));
+  and (status='pending' or (status='approved' and approve is false))
+  and (approve is false or app_private.media_object_exists(owner_id,id));
  if not found then raise exception 'Check media status'; end if;
  insert into app_private.decisions(actor,subject,action,reason) values(auth.uid(),asset,'media '||approve::text,reason_text);
 end $$;

@@ -33,6 +33,8 @@ begin
  assert exists(select from app_private.invites where consumed_at is not null);
  update app_private.admission set mode='public',juniors=true;
  insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data) values(child,child::text||'@example.invalid',now(),'{"age_band":"junior","terms_accepted":true}');
+ insert into auth.sessions(id,user_id)
+ select id,id from unnest(array[owner_id,member_id,official,scorer,other_id,child,newcomer]) id;
  insert into public.profiles(id,full_name,email,base_roles) values(child,'Synthetic Rider',child::text||'@example.invalid','{rider}');
  insert into public.marketplace_listings(id,seller_id,title,description,price,condition) values(item,member_id,'Synthetic frame','Illustration','£20','Good');
  insert into public.listing_contacts(listing_id,seller_id,contact) values(item,member_id,'fictional@example.invalid');
@@ -44,6 +46,7 @@ begin
  assert not has_function_privilege('anon','public.review_account(uuid,text,bigint,text,boolean)','execute');
  reset role;
  perform set_config('request.jwt.claim.sub',child::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',child,'session_id',child)::text,true);
  set local role authenticated;
  assert public.account_access()->>'band'='junior';
  assert not public.is_app_admin() and not public.can_moderate();
@@ -65,6 +68,7 @@ begin
  insert into public.user_roles(id,user_id,club_id,roles,status) values(application,child,home,'{rider}','pending');
  reset role;
  perform set_config('request.jwt.claim.sub',member_id::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',member_id,'session_id',member_id)::text,true);
  set local role authenticated;
  assert not exists(select from public.app_list_profiles() where id=child);
  assert not exists(select from public.user_roles where user_id=child);
@@ -73,6 +77,7 @@ begin
  assert not exists(select from public.case_feed());
  reset role;
  perform set_config('request.jwt.claim.sub',official::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',official,'session_id',official)::text,true);
  set local role authenticated;
  assert exists(select from public.junior_memberships() j where j=application);
  begin
@@ -82,17 +87,20 @@ begin
  perform public.junior_membership(application,true);
  reset role;
  perform set_config('request.jwt.claim.sub',child::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',child,'session_id',child)::text,true);
  set local role authenticated;
  insert into public.event_availability(event_id,user_id,status) values(e,child,'going');
  assert exists(select from public.event_availability where event_id=e and user_id=child);
  reset role;
  perform set_config('request.jwt.claim.sub',official::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',official,'session_id',official)::text,true);
  set local role authenticated;
  assert exists(select from public.event_availability where event_id=e and user_id=child);
  perform public.junior_membership(application,false);
  assert not exists(select from public.event_availability where event_id=e and user_id=child);
  reset role;
  perform set_config('request.jwt.claim.sub',owner_id::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',owner_id,'session_id',owner_id)::text,true);
  set local role authenticated;
  assert public.is_app_admin();
  begin
@@ -104,6 +112,13 @@ begin
  insert into public.admin_grants(user_id,permission,scope_type,granted_by) values(child,'moderate_content','global',owner_id);
  reset role;
  perform set_config('request.jwt.claim.sub',child::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',child,'session_id',child)::text,true);
+ set local role authenticated;
+ assert not public.can_moderate();
+ assert not exists(select from public.listing_contacts);
+ reset role;
+ insert into auth.sessions(id,user_id) values(tick,child);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',child,'session_id',tick)::text,true);
  set local role authenticated;
  assert public.can_moderate();
  assert exists(select from public.listing_contacts where listing_id=item);
@@ -112,14 +127,36 @@ begin
  assert not exists(select from public.marketplace_listings where id=item);
  reset role;
  perform set_config('request.jwt.claim.sub',owner_id::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',owner_id,'session_id',owner_id)::text,true);
  set local role authenticated;
  perform public.review_account(child,'junior',2,'Correcting age category',true);
  reset role;
  assert not exists(select from public.admin_grants where user_id=child and revoked_at is null);
  perform set_config('request.jwt.claim.sub',child::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',child,'session_id',child)::text,true);
  set local role authenticated;
  assert not public.can_moderate();
  reset role;
+ -- In each case, Auth user and session IDs are synthetic.
+ update auth.users set email_confirmed_at=now() where id=newcomer;
+ perform set_config('request.jwt.claim.sub',newcomer::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',newcomer,'session_id',newcomer)::text,true);
+ set local role authenticated;
+ assert public.account_access()->>'band'='adult';
+ perform set_config('request.jwt.claims',jsonb_build_object('session_id',owner_id)::text,true);
+ assert public.account_access()->>'band'='disputed','Foreign session';
+ perform set_config('request.jwt.claims','{"session_id":"malformed"}',true);
+ assert public.account_access()->>'band'='disputed','Malformed session';
+ perform set_config('request.jwt.claims','{}',true);
+ assert public.account_access()->>'band'='disputed','Missing session';
+ reset role;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',newcomer,'session_id',newcomer)::text,true);
+ delete from auth.users where id=newcomer;
+ set local role authenticated;
+ assert public.account_access()->>'band'='disputed','Deleted account';
+ assert not exists(select from public.listing_contacts);
+ reset role;
+ insert into auth.sessions(id,user_id) values(child,child);
 end $test$;
 -- Isolated UI projection and moderation tests.
 do $test$
@@ -138,15 +175,18 @@ begin
  delete from public.user_blocks where blocker_id=b;
  insert into public.marketplace_listings(id,seller_id,title,description,price) values(listing,a,'Synthetic frame','Track frame','£20');
  perform set_config('request.jwt.claim.sub',g::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',g,'session_id',g)::text,true);
  set local role authenticated;
  insert into public.admin_grants(user_id,permission,scope_type,granted_by) values(moderator,'moderate_content','global',g);
  perform public.review_audience('listing',listing,true,'Checked text only');
  reset role;
  perform set_config('request.jwt.claim.sub',sec::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',sec,'session_id',sec)::text,true);
  set local role authenticated;
  perform public.junior_membership((select id from public.user_roles where user_id=b and club_id=home),true);
  reset role;
  perform set_config('request.jwt.claim.sub',b::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',b,'session_id',b)::text,true);
  set local role authenticated;
  assert exists(select from public.junior_catalogue() where id=listing);
  assert not exists(select from public.marketplace_listings);
@@ -161,6 +201,7 @@ begin
  assert not exists(select from public.pending_discussions());
  reset role;
  perform set_config('request.jwt.claim.sub',moderator::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',moderator,'session_id',moderator)::text,true);
  set local role authenticated;
  assert not exists(select from public.case_feed() where id=ticket);
  select id into strict pending from public.pending_discussions() where body='How should we prepare the track?';
@@ -168,12 +209,14 @@ begin
  reset role;
  update public.marketplace_listings set description='Changed' where id=listing;
  perform set_config('request.jwt.claim.sub',b::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',b,'session_id',b)::text,true);
  set local role authenticated;
  assert not exists(select from public.junior_catalogue() where id=listing);
  select id into strict topic_id from public.junior_discussion(ch) where body='How should we prepare the track?';
  perform public.submit_discussion(ch,topic_id,'I can bring a rake');
  reset role;
  perform set_config('request.jwt.claim.sub',g::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',g,'session_id',g)::text,true);
  set local role authenticated;
  assert exists(select from public.case_feed() where id=ticket);
  assert not exists(select from public.content_reports where id=ticket);
@@ -182,6 +225,7 @@ begin
  perform public.review_account(moderator,'suspended',1,'Synthetic suspension',true);
  reset role;
  perform set_config('request.jwt.claim.sub',moderator::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',moderator,'session_id',moderator)::text,true);
  set local role authenticated;
  assert not public.can_moderate();
  assert not exists(select from public.profiles);
@@ -194,21 +238,33 @@ begin
  select uid into strict b from app_private.accounts where band='junior';
  select id into strict g from public.profiles where full_name='Morgan Ellis';
  select id into strict a from public.profiles where full_name='Alex Rowan Test';
- assert not has_function_privilege('authenticated','public.media_authorise(uuid,uuid,text,uuid,boolean)','execute');
+ assert not has_function_privilege('authenticated','public.media_authorise(uuid,uuid,text,uuid,boolean,text)','execute');
  assert not exists(select from storage.buckets where id='reviewed-photos' and public);
- assert public.media_authorise(b,media,'profile',b,true) is null;
+ assert public.media_authorise(b,media,'profile',b,true,b::text) is null;
  update app_private.admission set photos=true;
- assert public.media_authorise(b,media,'profile',a,true) is null;
- assert public.media_authorise(b,media,'listing',a,true) is null;
- path:=public.media_authorise(b,media,'profile',b,true);
+ assert public.media_authorise(b,media,'profile',a,true,b::text) is null;
+ assert public.media_authorise(b,media,'listing',a,true,b::text) is null;
+ path:=public.media_authorise(b,media,'profile',b,true,b::text);
  assert path is not null;
- assert public.media_authorise(b,media,null,null,false) is null;
- assert public.media_authorise(g,media,null,null,false)=path;
+ assert public.media_authorise(g,media,null,null,false,g::text) is null;
+ perform public.discard_failed_media(b,media);
+ assert not exists(select from app_private.media m where m.id=media);
+ path:=public.media_authorise(b,media,'profile',b,true,b::text);
+ -- Simulate committed Storage metadata. This rollback-only fixture uploads no bytes.
+ insert into storage.objects(bucket_id,name) values('reviewed-photos',path);
+ perform public.discard_failed_media(b,media);
+ assert exists(select from app_private.media m where m.id=media);
+ assert public.media_authorise(b,media,null,null,false,g::text) is null;
+ assert public.media_authorise(b,media,null,null,false,b::text) is null;
+ assert public.media_authorise(g,media,null,null,false,g::text)=path;
  perform public.moderate_media(media,true,'Reviewed permission evidence');
- assert public.media_authorise(b,media,null,null,false)=path;
- assert public.media_authorise(a,media,null,null,false) is null;
+ assert public.media_authorise(b,media,null,null,false,b::text)=path;
+ assert public.media_authorise(a,media,null,null,false,a::text) is null;
  perform set_config('request.jwt.claim.sub',g::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',g,'session_id',g)::text,true);
  perform public.moderate_media(media,false,'Withdrawal test');
- assert public.media_authorise(b,media,null,null,false) is null;
+ assert public.media_authorise(b,media,null,null,false,b::text) is null;
 end $test$;
-select 'controlled access rehearsal passed' result;
+update app_private.admission set mode='closed',juniors=false,community=false,marketplace=false,photos=false;
+select 'controlled access, session and media authorisation rehearsal passed' result
+ where not exists(select from app_private.admission where juniors);
