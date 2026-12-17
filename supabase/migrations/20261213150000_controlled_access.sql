@@ -72,9 +72,23 @@ create function app_private.my_band() returns text language sql stable security 
  select case when app_private.has_active_session(auth.uid(),auth.jwt()->>'session_id')
   then app_private.band(auth.uid()) else 'disputed' end
 $$;
+-- Notifications, reports and authorities share the candidate account/session gate.
+-- This roster has no default members and is managed by audited operator procedure.
+create table app_private.safeguarding_reviewers (
+ uid uuid primary key references auth.users on delete cascade
+);
+alter table app_private.safeguarding_reviewers enable row level security;
+revoke all on app_private.safeguarding_reviewers from public,anon,authenticated;
+create function app_private.can_safeguard() returns boolean
+language sql stable security definer set search_path='' as $$
+ select app_private.my_band()='adult' and exists(select from app_private.safeguarding_reviewers where uid=auth.uid())
+$$;
+revoke all on function app_private.can_safeguard() from public,anon,authenticated;
+
 create function public.account_access() returns jsonb language sql stable security definer set search_path='' as $$
  select jsonb_build_object('band',app_private.my_band(),'revision',coalesce(a.revision,0),
  'marketplace',c.marketplace,'community',c.community,'photos',c.photos,
+ 'safeguarding',app_private.can_safeguard(),
  'deletion_pending',a.media_deletion_started_at is not null and app_private.has_active_session(auth.uid(),auth.jwt()->>'session_id'))
  from app_private.admission c left join app_private.accounts a on a.uid=auth.uid()
 $$;
@@ -263,78 +277,67 @@ begin
   from app_private.accounts a join public.profiles p on p.id=a.uid where a.uid=target);
 end $$;
 
--- Keep reporter identifiers and sensitive cases out of the generic moderation feed.
-create policy "Read reports via case feed" on public.content_reports as restrictive for select to authenticated using(false);
-create policy "Resolve via audited decision" on public.content_reports as restrictive for update to authenticated using(false);
-create function app_private.case_club(kind text, item uuid) returns uuid language sql stable security definer set search_path='' as $$
- select c.club_id from public.discussion_threads t join public.discussion_channels c on c.id=t.channel_id
- where c.scope='club' and ((kind='forum_thread' and t.id=item) or
- (kind='forum_post' and t.id=(select thread_id from public.discussion_posts where id=item)))
-$$;
-create function app_private.case_allowed(r public.content_reports) returns boolean language sql stable security definer set search_path='' as $$
- select public.is_app_admin() or (r.reason<>'Safeguarding concern' and
- (public.can_moderate() or public.has_club_role(app_private.case_club(r.content_type,r.content_id),'{club_secretary}')))
-$$;
-create function public.case_feed() returns table(id uuid,content_type text,reason text,content_preview text,created_at timestamptz)
- language sql stable security definer set search_path='' as $$
- select r.id,r.content_type,r.reason,r.content_preview,r.created_at from public.content_reports r
- where r.status='open' and app_private.case_allowed(r) order by r.created_at
-$$;
-create function public.case_decision(ticket uuid, outcome text, explanation text) returns void
- language plpgsql security definer set search_path='' as $$
-declare r public.content_reports; c uuid; author uuid;
-begin
- select * into strict r from public.content_reports where id=ticket and status='open' for update;
- if app_private.case_allowed(r) is not true then raise exception 'Review denied'; end if;
- c:=app_private.case_club(r.content_type,r.content_id);
- -- Resolve the real author from the content. Never trust the reporter's target field.
- author:=case r.content_type
- when 'forum_thread' then (select author_id from public.discussion_threads where id=r.content_id)
- when 'forum_post' then (select author_id from public.discussion_posts where id=r.content_id)
- when 'marketplace_comment' then (select author_id from public.marketplace_comments where id=r.content_id)
- when 'marketplace_listing' then (select seller_id from public.marketplace_listings where id=r.content_id) end;
- if outcome='escalate' then
-   update public.content_reports set reason='Safeguarding concern' where id=ticket;
- elsif outcome='suspend' and public.can_moderate() then
-   perform public.review_account(author,'suspended',(select revision from app_private.accounts where uid=author),explanation,true);
- elsif outcome in ('remove','dismiss') then
-   if outcome='remove' then
-    if author is null then raise exception 'Content unavailable'; end if;
-    case r.content_type
-    when 'forum_thread' then delete from public.discussion_threads where id=r.content_id;
-    when 'forum_post' then delete from public.discussion_posts where id=r.content_id;
-    when 'marketplace_comment' then delete from public.marketplace_comments where id=r.content_id;
-    when 'marketplace_listing' then delete from public.marketplace_listings where id=r.content_id;
-    end case;
-   end if;
-   update public.content_reports set status=case when outcome='dismiss' then 'dismissed' else 'actioned' end,resolved_by=auth.uid(),resolved_at=now() where id=ticket;
- else raise exception 'Review denied'; end if;
- insert into app_private.decisions(actor,subject,action,reason,club)
- values(auth.uid(),ticket,case when r.reason='Safeguarding concern' then 'confidential ' else 'case ' end||outcome,explanation,case when outcome='escalate' then null else c end);
-end $$;
-create function public.case_history() returns table(action text,reason text,at_time timestamptz)
- language sql stable security definer set search_path='' as $$
- select d.action,d.reason,d.at_time from app_private.decisions d where public.is_app_admin() or
- (d.action in ('case remove','case dismiss') and
- (public.can_moderate() or public.has_club_role(d.club,'{club_secretary}')))
- order by d.seq desc limit 50
-$$;
-revoke execute on function public.resolve_content_report(uuid,boolean) from public,anon,authenticated;
-
 do $$
 declare f regprocedure;
 begin
  for f in select oid::regprocedure from pg_proc where pronamespace='public'::regnamespace and proname in
- ('account_access','account_review_info','review_account','junior_membership','junior_memberships','case_feed','case_decision','case_history') loop
+ ('account_access','account_review_info','review_account','junior_membership','junior_memberships') loop
  execute format('revoke all on function %s from public,anon',f);
  execute format('grant execute on function %s to authenticated',f);
  end loop;
 end $$;
-revoke all on function app_private.band(uuid),app_private.admit(),app_private.guard_roles(),
- app_private.case_club(text,uuid),app_private.case_allowed(public.content_reports) from public,anon,authenticated;
+revoke all on function app_private.band(uuid),app_private.admit(),app_private.guard_roles() from public,anon,authenticated;
 revoke all on function app_private.my_band(),app_private.can_see_member(uuid,uuid),app_private.attendance(uuid,uuid) from public;
 grant execute on function app_private.my_band() to anon,authenticated;
 grant execute on function app_private.can_see_member(uuid,uuid),app_private.attendance(uuid,uuid) to authenticated;
+
+alter table public.content_reports drop constraint content_reports_content_type_check;
+alter table public.content_reports add constraint content_reports_content_type_check check
+ (content_type in ('forum_thread','forum_post','marketplace_listing','marketplace_comment','community_photo','official_photo'));
+revoke select,insert,update,delete on public.content_reports from public,anon,authenticated;
+revoke execute on function public.resolve_content_report(uuid,boolean),app_private.resolve_content_report(uuid,boolean)
+ from public,anon,authenticated;
+
+create table app_private.case_routes (
+ report_id uuid primary key references public.content_reports on delete cascade,
+ club_id uuid references public.clubs on delete set null,
+ club_scoped boolean not null,
+ confidential boolean not null,
+ hidden boolean not null default false,
+ appealed boolean not null default false,
+ appeal_open boolean not null default false
+);
+alter table app_private.case_routes enable row level security;
+revoke all on app_private.case_routes from public,anon,authenticated;
+create index case_subject_idx on public.content_reports(content_type,content_id);
+
+create function app_private.case_visible(kind text,item uuid) returns boolean
+language sql stable security definer set search_path='' as $$
+ select not exists(select from public.content_reports r join app_private.case_routes x on x.report_id=r.id
+  where r.content_type=kind and r.content_id=item and
+   (x.hidden or (kind in ('community_photo','official_photo') and r.status='open' and not x.appeal_open)))
+$$;
+revoke all on function app_private.case_visible(text,uuid) from public,anon,authenticated;
+grant execute on function app_private.case_visible(text,uuid) to authenticated;
+
+create policy "Case visibility for threads" on public.discussion_threads as restrictive for select to authenticated
+ using(app_private.case_visible('forum_thread',id));
+create policy "Case visibility for replies" on public.discussion_posts as restrictive for select to authenticated
+ using(app_private.case_visible('forum_post',id) and app_private.case_visible('forum_thread',thread_id));
+create policy "Case visibility for listings" on public.marketplace_listings as restrictive for select to authenticated
+ using(app_private.case_visible('marketplace_listing',id));
+create policy "Case visibility for comments" on public.marketplace_comments as restrictive for select to authenticated
+ using(app_private.case_visible('marketplace_comment',id) and app_private.case_visible('marketplace_listing',listing_id));
+-- Owner deletion remains available through normal and account-deletion flows.
+-- Cross-owner moderation goes through the audited case decision.
+create policy "Thread deletion by its author" on public.discussion_threads as restrictive for delete to authenticated
+ using(author_id=auth.uid());
+create policy "Reply deletion by its author" on public.discussion_posts as restrictive for delete to authenticated
+ using(author_id=auth.uid());
+create policy "Listing deletion by its seller" on public.marketplace_listings as restrictive for delete to authenticated
+ using(seller_id=auth.uid());
+create policy "Comment deletion by its author" on public.marketplace_comments as restrictive for delete to authenticated
+ using(author_id=auth.uid());
 
 -- Exact, purpose-logged lookup for corrections, including non-directory accounts.
 create function public.find_account_for_review(address text,purpose text) returns uuid
@@ -383,7 +386,7 @@ create function public.junior_catalogue() returns table(id uuid,title text,descr
  select l.id,l.title,l.description,l.price::text,l.condition::text,l.is_sold
  from public.marketplace_listings l join app_private.audience_reviews r on r.kind='listing' and r.item=l.id
  where app_private.my_band()='junior' and (select marketplace from app_private.admission)
- and app_private.band(l.seller_id)='adult' and app_private.marketplace_interaction_allowed(l.seller_id)
+ and app_private.case_visible('marketplace_listing',l.id) and app_private.band(l.seller_id)='adult' and app_private.marketplace_interaction_allowed(l.seller_id)
  and r.digest=sha256(convert_to(to_jsonb(l)::text,'UTF8'))
 $$;
 -- Only existing public or approved club channels. Do not expose author IDs.
@@ -394,14 +397,14 @@ create function public.junior_discussion(channel uuid,topic uuid default null)
  join app_private.audience_reviews r on r.item=t.id and r.kind='thread'
  where c.id=channel and (c.scope='public' or (c.scope='club' and public.is_approved_club_member(c.club_id)))
  and app_private.my_band()='junior' and (select community from app_private.admission)
- and r.digest=sha256(convert_to(to_jsonb(t)::text,'UTF8')) and app_private.marketplace_interaction_allowed(t.author_id)
+ and r.digest=sha256(convert_to(to_jsonb(t)::text,'UTF8')) and app_private.case_visible('forum_thread',t.id) and app_private.marketplace_interaction_allowed(t.author_id)
  )
  select t.id,t.title,t.created_at,t.author_id=auth.uid() from topics t where topic is null
  union all
  select p.id,p.body,p.created_at,p.author_id=auth.uid() from public.discussion_posts p join topics t on p.thread_id=t.id
  join app_private.audience_reviews r on r.item=p.id and r.kind='post'
  where t.id=topic and r.digest=sha256(convert_to(to_jsonb(p)::text,'UTF8'))
- and app_private.marketplace_interaction_allowed(p.author_id)
+ and app_private.case_visible('forum_post',p.id) and app_private.marketplace_interaction_allowed(p.author_id)
  order by 3
 $$;
 create function public.junior_block(channel uuid,topic uuid,item uuid) returns void
@@ -538,18 +541,19 @@ returns boolean language sql stable security definer set search_path='' as $$
   when 'profile' then $2=$3 and $3=auth.uid()
   when 'listing' then exists(select from public.marketplace_listings l
    where l.id=$2 and l.seller_id=$3 and
+   app_private.case_visible('marketplace_listing',l.id) and
    (case when $4 then app_private.my_band()='adult' and $3=auth.uid()
     else app_private.my_band()='adult' or exists(select from public.junior_catalogue() j where j.id=l.id) end))
   when 'thread' then exists(select from public.discussion_threads t join public.discussion_channels c on c.id=t.channel_id
    where t.id=$2 and t.author_id=$3 and c.scope='club' and public.is_approved_club_member(c.club_id)
-   and app_private.marketplace_interaction_allowed(t.author_id)
+   and app_private.case_visible('forum_thread',t.id) and app_private.marketplace_interaction_allowed(t.author_id)
    and (case when $4 then $3=auth.uid()
     else app_private.my_band()='adult' or exists(select from public.junior_discussion(c.id) j where j.id=t.id) end))
   when 'reply' then exists(select from public.discussion_posts p join public.discussion_threads t on t.id=p.thread_id
    join public.discussion_channels c on c.id=t.channel_id
    where p.id=$2 and p.author_id=$3 and c.scope='club' and public.is_approved_club_member(c.club_id)
-   and app_private.marketplace_interaction_allowed(t.author_id)
-   and app_private.marketplace_interaction_allowed(p.author_id)
+   and app_private.case_visible('forum_thread',t.id) and app_private.marketplace_interaction_allowed(t.author_id)
+   and app_private.case_visible('forum_post',p.id) and app_private.marketplace_interaction_allowed(p.author_id)
    and (case when $4 then $3=auth.uid() and app_private.my_band()='adult'
     else app_private.my_band()='adult' or exists(select from public.junior_discussion(c.id,t.id) j where j.id=p.id) end))
   else false end
@@ -557,13 +561,14 @@ $$;
 create function app_private.media_readable(m app_private.media,moderator boolean) returns boolean
 language sql stable security definer set search_path='' as $$
  select (select photos from app_private.admission) and app_private.my_band() in ('adult','junior')
-  and m.status<>'removed' and m.upload_ready and app_private.media_object_exists(m.owner_id,m.id)
+  and app_private.case_visible('community_photo',m.id) and m.status<>'removed' and m.upload_ready and app_private.media_object_exists(m.owner_id,m.id)
   and app_private.band(m.owner_id) in ('adult','junior')
   and (case m.kind
    when 'profile' then m.subject=m.owner_id
-   when 'listing' then exists(select from public.marketplace_listings l where l.id=m.subject and l.seller_id=m.owner_id)
-   when 'thread' then exists(select from public.discussion_threads t where t.id=m.subject and t.author_id=m.owner_id)
-   when 'reply' then exists(select from public.discussion_posts p where p.id=m.subject and p.author_id=m.owner_id)
+   when 'listing' then exists(select from public.marketplace_listings l where l.id=m.subject and l.seller_id=m.owner_id and app_private.case_visible('marketplace_listing',l.id))
+   when 'thread' then exists(select from public.discussion_threads t where t.id=m.subject and t.author_id=m.owner_id and app_private.case_visible('forum_thread',t.id))
+   when 'reply' then exists(select from public.discussion_posts p where p.id=m.subject and p.author_id=m.owner_id
+    and app_private.case_visible('forum_post',p.id) and app_private.case_visible('forum_thread',p.thread_id))
    else false end)
   and (moderator or (m.status='approved' and app_private.marketplace_interaction_allowed(m.owner_id)
      and app_private.media_subject_allowed(m.kind,m.subject,m.owner_id,false)))
@@ -630,6 +635,7 @@ begin
  if not public.can_moderate() then raise exception 'Moderator required'; end if;
  update app_private.media set status=case when approve then 'approved' else 'removed' end,
   reviewed_by=auth.uid(),reviewed_at=now() where id=asset and owner_id<>auth.uid()
+  and app_private.case_visible('community_photo',asset)
   and (status='pending' or (status='approved' and approve is false))
   and (approve is false or (upload_ready and app_private.media_object_exists(owner_id,id)));
  if not found then raise exception 'Check media status'; end if;
@@ -637,18 +643,6 @@ begin
 end $$;
 revoke all on function public.media_items(text,uuid),public.moderate_media(uuid,boolean,text) from public,anon;
 grant execute on function public.media_items(text,uuid),public.moderate_media(uuid,boolean,text) to authenticated;
-
--- A photo can be flagged without exposing a storage path or owner identifier.
-create function public.flag_media(asset uuid) returns void language plpgsql security definer set search_path='' as $$
-declare m app_private.media;
-begin
- select * into strict m from app_private.media where id=asset and status='approved' for update;
- if not exists(select from public.media_items(m.kind,m.subject) i where i=asset) then raise exception 'Photo unavailable';end if;
- update app_private.media set status='pending' where id=asset;
- insert into app_private.decisions(actor,subject,action,reason) values(auth.uid(),asset,'flag photo','Confidential photo report');
-end $$;
-revoke all on function public.flag_media(uuid) from public,anon;
-grant execute on function public.flag_media(uuid) to authenticated;
 
 -- Official records belong to fixtures. Account deletion clears attribution, not
 -- fixture attachments. The bucket never grants a client a raw object or signed URL.
@@ -710,7 +704,7 @@ $$;
 create function app_private.can_read_fixture_photo(asset app_private.fixture_attachments) returns boolean
 language sql stable security definer set search_path='' as $$
  select app_private.my_band()='adult' and asset.state<>'withdrawn' and asset.upload_ready
-  and app_private.fixture_photo_exists(asset.fixture_id,asset.id)
+  and app_private.case_visible('official_photo',asset.id) and app_private.fixture_photo_exists(asset.fixture_id,asset.id)
   and (public.can_edit_fixture_report_links(asset.fixture_id)
    or (asset.state='published' and public.fixture_has_official_result(asset.fixture_id)))
 $$;
@@ -780,7 +774,7 @@ begin
  end if;
  select * into strict row from app_private.fixture_attachments a where a.id=asset and a.fixture_id=fixture for update;
  if action='publish' then
-  if row.state<>'draft' or not row.upload_ready or not app_private.fixture_photo_exists(fixture,asset)
+  if row.state<>'draft' or not app_private.case_visible('official_photo',asset) or not row.upload_ready or not app_private.fixture_photo_exists(fixture,asset)
     or exists(select from app_private.accounts where uid=row.uploaded_by and media_deletion_started_at is not null)
     or not public.fixture_has_official_result(fixture) then raise exception 'Publish the official result and check the draft'; end if;
   if replaces is not null then
@@ -841,3 +835,228 @@ end $$;
 revoke all on function app_private.require_account_media_cleanup() from public,anon,authenticated;
 create trigger require_account_media_cleanup before delete on auth.users
  for each row execute function app_private.require_account_media_cleanup();
+
+-- Never copy report-supplied names, subjects or excerpts. Ordinary previews
+-- come from current content, only after checking case access.
+create function app_private.case_target(kind text,item uuid)
+returns table(subject uuid,club uuid,parent_author uuid,preview text)
+language sql stable security definer set search_path='' as $$
+ select t.author_id,c.club_id,t.author_id,t.title
+ from public.discussion_threads t join public.discussion_channels c on c.id=t.channel_id
+ where $1='forum_thread' and t.id=$2 and (c.scope='public' or c.scope='club' and c.club_id is not null)
+ union all
+ select p.author_id,c.club_id,t.author_id,p.body
+ from public.discussion_posts p join public.discussion_threads t on t.id=p.thread_id
+ join public.discussion_channels c on c.id=t.channel_id where $1='forum_post' and p.id=$2 and (c.scope='public' or c.scope='club' and c.club_id is not null)
+ union all
+ select l.seller_id,null::uuid,l.seller_id,l.title
+ from public.marketplace_listings l where $1='marketplace_listing' and l.id=$2
+ union all
+ select m.author_id,null::uuid,l.seller_id,m.body
+ from public.marketplace_comments m join public.marketplace_listings l on l.id=m.listing_id
+ where $1='marketplace_comment' and m.id=$2
+ union all
+ select m.owner_id,c.club_id,coalesce(t.author_id,m.owner_id),null::text
+ from app_private.media m
+ left join public.discussion_posts p on m.kind='reply' and p.id=m.subject
+ left join public.discussion_threads t on (m.kind='thread' and t.id=m.subject) or t.id=p.thread_id
+ left join public.discussion_channels c on c.id=t.channel_id
+ where $1='community_photo' and m.id=$2
+ union all
+ select a.uploaded_by,f.club_id,a.uploaded_by,null::text
+ from app_private.fixture_attachments a join public.club_events f on f.id=a.fixture_id
+ where $1='official_photo' and a.id=$2
+$$;
+revoke all on function app_private.case_target(text,uuid) from public,anon,authenticated;
+
+create function public.submit_case(kind text,item uuid,category text) returns uuid
+language plpgsql security definer set search_path='' as $$
+declare target record; media app_private.media; fixture app_private.fixture_attachments; receipt uuid; actor uuid:=auth.uid();
+begin
+ if app_private.my_band() not in ('adult','junior') or category is null or category not in
+ ('Safeguarding concern','Spam or scam','Abusive or offensive','Unsafe or inappropriate','Something else') then
+  raise exception 'Report unavailable' using errcode='42501';
+ end if;
+ select * into target from app_private.case_target(kind,item);
+ if not found or target.subject=actor or not app_private.case_visible(kind,item)
+  or (target.subject is not null and not app_private.marketplace_interaction_allowed(target.subject))
+  or (target.parent_author is not null and not app_private.marketplace_interaction_allowed(target.parent_author)) then
+  raise exception 'Report unavailable' using errcode='42501';
+ end if;
+ case kind
+ when 'community_photo' then
+  select * into media from app_private.media where id=item;
+  if not coalesce(app_private.media_readable(media,false),false) then raise exception 'Report unavailable' using errcode='42501'; end if;
+ when 'official_photo' then
+  select * into fixture from app_private.fixture_attachments where id=item;
+  if not coalesce(app_private.can_read_fixture_photo(fixture),false) then raise exception 'Report unavailable' using errcode='42501'; end if;
+ when 'forum_thread','forum_post' then
+  if (target.club is not null and not public.is_approved_club_member(target.club))
+   or (kind='forum_post' and not exists(select from public.discussion_posts p where p.id=item and app_private.case_visible('forum_thread',p.thread_id)))
+   or (app_private.my_band()='junior' and not exists(
+    select from public.discussion_threads t join public.discussion_channels c on c.id=t.channel_id
+    where (t.id=item or t.id=(select thread_id from public.discussion_posts where id=item))
+    and exists(select from public.junior_discussion(c.id,case when kind='forum_post' then t.id else null end) j where j.id=item)))
+  then raise exception 'Report unavailable' using errcode='42501'; end if;
+ when 'marketplace_listing','marketplace_comment' then
+  if (app_private.my_band()<>'adult' and (kind<>'marketplace_listing' or
+     not exists(select from public.junior_catalogue() l where l.id=item)))
+   or (kind='marketplace_comment' and not exists(select from public.marketplace_comments m
+     where m.id=item and app_private.case_visible('marketplace_listing',m.listing_id)))
+  then raise exception 'Report unavailable' using errcode='42501'; end if;
+ else raise exception 'Report unavailable' using errcode='42501';
+ end case;
+ perform pg_advisory_xact_lock(hashtextextended('report:'||actor::text,0));
+ if exists(select from public.content_reports where reporter_id=actor and content_type=kind and content_id=item
+   and status='open') or (select count(*) from public.content_reports
+   where reporter_id=actor and created_at>now()-interval '1 hour')>=12 then
+  raise exception 'Report unavailable' using errcode='42501';
+ end if;
+ insert into public.content_reports(reporter_id,content_type,content_id,reported_user_id,reason)
+ values(actor,kind,item,target.subject,category) returning id into receipt;
+ insert into app_private.case_routes(report_id,club_id,club_scoped,confidential)
+ values(receipt,target.club,target.club is not null,category='Safeguarding concern');
+ return receipt;
+end $$;
+
+create function app_private.case_allowed(r public.content_reports,x app_private.case_routes) returns boolean
+language sql stable security definer set search_path='' as $$
+ select app_private.my_band()='adult'
+  and r.reporter_id is distinct from auth.uid() and r.reported_user_id is distinct from auth.uid()
+  and not exists(select from app_private.case_target(r.content_type,r.content_id) t
+   where t.subject=auth.uid() or t.parent_author=auth.uid())
+  and not exists(select from app_private.decisions d where d.subject=r.id and d.actor=auth.uid()
+   and (d.action='case recuse' or (x.appeal_open and d.action like 'case %' and d.action<>'case appeal')))
+  and case when x.confidential then app_private.can_safeguard()
+   when x.appeal_open then public.is_app_admin()
+   when x.club_scoped then x.club_id is not null and public.has_club_role(x.club_id,'{club_secretary}')
+    and not exists(select from app_private.case_target(r.content_type,r.content_id) t where t.club is distinct from x.club_id)
+   else public.can_moderate() end
+$$;
+revoke all on function app_private.case_allowed(public.content_reports,app_private.case_routes) from public,anon,authenticated;
+
+create function public.case_feed() returns table(id uuid,content_type text,reason text,confidential boolean,appeal boolean,created_at timestamptz)
+language sql stable security definer set search_path='' as $$
+ select r.id,r.content_type,case when x.confidential then 'Safeguarding concern' else r.reason end,x.confidential,x.appeal_open,r.created_at from public.content_reports r
+ join app_private.case_routes x on x.report_id=r.id
+ where r.status='open' and app_private.case_allowed(r,x) order by x.confidential desc,r.created_at limit 100
+$$;
+create function public.case_preview(ticket uuid) returns text
+language sql stable security definer set search_path='' as $$
+ select case when x.confidential then 'Use the approved confidential review process.'
+   when r.content_type in ('community_photo','official_photo') then 'Photo restricted pending review.'
+   when t.preview is null then 'Content unavailable.'
+   when app_private.contact_risk(t.preview) then 'Excerpt withheld for privacy.'
+   else left(t.preview,200) end
+ from public.content_reports r join app_private.case_routes x on x.report_id=r.id
+ left join lateral app_private.case_target(r.content_type,r.content_id) t on not x.confidential
+ where r.id=ticket and r.status='open' and app_private.case_allowed(r,x)
+$$;
+
+create function public.case_decision(ticket uuid,outcome text,explanation text) returns void
+language plpgsql security definer set search_path='' as $$
+declare r public.content_reports; x app_private.case_routes; actor uuid:=auth.uid();
+begin
+ select * into r from public.content_reports where id=ticket and status='open' for update;
+ select * into x from app_private.case_routes where report_id=ticket for update;
+ if r.id is null or x.report_id is null or not app_private.case_allowed(r,x)
+   or length(btrim(coalesce(explanation,''))) not between 5 and 500 then
+  raise exception 'Review denied' using errcode='42501';
+ end if;
+ if outcome='escalate' and not x.confidential and not x.appeal_open then
+  update app_private.case_routes set confidential=true where report_id=ticket;
+ elsif outcome='recuse' then
+  -- A conflict should not strand the case with the only club reviewer.
+  update app_private.case_routes set confidential=true where report_id=ticket;
+ elsif x.appeal_open and outcome in ('uphold','overturn') then
+  update app_private.case_routes set appeal_open=false,hidden=case when outcome='overturn' then false else hidden end where report_id=ticket;
+  update public.content_reports set status=case when outcome='overturn' then 'dismissed' else coalesce((select d.previous from app_private.decisions d
+   where d.subject=ticket and d.action='case appeal' order by d.seq desc limit 1),'actioned') end,
+   resolved_by=actor,resolved_at=now() where id=ticket;
+ elsif not x.appeal_open and outcome in ('remove','dismiss') then
+  update app_private.case_routes set hidden=(outcome='remove') where report_id=ticket;
+  update public.content_reports set status=case when outcome='remove' then 'actioned' else 'dismissed' end,
+   resolved_by=actor,resolved_at=now() where id=ticket;
+ else raise exception 'Review denied' using errcode='42501';
+ end if;
+ insert into app_private.decisions(actor,subject,action,reason,club)
+ values(actor,ticket,'case '||outcome,btrim(explanation),null);
+end $$;
+
+-- Participants get a reference and state only. An appeal never reveals who
+-- reported the material and never reopens its visibility during a review.
+create function public.my_case_receipts() returns table(id uuid,state text,appealable boolean,created_at timestamptz)
+language sql stable security definer set search_path='' as $$
+ select r.id,case when x.appeal_open then 'Appeal in review' when x.appealed then 'Appeal closed'
+   when r.status='open' then 'In review' else 'Closed' end,
+  r.status<>'open' and not x.appealed,r.created_at
+ from public.content_reports r join app_private.case_routes x on x.report_id=r.id
+ where app_private.my_band() in ('adult','junior') and
+  (r.reporter_id=auth.uid() or (not x.confidential and (r.status<>'open' or x.appeal_open) and r.reported_user_id=auth.uid()))
+ order by r.created_at desc limit 50
+$$;
+create function public.appeal_case(ticket uuid,explanation text) returns void
+language plpgsql security definer set search_path='' as $$
+declare r public.content_reports; x app_private.case_routes;
+begin
+ select * into r from public.content_reports where id=ticket for update;
+ select * into x from app_private.case_routes where report_id=ticket for update;
+ if app_private.my_band() not in ('adult','junior') or r.id is null or x.report_id is null or x.appealed or r.status='open'
+  or not (r.reporter_id is not distinct from auth.uid() or
+    (not x.confidential and r.reported_user_id is not distinct from auth.uid()))
+  or length(btrim(coalesce(explanation,''))) not between 5 and 500 then raise exception 'Appeal unavailable' using errcode='42501'; end if;
+ update app_private.case_routes set appealed=true,appeal_open=true where report_id=ticket;
+ update public.content_reports set status='open' where id=ticket;
+ insert into app_private.decisions(actor,subject,action,reason,previous)
+ values(auth.uid(),ticket,'case appeal',btrim(explanation),r.status);
+end $$;
+create function public.case_history() returns table(ticket uuid,action text,reason text,at_time timestamptz)
+language sql stable security definer set search_path='' as $$
+ select r.id,d.action,case when x.confidential then null
+   when d.actor=auth.uid() and d.action<>'case appeal' then d.reason
+   when x.appeal_open and d.action='case appeal' and not app_private.contact_risk(d.reason) then d.reason
+   else null end,d.at_time
+ from app_private.decisions d join public.content_reports r on r.id=d.subject
+ join app_private.case_routes x on x.report_id=r.id
+ where d.action like 'case %' and app_private.case_allowed(r,x)
+ order by d.seq desc limit 50
+$$;
+revoke all on function public.submit_case(text,uuid,text),public.case_feed(),public.case_preview(uuid),
+ public.case_decision(uuid,text,text),public.my_case_receipts(),public.appeal_case(uuid,text),public.case_history() from public,anon;
+grant execute on function public.submit_case(text,uuid,text),public.case_feed(),public.case_preview(uuid),
+ public.case_decision(uuid,text,text),public.my_case_receipts(),public.appeal_case(uuid,text),public.case_history() to authenticated;
+
+create or replace function public.delete_user_data(uid uuid) returns void
+language plpgsql security definer set search_path='' as $$
+begin
+ update public.audit_logs set actor_name='Deleted user' where actor_id=uid;
+ update public.app_suggestions set sender_name='Deleted user',sender_email=null where user_id=uid;
+ update public.content_reports set reporter_id=null,content_preview=null where reporter_id=uid;
+end $$;
+
+
+-- An ordinary reviewer can inspect the reported image through the same checked
+-- Edge service. Confidential images have no mobile evidence route.
+create function public.case_media_access(actor uuid,ticket uuid,session_claim text)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare evidence jsonb;
+begin
+ if not app_private.has_active_session(actor,session_claim) then return null; end if;
+ perform set_config('request.jwt.claim.sub',actor::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',actor,'session_id',session_claim)::text,true);
+ select case r.content_type
+  when 'community_photo' then (
+   select jsonb_build_object('bucket','reviewed-photos','path',m.owner_id::text||'/'||m.id::text||'.jpg')
+   from app_private.media m where m.id=r.content_id and m.upload_ready and m.status<>'removed'
+     and app_private.media_object_exists(m.owner_id,m.id))
+  when 'official_photo' then (
+   select jsonb_build_object('bucket','official-fixture-photos','path',a.fixture_id::text||'/'||a.id::text||'.jpg')
+   from app_private.fixture_attachments a where a.id=r.content_id and a.upload_ready and a.state<>'withdrawn'
+     and app_private.fixture_photo_exists(a.fixture_id,a.id))
+ end into evidence
+ from public.content_reports r join app_private.case_routes x on x.report_id=r.id
+ where r.id=ticket and r.status='open' and not x.confidential and app_private.case_allowed(r,x);
+ return evidence;
+end $$;
+revoke all on function public.case_media_access(uuid,uuid,text) from public,anon,authenticated;
+grant execute on function public.case_media_access(uuid,uuid,text) to service_role;

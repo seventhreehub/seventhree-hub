@@ -1,4 +1,4 @@
-import Media from './Media';
+import Media, { CasePhoto } from './Media';
 import React,{useEffect,useState} from 'react';
 import {ActivityIndicator,Alert,AppState,ScrollView,Text,TextInput,TouchableOpacity,View} from 'react-native';
 import {supabase} from '../../supabase';
@@ -111,31 +111,94 @@ export function CaseReview({reports,refresh,platform}){
  const {styles}=useTheme();
  const [history,setHistory]=useState([]);
  const [selected,select]=useState(null);
+ const [preview,setPreview]=useState('');
  const [reason,setReason]=useState('');
+ const [busy,setBusy]=useState(false);
+ useEffect(()=>{
+  const interval=setInterval(refresh,30000);
+  const app=AppState.addEventListener('change',state=>{
+   select(null);setPreview('');setReason('');
+   if(state==='active')void refresh();
+  });
+  return ()=>{clearInterval(interval);app.remove();};
+ },[refresh]);
  async function reload(){
-  const {data}=await supabase.rpc('case_history');
-  setHistory(data||[]);select(null);setReason('');await refresh();
+  const {data,error}=await supabase.rpc('case_history');
+  setHistory(error?[]:data||[]);select(null);setPreview('');setReason('');await refresh();
  }
- function decide(ticket,outcome){
-  Alert.alert('Confirm '+outcome,'This decision will be recorded.',[{text:'Cancel',style:'cancel'},{text:'Confirm',onPress:async()=>{
-   const {error}=await supabase.rpc('case_decision',{ticket,outcome,explanation:reason.trim()});
-   if(error)Alert.alert('Action unavailable','Check your permissions and refresh.');
-   await reload();
-  }}]);
+ async function inspect(ticket){
+  const {data,error}=await supabase.rpc('case_preview',{ticket});
+  if(error||!data){await reload();return Alert.alert('Case unavailable');}
+  select(ticket);setPreview(data);setReason('');
+ }
+ function decide(ticket,outcome,label){
+  Alert.alert(label+'?', 'This decision will be recorded.', [
+   {text:'Cancel',style:'cancel'},{text:'Confirm',onPress:async()=>{
+    setBusy(true);
+    try{
+     const {error}=await supabase.rpc('case_decision',{ticket,outcome,explanation:reason.trim()});
+     if(error)Alert.alert('Action unavailable','Refresh the case and check your permissions.');
+     await reload();
+    }finally{setBusy(false);}
+   }},
+  ]);
  }
  return <View style={styles.card}>
   <Text style={styles.cardTag}>OPEN REPORTS ({reports.length})</Text>
   <Button label="Refresh reports and history" onPress={reload}/>
   {platform&&<Queue/>}
-  {reports.map(r=><View key={r.id} style={styles.adminMemberBox}>
-   <Text style={styles.cardTitle}>{r.reason} · {r.content_type.replace(/_/g,' ')}</Text>
-   <Text style={styles.postBody}>{r.content_preview}</Text>
-   {selected!==r.id?<Button label="Review" onPress={()=>{select(r.id);setReason('');}}/>:
-    <><Reason value={reason} change={setReason}/>
-    {['escalate','dismiss','remove',...(platform?['suspend']:[])].map(action=>
-     <Button key={action} disabled={reason.trim().length<5} label={action==='escalate'?'Escalate confidentially':action} onPress={()=>decide(r.id,action)}/>)}</>}
+  {reports.map(r=>{
+   const controls=r.appeal?[['uphold','Uphold decision'],['overturn','Overturn decision']]:
+    [...(r.confidential?[]:[['escalate','Escalate confidentially']]),['dismiss','Dismiss report'],['remove','Restrict content']];
+   return <View key={r.id} style={styles.adminMemberBox}>
+    <Text style={styles.cardTitle}>{r.confidential?'Confidential safeguarding':r.reason}</Text>
+    <Text style={styles.cardSub}>{r.appeal?'Independent appeal · ':''}{r.content_type.replace(/_/g,' ')} · {r.id}</Text>
+    {selected!==r.id?<Button label="Review" onPress={()=>inspect(r.id)}/>:<>
+     <Text style={styles.postBody}>{preview}</Text>
+     {!r.confidential&&['community_photo','official_photo'].includes(r.content_type)&&<CasePhoto key={r.id} ticket={r.id}/>}
+     <Reason value={reason} change={setReason}/>
+     {[...controls,['recuse','Step aside for a conflict']].map(([action,label])=>
+      <Button key={action} disabled={busy||reason.trim().length<5} label={label} onPress={()=>decide(r.id,action,label)}/>)}
+    </>}
+   </View>;
+  })}
+  {!!history.length&&<Text style={styles.cardTag}>RECENT CASE DECISIONS</Text>}
+  {history.map((h,i)=><Text key={i} style={styles.cardSub}>
+   {h.at_time.slice(0,10)} · {h.ticket.slice(0,8)} · {h.action.replace(/^case /,'')}{h.reason?' · '+h.reason:''}
+  </Text>)}
+ </View>;
+}
+
+export function CaseReceipts(){
+ const {styles}=useTheme();
+ const [items,setItems]=useState(null);
+ const [selected,select]=useState(null);
+ const [reason,setReason]=useState('');
+ const [busy,setBusy]=useState(false);
+ async function refresh(){
+  const {data,error}=await supabase.rpc('my_case_receipts');
+  if(error){Alert.alert('Case references unavailable');return;}
+  setItems(data||[]);
+ }
+ async function appeal(){
+  setBusy(true);
+  try{
+   const {error}=await supabase.rpc('appeal_case',{ticket:selected,explanation:reason.trim()});
+   if(error){Alert.alert('Appeal unavailable');return;}
+   select(null);setReason('');await refresh();
+  }finally{setBusy(false);}
+ }
+ return <View style={styles.card}>
+  <Button label="Report references and appeals" onPress={refresh}/>
+  {items?.length===0&&<Text style={styles.cardSub}>No case references available.</Text>}
+  {items?.map(item=><View key={item.id} style={styles.adminMemberBox}>
+   <Text style={styles.cardSub}>{item.state} · {item.id}</Text>
+   {item.appealable&&selected!==item.id&&<Button label="Request independent review" onPress={()=>{select(item.id);setReason('');}}/>}
+   {selected===item.id&&<>
+    <Reason value={reason} change={setReason}/>
+    <Button disabled={busy||reason.trim().length<5} label="Submit appeal" onPress={appeal}/>
+   </>}
   </View>)}
-  {history.map((h,i)=><Text key={i} style={styles.cardSub}>{h.at_time.slice(0,10)} · {h.action} · {h.reason}</Text>)}
  </View>;
 }
 

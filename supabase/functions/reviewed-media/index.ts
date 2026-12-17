@@ -47,6 +47,19 @@ Deno.serve(async req => {
     const claims = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
     if (typeof claims.session_id !== 'string') return deny();
 
+    const ticket = req.headers.get('case-ticket');
+    if (ticket) {
+      const input = { actor: user.id, ticket, session_claim: claims.session_id };
+      const { data: evidence, error } = await db.rpc('case_media_access', input);
+      if (error || !evidence) return deny();
+      const { data } = await db.storage.from(evidence.bucket).download(evidence.path);
+      if (!data) return deny();
+      const { data: current } = await db.rpc('case_media_access', input);
+      return current?.bucket === evidence.bucket && current?.path === evidence.path
+        ? new Response(data, { headers: { ...headers, 'Content-Type': 'image/jpeg' } })
+        : deny();
+    }
+
     const upload = req.headers.get('content-type') === 'image/jpeg';
     const purpose = req.headers.get('purpose');
     const subject = req.headers.get('subject');

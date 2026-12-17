@@ -197,8 +197,7 @@ begin
   raise exception 'Unexpected contact allowed';
  exception when raise_exception then if sqlerrm not like 'Check channel%' then raise; end if; end;
  perform public.submit_discussion(ch,null,'How should we prepare the track?');
- insert into public.content_reports(id,reporter_id,content_type,content_id,reason)
- values(ticket,b,'marketplace_listing',listing,'Safeguarding concern');
+ ticket:=public.submit_case('marketplace_listing',listing,'Safeguarding concern');
  assert not exists(select from public.pending_discussions());
  reset role;
  perform set_config('request.jwt.claim.sub',moderator::text,true);
@@ -219,8 +218,12 @@ begin
  perform set_config('request.jwt.claim.sub',g::text,true);
  perform set_config('request.jwt.claims',jsonb_build_object('sub',g,'session_id',g)::text,true);
  set local role authenticated;
+ assert not exists(select from public.case_feed() where id=ticket);
+ assert not has_table_privilege('authenticated','public.content_reports','select');
+ reset role;
+ insert into app_private.safeguarding_reviewers(uid) values(g);
+ set local role authenticated;
  assert exists(select from public.case_feed() where id=ticket);
- assert not exists(select from public.content_reports where id=ticket);
  perform public.case_decision(ticket,'dismiss','Fictional rehearsal');
  perform public.decide_discussion((select id from public.pending_discussions() where topic=topic_id),true,'Reviewed safe response');
  perform public.review_account(moderator,'suspended',1,'Synthetic suspension',true);

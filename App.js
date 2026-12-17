@@ -1,6 +1,6 @@
 import Media, { OfficialFixturePhotos, ReplyMedia } from './src/safety/Media';
 import Support, {contactSupport} from './src/safety/Support';
-import {Gate,Registration,CaseReview,AccountReview,PrivateLookup,JuniorSpace} from './src/safety/Access';
+import {Gate,Registration,CaseReview,CaseReceipts,AccountReview,PrivateLookup,JuniorSpace} from './src/safety/Access';
 import React, { useState, useEffect, useEffectEvent, useRef } from 'react';
 import {
   AppState,
@@ -1415,7 +1415,7 @@ function MainApp({ sharedContent,access }) {
     const league=leagueCatalog.find(l=>l.name===leagueName);
     return ownGrants.some(g=>g.permission===permission&&(g.scope_type==='global'||(g.scope_type==='club'&&!!clubId&&g.scope_value===clubId)||(g.scope_type==='league'&&!!league&&g.scope_value===league.id)||(g.scope_type==='region'&&!!g.scope_value&&(g.scope_value===club?.region||g.scope_value===league?.region))));
   }
-  const canModerate=hasGrant('moderate_content')||userClubMemberships.some(m=>m.status==='approved'&&m.roles?.includes('club_secretary'));
+  const canModerate=access.safeguarding||hasGrant('moderate_content')||userClubMemberships.some(m=>m.status==='approved'&&m.roles?.includes('club_secretary'));
   const canPostNews=hasGrant('post_news');
   const canManageFeatured=!isGuest&&!!activeUserId&&hasGrant('manage_featured_content');
   const canManageSelectedStandings=!!selectedStandingsLeague&&hasGrant('manage_standings',null,selectedStandingsLeague);
@@ -3175,22 +3175,19 @@ function MainApp({ sharedContent,access }) {
     const target = reportTarget;
     setReportTarget(null);
     if (!target || !session?.user?.id) return;
-    const { error } = await supabase.from('content_reports').insert({
-      reporter_id: session.user.id,
-      content_type: target.type,
-      content_id: target.id,
-      reported_user_id: target.authorId || null,
-      reason,
-      content_preview: String(target.preview || '').slice(0, 200),
+    const { error } = await supabase.rpc('submit_case', {
+      kind: target.type,
+      item: target.id,
+      category: reason,
     });
     if (error) {
-      Alert.alert('Could not send report', error.message);
+      Alert.alert('Could not send report', 'This item may be unavailable, already reported or subject to a reporting limit.');
       return;
     }
     const canBlock = target.authorId && target.authorId !== session.user.id;
     Alert.alert(
       'Report sent',
-      'Thank you. An admin will review it.',
+      'Your report will be routed for review. You can find its reference in Settings & Help.',
       canBlock
         ? [
             { text: 'Done', style: 'cancel' },
@@ -4923,7 +4920,7 @@ function MainApp({ sharedContent,access }) {
                       <Text style={[styles.cardTag, { flexShrink: 1 }]}>
                         {post.category.toUpperCase()} • {dateTimeLabel(post.created_at,clock.zone,true)}
                       </Text>
-                      {canPostNews && !isGuest && (post.author_id === session?.user?.id || isGlobalAdmin) && (
+                      {canPostNews && !isGuest && post.author_id === session?.user?.id && (
                         <TouchableOpacity onPress={() => handleDeleteNews(post)}>
                           <Text style={styles.cardSub}>🗑 Delete</Text>
                         </TouchableOpacity>
@@ -6441,7 +6438,7 @@ function MainApp({ sharedContent,access }) {
 
               <Text style={styles.sectionTitle}>{selectedThread.title}</Text>
               {access.photos&&selectedChannel.scope==='club'&&<Media key={selectedThread.id} purpose="thread" subject={selectedThread.id} upload={selectedThread.author_id===activeUserId}/>}
-              {!isGuest && (selectedThread.author_id === session?.user?.id || isGlobalAdmin) && (
+              {!isGuest && selectedThread.author_id === session?.user?.id && (
                 <TouchableOpacity style={{ marginBottom: 10 }} onPress={() => handleDeleteThread(selectedThread)}>
                   <Text style={styles.cardSub}>🗑 Delete this post</Text>
                 </TouchableOpacity>
@@ -6516,7 +6513,7 @@ function MainApp({ sharedContent,access }) {
                               <Text style={styles.cardSub}>⚑ Report</Text>
                             </TouchableOpacity>
                           )}
-                          {(post.author_id === session?.user?.id || isGlobalAdmin) && !original && (
+                          {post.author_id === session?.user?.id && !original && (
                             <TouchableOpacity onPress={() => handleDeletePost(post)}>
                               <Text style={styles.cardSub}>🗑 Delete</Text>
                             </TouchableOpacity>
@@ -6563,7 +6560,7 @@ function MainApp({ sharedContent,access }) {
                                         <Text style={styles.cardSub}>⚑ Report</Text>
                                       </TouchableOpacity>
                                     )}
-                                    {(rep.author_id === session?.user?.id || isGlobalAdmin) && (
+                                    {rep.author_id === session?.user?.id && (
                                       <TouchableOpacity onPress={() => handleDeletePost(rep)}>
                                         <Text style={styles.cardSub}>🗑 Delete</Text>
                                       </TouchableOpacity>
@@ -6906,6 +6903,7 @@ function MainApp({ sharedContent,access }) {
                 <Text style={styles.backBtnText}>← Back to Settings</Text>
               </TouchableOpacity>
               <Text style={styles.sectionTitle}>Help, Suggestions & Support</Text>
+              {!isGuest&&<CaseReceipts/>}
 
               <View style={[styles.card, styles.cardHighlight]}>
                 <Text style={styles.cardTag}>💡 APP SUGGESTIONS & IDEAS</Text>

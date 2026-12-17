@@ -5,7 +5,7 @@ import {ImageManipulator,SaveFormat} from 'expo-image-manipulator';
 import {supabase} from '../../supabase';
 import {useTheme} from '../../theme';
 
-function Photo({asset,review,reason,refresh,report,official=false}){
+function Photo({asset,review,reason,refresh,report,official=false,caseTicket}){
  const {styles}=useTheme();
  const [source,setSource]=useState(null);
  const [zoom,setZoom]=useState(null);
@@ -14,7 +14,7 @@ function Photo({asset,review,reason,refresh,report,official=false}){
   let active=true;
   async function read(){
    try{
-    const {data,error}=await supabase.functions.invoke('reviewed-media',{headers:official?{asset,purpose:'official'}:{asset},body:{}});
+    const {data,error}=await supabase.functions.invoke('reviewed-media',{headers:caseTicket?{'case-ticket':caseTicket}:official?{asset,purpose:'official'}:{asset},body:{}});
     if(error||!data)return;
     const reader=new FileReader();
     reader.onload=()=>{if(active)setSource(String(reader.result));};
@@ -24,7 +24,7 @@ function Photo({asset,review,reason,refresh,report,official=false}){
   void read();
   const timer=setTimeout(()=>{active=false;setSource(null);},60000);
   return ()=>{active=false;clearTimeout(timer);};
- },[asset,official]);
+ },[asset,official,caseTicket]);
  async function decide(approve){
   const {error}=await supabase.rpc('moderate_media',{asset,approve,reason_text:(reason||'').trim()});
   if(error)return Alert.alert('Decision refused','Check the reason and current permissions.');
@@ -66,9 +66,19 @@ function Photo({asset,review,reason,refresh,report,official=false}){
    <Text style={styles.backBtnText}>Report this photo</Text></TouchableOpacity>}
  </View>;
 }
-async function flag(asset){
- const {error}=await supabase.rpc('flag_media',{asset});
- Alert.alert(error?'Photo unavailable':'Photo withheld for review');
+function flag(asset,official=false){
+ async function report(category){
+  const {error}=await supabase.rpc('submit_case',{kind:official?'official_photo':'community_photo',item:asset,category});
+  Alert.alert(error?'Report unavailable':'Photo restricted pending review');
+ }
+ Alert.alert('Report this photo?', 'Choose the concern. Your identity is kept private in the review interface.', [
+  {text:'Cancel',style:'cancel'},
+  {text:'Unsafe or inappropriate',onPress:()=>report('Unsafe or inappropriate')},
+  {text:'Safeguarding concern',onPress:()=>report('Safeguarding concern')},
+ ]);
+}
+export function CasePhoto({ticket}){
+ return <Photo caseTicket={ticket}/>;
 }
 export default function Media({purpose,subject,upload=false,report=flag,reason}){
  const {styles}=useTheme();
@@ -168,7 +178,7 @@ export function OfficialFixturePhotos({fixture,canManage,editing,resultKey}){
     style={styles.input} value={reason} onChangeText={setReason}/>}
   </>}
   {items.map((item,index)=><React.Fragment key={item.id}>
-   <Photo asset={item.id} official/>
+   <Photo asset={item.id} official report={item.state==='published'?()=>flag(item.id,true):undefined}/>
    {canManage&&editing&&<>
     {!!replace&&replace===item.id&&<Text style={styles.cardSub}>Selected for replacement</Text>}
     <Text style={styles.cardSub}>{item.state==='draft'?'Draft':'Published'} · photo {index+1}</Text>
