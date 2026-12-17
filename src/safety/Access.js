@@ -15,6 +15,7 @@ export function Gate({children}){
  const {styles}=useTheme();
  const [access,setAccess]=useState(null);
  const [covered,cover]=useState(false);
+ const [deleting,setDeleting]=useState(false);
  useEffect(()=>{
   let live=true, generation=0, user, foreground=true;
   async function check(){
@@ -37,10 +38,21 @@ export function Gate({children}){
   const interval=setInterval(check,30000);
   return ()=>{live=false;generation++;subscription.unsubscribe();app.remove();clearInterval(interval);};
  },[]);
+ async function retryDeletion(){
+  setDeleting(true);
+  try{
+   const {error}=await supabase.functions.invoke('delete-account-media',{body:{confirm:'DELETE'}});
+   if(error){Alert.alert('Deletion is still pending','Try again shortly or contact support if it continues.');return;}
+   await supabase.auth.signOut({scope:'local'});
+   Alert.alert('Account deleted');
+  }catch{Alert.alert('Deletion unavailable','Try again or contact support.');}
+  finally{setDeleting(false);}
+ }
  if(!access)return <View style={styles.container}><ActivityIndicator/></View>;
  if(!['guest','adult','junior'].includes(access.band))return <ScrollView style={styles.container} contentContainerStyle={{padding:24,paddingTop:70}}>
   <Text style={styles.sectionTitle}>Account access paused</Text>
   <Text style={styles.postBody}>We could not confirm your access. Contact support for a review, safety concern or deletion request.</Text>
+  {!!access.deletion_pending&&<Button label={deleting?'Deleting account…':'Retry account deletion'} disabled={deleting} onPress={retryDeletion}/>}
   <Support/><Button label="Sign out" onPress={()=>supabase.auth.signOut({scope:'local'})}/>
  </ScrollView>;
  return <View style={{flex:1,opacity:covered?0:1}} pointerEvents={covered?'none':'auto'} accessibilityElementsHidden={covered} importantForAccessibility={covered?'no-hide-descendants':'auto'} key={JSON.stringify(access)}>{children(access)}</View>;

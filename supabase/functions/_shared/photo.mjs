@@ -1,6 +1,6 @@
 // Accept only a freshly encoded, single-scan baseline JPEG. Discard all APP
 // and comment segments (including EXIF, XMP, IPTC and embedded thumbnails).
-export function stripPhotoMetadata(buffer) {
+export function stripPhotoMetadata(buffer, maxDimension) {
   const bytes = new Uint8Array(buffer);
   const invalid = () => { throw new Error('Unsupported photo encoding'); };
   if (bytes[0]!==255 || bytes[1]!==216) invalid();
@@ -24,7 +24,15 @@ export function stripPhotoMetadata(buffer) {
     }
     if (!(type>=224 && type<=239) && type!==254) {
       if (![192,196,219,221].includes(type)) invalid();
-      if (type===192) frame=true;
+      if (type===192) {
+        if (maxDimension) {
+          const height=bytes[i+5]*256+bytes[i+6], width=bytes[i+7]*256+bytes[i+8];
+          const components=bytes[i+9];
+          if (frame || bytes[i+4]!==8 || ![1,3].includes(components) || size!==8+3*components
+              || !(height>0 && width>0 && height<=maxDimension && width<=maxDimension)) invalid();
+        }
+        frame=true;
+      }
       out.set(bytes.subarray(i,end),write);
       write+=end-i;
     }

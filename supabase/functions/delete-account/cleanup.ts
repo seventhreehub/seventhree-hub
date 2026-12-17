@@ -7,6 +7,7 @@ type Cleanup = {
   list: (bucket: string) => Promise<FileEntry[]>;
   remove: (bucket: string, paths: string[]) => Promise<void>;
   protectedFixture: () => Promise<boolean>;
+  freezeMedia?: () => Promise<void>;
   scrub: () => Promise<void>;
   deleteLogin: () => Promise<void>;
 };
@@ -34,6 +35,7 @@ function filePaths(files: FileEntry[], uid: string): string[] {
 
 export async function completeDeletion(uid: string, io: Cleanup): Promise<'deleted' | 'protected-fixture'> {
   if (await io.protectedFixture()) return 'protected-fixture';
+  await io.freezeMedia?.();
 
   for (const bucket of BUCKETS) {
     let previous = new Set<string>();

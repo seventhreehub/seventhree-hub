@@ -15,7 +15,7 @@ create table app_private.accounts (
  uid uuid primary key references auth.users on delete cascade,
  band text not null check(band in ('adult','junior','disputed')),
  state text not null default 'active' check(state in ('active','suspended','banned')),
- revision bigint not null default 1, declared_at timestamptz default now()
+ revision bigint not null default 1, declared_at timestamptz default now(), media_deletion_started_at timestamptz
 );
 create table app_private.decisions (
  seq bigint generated always as identity primary key, actor uuid, subject uuid,
@@ -58,7 +58,7 @@ create trigger controlled_registration after insert on auth.users for each row e
 create function app_private.band(who uuid) returns text language sql stable security definer set search_path='' as $$
  select coalesce((select a.band from app_private.accounts a cross join app_private.admission c
   join auth.users u on u.id=who and u.email_confirmed_at is not null
-  where a.uid=who and a.state='active' and (a.band='adult' or (a.band='junior' and c.juniors))), 'disputed')
+  where a.uid=who and a.state='active' and a.media_deletion_started_at is null and (a.band='adult' or (a.band='junior' and c.juniors))), 'disputed')
 $$;
 create function app_private.has_active_session(who uuid, session_claim text) returns boolean
  language sql stable security definer set search_path='' as $$
@@ -74,7 +74,8 @@ create function app_private.my_band() returns text language sql stable security 
 $$;
 create function public.account_access() returns jsonb language sql stable security definer set search_path='' as $$
  select jsonb_build_object('band',app_private.my_band(),'revision',coalesce(a.revision,0),
- 'marketplace',c.marketplace,'community',c.community,'photos',c.photos)
+ 'marketplace',c.marketplace,'community',c.community,'photos',c.photos,
+ 'deletion_pending',a.media_deletion_started_at is not null and app_private.has_active_session(auth.uid(),auth.jwt()->>'session_id'))
  from app_private.admission c left join app_private.accounts a on a.uid=auth.uid()
 $$;
 create function public.registration_options() returns jsonb language sql stable security definer set search_path='' as $$
@@ -517,9 +518,9 @@ begin
 end $$;
 create table app_private.media(
  id uuid primary key, owner_id uuid not null references auth.users on delete cascade,
- kind text not null check(kind in ('listing','thread','profile')), subject uuid not null,
+ kind text not null check(kind in ('listing','thread','reply','profile')), subject uuid not null,
  status text not null default 'pending' check(status in ('pending','approved','removed')),
- rights_at timestamptz not null default now(), reviewed_by uuid, reviewed_at timestamptz
+ rights_at timestamptz not null default now(), upload_ready boolean not null default false, reviewed_by uuid, reviewed_at timestamptz
 );
 alter table app_private.media enable row level security;
 revoke all on app_private.media from public,anon,authenticated;
@@ -530,44 +531,64 @@ create function app_private.media_object_exists(owner_id uuid, asset uuid) retur
 $$;
 revoke all on function app_private.media_object_exists(uuid,uuid) from public,anon,authenticated;
 
+-- Shared eligibility for owner submission, subject visibility and delivery.
+create function app_private.media_subject_allowed(kind text,subject uuid,owner_id uuid,uploading boolean)
+returns boolean language sql stable security definer set search_path='' as $$
+ select case $1
+  when 'profile' then $2=$3 and $3=auth.uid()
+  when 'listing' then exists(select from public.marketplace_listings l
+   where l.id=$2 and l.seller_id=$3 and
+   (case when $4 then app_private.my_band()='adult' and $3=auth.uid()
+    else app_private.my_band()='adult' or exists(select from public.junior_catalogue() j where j.id=l.id) end))
+  when 'thread' then exists(select from public.discussion_threads t join public.discussion_channels c on c.id=t.channel_id
+   where t.id=$2 and t.author_id=$3 and c.scope='club' and public.is_approved_club_member(c.club_id)
+   and app_private.marketplace_interaction_allowed(t.author_id)
+   and (case when $4 then $3=auth.uid()
+    else app_private.my_band()='adult' or exists(select from public.junior_discussion(c.id) j where j.id=t.id) end))
+  when 'reply' then exists(select from public.discussion_posts p join public.discussion_threads t on t.id=p.thread_id
+   join public.discussion_channels c on c.id=t.channel_id
+   where p.id=$2 and p.author_id=$3 and c.scope='club' and public.is_approved_club_member(c.club_id)
+   and app_private.marketplace_interaction_allowed(t.author_id)
+   and app_private.marketplace_interaction_allowed(p.author_id)
+   and (case when $4 then $3=auth.uid() and app_private.my_band()='adult'
+    else app_private.my_band()='adult' or exists(select from public.junior_discussion(c.id,t.id) j where j.id=p.id) end))
+  else false end
+$$;
+create function app_private.media_readable(m app_private.media,moderator boolean) returns boolean
+language sql stable security definer set search_path='' as $$
+ select (select photos from app_private.admission) and app_private.my_band() in ('adult','junior')
+  and m.status<>'removed' and m.upload_ready and app_private.media_object_exists(m.owner_id,m.id)
+  and app_private.band(m.owner_id) in ('adult','junior')
+  and (case m.kind
+   when 'profile' then m.subject=m.owner_id
+   when 'listing' then exists(select from public.marketplace_listings l where l.id=m.subject and l.seller_id=m.owner_id)
+   when 'thread' then exists(select from public.discussion_threads t where t.id=m.subject and t.author_id=m.owner_id)
+   when 'reply' then exists(select from public.discussion_posts p where p.id=m.subject and p.author_id=m.owner_id)
+   else false end)
+  and (moderator or (m.status='approved' and app_private.marketplace_interaction_allowed(m.owner_id)
+     and app_private.media_subject_allowed(m.kind,m.subject,m.owner_id,false)))
+$$;
+revoke all on function app_private.media_subject_allowed(text,uuid,uuid,boolean),
+ app_private.media_readable(app_private.media,boolean) from public,anon,authenticated;
+
 create function public.media_authorise(actor uuid, asset uuid, purpose text, source_id uuid, uploading boolean, session_claim text)
  returns text language plpgsql security definer set search_path='' as $$
-declare m app_private.media; eligible boolean; moderator boolean; band text:=app_private.band(actor);
+declare m app_private.media; moderator boolean; band text:=app_private.band(actor);
 begin
  if not app_private.has_active_session(actor,session_claim) or band not in ('adult','junior') or (select photos from app_private.admission) is not true then return null; end if;
  perform set_config('request.jwt.claim.sub',actor::text,true);
  perform set_config('request.jwt.claims',jsonb_build_object('sub',actor,'session_id',session_claim)::text,true);
  moderator:=public.can_moderate();
  if uploading then
-  if purpose='listing' then
-   eligible:=band='adult' and exists(select from public.marketplace_listings where id=source_id and seller_id=actor);
-  elsif purpose='thread' then
-   eligible:=exists(select from public.discussion_threads t join public.discussion_channels c on t.channel_id=c.id
-    where t.id=source_id and t.author_id=actor and c.scope='club' and public.is_approved_club_member(c.club_id));
-  elsif purpose='profile' then eligible:=source_id=actor;
-  end if;
-  if eligible is not true then return null; end if;
   perform pg_advisory_xact_lock(hashtextextended(actor::text,0));
+  if app_private.band(actor) not in ('adult','junior')
+    or app_private.media_subject_allowed(purpose,source_id,actor,true) is not true then return null; end if;
   if (select count(*) from app_private.media where owner_id=actor and rights_at>now()-interval '1 day')>=6 then return null; end if;
   insert into app_private.media(id,owner_id,kind,subject) values(asset,actor,purpose,source_id);
   return actor::text||'/'||asset::text||'.jpg';
  end if;
  select * into m from app_private.media where id=asset;
- if not found or m.status='removed' or not app_private.media_object_exists(m.owner_id,m.id) then return null; end if;
- if not moderator then
-  if m.status<>'approved' or app_private.band(m.owner_id) not in ('adult','junior')
-     or not app_private.marketplace_interaction_allowed(m.owner_id) then return null; end if;
-  if m.kind='profile' then eligible:=actor=m.owner_id;
-  elsif m.kind='listing' then
-   eligible:=exists(select from public.marketplace_listings l where l.id=m.subject and l.seller_id=m.owner_id
-    and (band='adult' or exists(select from public.junior_catalogue() j where j.id=l.id)));
-  elsif m.kind='thread' then
-   eligible:=exists(select from public.discussion_threads t join public.discussion_channels c on c.id=t.channel_id
-    where t.id=m.subject and c.scope='club' and public.is_approved_club_member(c.club_id) and
-    (band='adult' or exists(select from public.junior_discussion(c.id) j where j.id=t.id)));
-  end if;
-  if eligible is not true then return null; end if;
- end if;
+ if not found or not app_private.media_readable(m,moderator) then return null; end if;
  return m.owner_id::text||'/'||asset::text||'.jpg';
 end $$;
 revoke all on function public.media_authorise(uuid,uuid,text,uuid,boolean,text) from public,anon,authenticated;
@@ -581,16 +602,27 @@ $$;
 revoke all on function public.discard_failed_media(uuid,uuid) from public,anon,authenticated;
 grant execute on function public.discard_failed_media(uuid,uuid) to service_role;
 
+create function public.finish_media_upload(actor uuid,asset uuid,session_claim text) returns boolean
+language plpgsql security definer set search_path='' as $$
+begin
+ perform pg_advisory_xact_lock(hashtextextended(actor::text,0));
+ if not app_private.has_active_session(actor,session_claim) then return false; end if;
+ perform set_config('request.jwt.claim.sub',actor::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',actor,'session_id',session_claim)::text,true);
+ update app_private.media m set upload_ready=true where m.id=asset and m.owner_id=actor and m.status='pending'
+  and app_private.my_band() in ('adult','junior') and (select photos from app_private.admission)
+  and app_private.media_subject_allowed(m.kind,m.subject,actor,true)
+  and app_private.media_object_exists(actor,asset);
+ return found;
+end $$;
+
+revoke all on function public.finish_media_upload(uuid,uuid,text) from public,anon,authenticated;
+grant execute on function public.finish_media_upload(uuid,uuid,text) to service_role;
+
 create function public.media_items(purpose text,source_id uuid) returns setof uuid language sql stable security definer set search_path='' as $$
- select id from app_private.media m where (select photos from app_private.admission) and
- (select app_private.my_band()) in ('adult','junior') and app_private.media_object_exists(m.owner_id,m.id) and
- ((public.can_moderate() and purpose='queue' and status='pending') or
- (m.status='approved' and m.kind=purpose and m.subject=source_id and app_private.marketplace_interaction_allowed(m.owner_id) and
- ((m.kind='profile' and m.owner_id=auth.uid()) or
- (m.kind='listing' and (exists(select from public.marketplace_listings where id=m.subject) or exists(select from public.junior_catalogue() where id=m.subject))) or
- (m.kind='thread' and exists(select from public.discussion_threads t join public.discussion_channels c on c.id=t.channel_id
- where t.id=m.subject and c.scope='club' and public.is_approved_club_member(c.club_id) and
- (app_private.my_band()='adult' or exists(select from public.junior_discussion(c.id) j where j.id=t.id)))))))
+ select m.id from app_private.media m
+ where case when purpose='queue' then m.status='pending' and public.can_moderate() and app_private.media_readable(m,true)
+  else m.kind=purpose and m.subject=source_id and app_private.media_readable(m,false) end
  order by m.rights_at desc limit 12
 $$;
 create function public.moderate_media(asset uuid,approve boolean,reason_text text) returns void language plpgsql security definer set search_path='' as $$
@@ -599,7 +631,7 @@ begin
  update app_private.media set status=case when approve then 'approved' else 'removed' end,
   reviewed_by=auth.uid(),reviewed_at=now() where id=asset and owner_id<>auth.uid()
   and (status='pending' or (status='approved' and approve is false))
-  and (approve is false or app_private.media_object_exists(owner_id,id));
+  and (approve is false or (upload_ready and app_private.media_object_exists(owner_id,id)));
  if not found then raise exception 'Check media status'; end if;
  insert into app_private.decisions(actor,subject,action,reason) values(auth.uid(),asset,'media '||approve::text,reason_text);
 end $$;
@@ -617,3 +649,195 @@ begin
 end $$;
 revoke all on function public.flag_media(uuid) from public,anon;
 grant execute on function public.flag_media(uuid) to authenticated;
+
+-- Official records belong to fixtures. Account deletion clears attribution, not
+-- fixture attachments. The bucket never grants a client a raw object or signed URL.
+insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
+ values('official-fixture-photos','official-fixture-photos',false,5242880,array['image/jpeg'])
+ on conflict(id) do nothing;
+do $$
+begin
+ perform 1 from storage.buckets where id='official-fixture-photos' and name=id
+  and public is false and file_size_limit=5242880 and allowed_mime_types=array['image/jpeg'] for share;
+ if not found then raise exception 'Incompatible official fixture photo bucket'; end if;
+end $$;
+create policy "Official photos use checked delivery" on storage.objects as restrictive
+ for all to anon,authenticated using(bucket_id<>'official-fixture-photos')
+ with check(bucket_id<>'official-fixture-photos');
+
+create table app_private.fixture_attachments (
+ id uuid primary key,
+ fixture_id uuid not null references public.club_events(id) on delete restrict,
+ uploaded_by uuid references auth.users(id) on delete set null,
+ state text not null default 'draft' check(state in ('draft','published','withdrawn')),
+ upload_ready boolean not null default false,
+ created_at timestamptz not null default now()
+);
+create index fixture_attachments_fixture_idx on app_private.fixture_attachments(fixture_id);
+create table app_private.fixture_attachment_history (
+ id bigint generated always as identity primary key,
+ asset_id uuid not null references app_private.fixture_attachments(id),
+ actor uuid references auth.users(id) on delete set null,
+ action text not null check(action in ('published','replaced','withdrawn','privacy_review')),
+ replacement uuid,
+ reason text not null check(length(btrim(reason)) between 5 and 500),
+ recorded_at timestamptz not null default now()
+);
+alter table app_private.fixture_attachments enable row level security;
+alter table app_private.fixture_attachment_history enable row level security;
+revoke all on app_private.fixture_attachments,app_private.fixture_attachment_history from public,anon,authenticated;
+
+-- Preserve existing references under the controlled candidate. Any correction
+-- needs separate review, including when a historical image contains personal data.
+create function app_private.freeze_legacy_fixture_photos() returns trigger
+language plpgsql set search_path='' as $$
+begin
+ if auth.uid() is not null and
+  (case when tg_op='INSERT' then coalesce(cardinality(new.scoresheet_urls),0)>0
+   else new.scoresheet_urls is distinct from old.scoresheet_urls end) then
+  raise exception 'Legacy fixture attachments require operator review' using errcode='42501';
+ end if;
+ return new;
+end $$;
+create trigger preserve_fixture_attachments before insert or update of scoresheet_urls on public.club_events
+ for each row execute function app_private.freeze_legacy_fixture_photos();
+
+create function app_private.fixture_photo_exists(fixture uuid,asset uuid) returns boolean
+language sql stable security definer set search_path='' as $$
+ select exists(select from storage.objects where bucket_id='official-fixture-photos'
+  and name=$1::text||'/'||$2::text||'.jpg')
+$$;
+create function app_private.can_read_fixture_photo(asset app_private.fixture_attachments) returns boolean
+language sql stable security definer set search_path='' as $$
+ select app_private.my_band()='adult' and asset.state<>'withdrawn' and asset.upload_ready
+  and app_private.fixture_photo_exists(asset.fixture_id,asset.id)
+  and (public.can_edit_fixture_report_links(asset.fixture_id)
+   or (asset.state='published' and public.fixture_has_official_result(asset.fixture_id)))
+$$;
+revoke all on function app_private.fixture_photo_exists(uuid,uuid),
+ app_private.can_read_fixture_photo(app_private.fixture_attachments) from public,anon,authenticated;
+
+create function public.official_attachment_items(fixture uuid) returns table(id uuid,state text)
+language sql stable security definer set search_path='' as $$
+ select a.id,a.state from app_private.fixture_attachments a
+ where a.fixture_id=fixture and app_private.can_read_fixture_photo(a)
+ order by a.created_at,a.id
+$$;
+revoke all on function public.official_attachment_items(uuid) from public,anon;
+grant execute on function public.official_attachment_items(uuid) to authenticated;
+
+create function public.official_attachment_access(actor uuid,asset uuid,fixture uuid,operation text,session_claim text)
+returns text language plpgsql security definer set search_path='' as $$
+declare row app_private.fixture_attachments;
+begin
+ if not app_private.has_active_session(actor,session_claim) then return null; end if;
+ perform set_config('request.jwt.claim.sub',actor::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',actor,'session_id',session_claim)::text,true);
+ if app_private.my_band()<>'adult' then return null; end if;
+ if operation in ('reserve','complete') then
+  perform pg_advisory_xact_lock(hashtextextended(actor::text,0));
+  perform 1 from public.club_events where id=fixture and event_type='match' for update;
+  if not found or not public.can_edit_fixture_report_links(fixture)
+    or exists(select from app_private.accounts where uid=actor and media_deletion_started_at is not null) then return null; end if;
+  if operation='reserve' then
+   if (select count(*) from app_private.fixture_attachments where fixture_id=fixture and state in ('draft','published'))>=12
+     or (select count(*) from app_private.fixture_attachments where uploaded_by=actor and created_at>now()-interval '1 day')>=24
+     then return null; end if;
+   insert into app_private.fixture_attachments(id,fixture_id,uploaded_by) values(asset,fixture,actor);
+  else
+   update app_private.fixture_attachments a set upload_ready=true where a.id=asset and a.fixture_id=fixture
+    and a.uploaded_by=actor and a.state='draft' and app_private.fixture_photo_exists(fixture,asset);
+   if not found then return null; end if;
+  end if;
+  return fixture::text||'/'||asset::text||'.jpg';
+ end if;
+ if operation is distinct from 'read' then return null; end if;
+ select * into row from app_private.fixture_attachments a where a.id=asset;
+ if not found or not app_private.can_read_fixture_photo(row) then return null; end if;
+ return row.fixture_id::text||'/'||row.id::text||'.jpg';
+end $$;
+create function public.discard_failed_official_attachment(actor uuid,asset uuid) returns void
+language sql security definer set search_path='' as $$
+ delete from app_private.fixture_attachments a where a.id=asset and a.uploaded_by=actor and a.state='draft'
+ and not app_private.fixture_photo_exists(a.fixture_id,a.id)
+$$;
+revoke all on function public.official_attachment_access(uuid,uuid,uuid,text,text),
+ public.discard_failed_official_attachment(uuid,uuid) from public,anon,authenticated;
+grant execute on function public.official_attachment_access(uuid,uuid,uuid,text,text),
+ public.discard_failed_official_attachment(uuid,uuid) to service_role;
+
+create function public.decide_official_attachment(fixture uuid,asset uuid,action text,reason_text text,replaces uuid default null)
+returns void language plpgsql security definer set search_path='' as $$
+declare row app_private.fixture_attachments;
+begin
+ perform 1 from public.club_events where id=fixture and event_type='match' for update;
+ if not found or app_private.my_band()<>'adult' or not public.can_edit_fixture_report_links(fixture)
+   or action is null or action not in ('publish','withdraw') then
+  raise exception 'Fixture attachment decision unavailable' using errcode='42501';
+ end if;
+ if length(btrim(coalesce(reason_text,''))) not between 5 and 500 then
+  raise exception 'A review reason is required';
+ end if;
+ select * into strict row from app_private.fixture_attachments a where a.id=asset and a.fixture_id=fixture for update;
+ if action='publish' then
+  if row.state<>'draft' or not row.upload_ready or not app_private.fixture_photo_exists(fixture,asset)
+    or exists(select from app_private.accounts where uid=row.uploaded_by and media_deletion_started_at is not null)
+    or not public.fixture_has_official_result(fixture) then raise exception 'Publish the official result and check the draft'; end if;
+  if replaces is not null then
+   update app_private.fixture_attachments a set state='withdrawn'
+    where a.id=replaces and a.fixture_id=fixture and a.state='published';
+   if not found then raise exception 'Replacement target is unavailable'; end if;
+   insert into app_private.fixture_attachment_history(asset_id,actor,action,replacement,reason)
+    values(replaces,auth.uid(),'replaced',asset,btrim(reason_text));
+  end if;
+  update app_private.fixture_attachments a set state='published' where a.id=asset;
+  insert into app_private.fixture_attachment_history(asset_id,actor,action,reason)
+   values(asset,auth.uid(),'published',btrim(reason_text));
+ else
+  if replaces is not null or row.state='withdrawn' then raise exception 'Attachment already withdrawn or unavailable'; end if;
+  update app_private.fixture_attachments a set state='withdrawn' where a.id=asset;
+  insert into app_private.fixture_attachment_history(asset_id,actor,action,reason)
+   values(asset,auth.uid(),'withdrawn',btrim(reason_text));
+ end if;
+end $$;
+revoke all on function public.decide_official_attachment(uuid,uuid,text,text,uuid) from public,anon;
+grant execute on function public.decide_official_attachment(uuid,uuid,text,text,uuid) to authenticated;
+
+-- Freeze only after the existing protected-fixture check. The account remains
+-- able to retry self-deletion through Auth, but cannot start new media writes.
+create function public.freeze_account_media_for_deletion(actor uuid,session_claim text) returns boolean
+language plpgsql security definer set search_path='' as $$
+begin
+ if not app_private.has_active_session(actor,session_claim) then return false; end if;
+ perform pg_advisory_xact_lock(hashtextextended(actor::text,0));
+ update app_private.accounts set media_deletion_started_at=coalesce(media_deletion_started_at,now()) where uid=actor;
+ if not found then return false; end if;
+ -- Keep the official bytes attached to their fixture. Pause any affected
+ -- published attachment pending review of personal information in the image.
+ update app_private.fixture_attachments set state='draft' where uploaded_by=actor and state='published';
+ insert into app_private.fixture_attachment_history(asset_id,actor,action,reason)
+ select a.id,actor,'privacy_review','Review image for personal information following account deletion'
+ from app_private.fixture_attachments a where a.uploaded_by=actor
+  and not exists(select from app_private.fixture_attachment_history h
+   where h.asset_id=a.id and h.actor=$1 and h.action='privacy_review');
+ return not exists(select from app_private.media where owner_id=actor and not upload_ready
+  and rights_at>now()-interval '10 minutes');
+end $$;
+revoke all on function public.freeze_account_media_for_deletion(uuid,text) from public,anon,authenticated;
+grant execute on function public.freeze_account_media_for_deletion(uuid,text) to service_role;
+
+
+-- Stop older self-deletion endpoints from bypassing checked media cleanup.
+create function app_private.require_account_media_cleanup() returns trigger
+language plpgsql security definer set search_path='' as $$
+begin
+ if exists(select from app_private.accounts where uid=old.id and media_deletion_started_at is null)
+  or exists(select from storage.objects where bucket_id='reviewed-photos'
+    and split_part(name,'/',1)=old.id::text) then
+  raise exception 'Complete checked account media cleanup first' using errcode='42501';
+ end if;
+ return old;
+end $$;
+revoke all on function app_private.require_account_media_cleanup() from public,anon,authenticated;
+create trigger require_account_media_cleanup before delete on auth.users
+ for each row execute function app_private.require_account_media_cleanup();

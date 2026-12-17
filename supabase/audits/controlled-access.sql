@@ -151,6 +151,7 @@ begin
  assert public.account_access()->>'band'='disputed','Missing session';
  reset role;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',newcomer,'session_id',newcomer)::text,true);
+ assert public.freeze_account_media_for_deletion(newcomer,newcomer::text);
  delete from auth.users where id=newcomer;
  set local role authenticated;
  assert public.account_access()->>'band'='disputed','Deleted account';
@@ -252,6 +253,7 @@ begin
  path:=public.media_authorise(b,media,'profile',b,true,b::text);
  -- Simulate committed Storage metadata. This rollback-only fixture uploads no bytes.
  insert into storage.objects(bucket_id,name) values('reviewed-photos',path);
+ assert public.finish_media_upload(b,media,b::text);
  perform public.discard_failed_media(b,media);
  assert exists(select from app_private.media m where m.id=media);
  assert public.media_authorise(b,media,null,null,false,g::text) is null;

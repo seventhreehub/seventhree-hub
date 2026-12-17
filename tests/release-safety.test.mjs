@@ -23,3 +23,15 @@ test('image scrubber drops metadata, comments and trailers and fails closed',()=
   }
   for(const bad of [[],[255,216,255,225,255],[255,216,...scan.slice(0,-1)],[255,216,255,194,0,2]]) assert.throws(()=>stripPhotoMetadata(jpeg(...bad)));
 });
+
+test('reviewed JPEG dimensions are checked before storage', () => {
+  const jpeg = (width, height) => Uint8Array.of(
+    255,216,
+    255,192,0,11,8,height>>8,height&255,width>>8,width&255,1,1,17,0,
+    255,218,0,8,1,1,0,0,63,0,7,255,217,
+  ).buffer;
+  assert.equal(stripPhotoMetadata(jpeg(3200,2240),4096).byteLength,jpeg(3200,2240).byteLength);
+  assert.throws(()=>stripPhotoMetadata(jpeg(3200,2240),2048),/Unsupported photo encoding/);
+  assert.throws(()=>stripPhotoMetadata(jpeg(4097,1),4096),/Unsupported photo encoding/);
+  assert.throws(()=>stripPhotoMetadata(jpeg(0,1),4096),/Unsupported photo encoding/);
+});

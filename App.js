@@ -1,8 +1,6 @@
-import Media from './src/safety/Media';
+import Media, { OfficialFixturePhotos, ReplyMedia } from './src/safety/Media';
 import Support, {contactSupport} from './src/safety/Support';
 import {Gate,Registration,CaseReview,AccountReview,PrivateLookup,JuniorSpace} from './src/safety/Access';
-import {stripPhotoMetadata} from './supabase/functions/_shared/photo.mjs';
-import {ImageManipulator,SaveFormat} from 'expo-image-manipulator';
 import React, { useState, useEffect, useEffectEvent, useRef } from 'react';
 import {
   AppState,
@@ -160,15 +158,6 @@ const DONATION_PAGE = getPreviewDonationPage(
   process.env.EXPO_PUBLIC_DONATION_URL,
 );
 
-async function selectPhotos(options) {
-  try {
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], ...options });
-    return result.canceled ? [] : result.assets;
-  } catch {
-    Alert.alert('Could not open photos', 'Please try again.');
-    return [];
-  }
-}
 
 const REPORT_REASONS = [
   'Safeguarding concern',
@@ -326,7 +315,6 @@ function MainApp({ sharedContent,access }) {
   const [newIndRiderName, setNewIndRiderName] = useState('');
   const [newIndRiderPts, setNewIndRiderPts] = useState('');
   const [scorekeeperSearchInput, setScorekeeperSearchInput] = useState('');
-  const [newScoresheetUris, setNewScoresheetUris] = useState([]);
   const [savingMatchReport, setSavingMatchReport] = useState(false);
   const [deletingMatch, setDeletingMatch] = useState(false);
 
@@ -426,7 +414,6 @@ function MainApp({ sharedContent,access }) {
   const [savingListingContact, setSavingListingContact] = useState(false);
   const [loadingListingDetail, setLoadingListingDetail] = useState(false);
   const listingDetailRequest = useRef(0);
-  const [itemImageUris, setItemImageUris] = useState([]);
   const [postingListing, setPostingListing] = useState(false);
   const [selectedListing, setSelectedListing] = useState(null);
   const [listingComments, setListingComments] = useState([]);
@@ -1949,7 +1936,6 @@ function MainApp({ sharedContent,access }) {
     setNewIndRiderName('');
     setNewIndRiderPts('');
     setScorekeeperSearchInput('');
-    setNewScoresheetUris([]);
     setEditingMatchReport(false);
   }
 
@@ -2047,34 +2033,16 @@ function MainApp({ sharedContent,access }) {
     setEditIndividualScores((prev) => prev.filter((_, i) => i !== index));
   }
 
-  async function pickScoresheetImages() {
-    const revision = authIdentity.current.revision;
-    const photos = await selectPhotos({
-      allowsMultipleSelection: true,
-      selectionLimit: 6,
-      quality: 0.75,
-    });
-    if (authIdentity.current.revision === revision && photos.length > 0) {
-      setNewScoresheetUris((prev) => [...prev, ...photos.map((a) => a.uri)].slice(0, 6));
-    }
-  }
-
   async function handleSaveMatchReport() {
     const activeMatch=clubEvents.find(e=>e.id===viewingMatchId);
     if(!activeMatch||!session?.user||!canEditMatchOrLiveScore(activeMatch)||matchResultWriteBusy.current)return;
     const rev=authIdentity.current.revision;
     matchResultWriteBusy.current=true;setSavingMatchReport(true);
     try{
-      const existingUrls=activeMatch.scoresheet_urls||[],newlyUploaded=[];
-      for(let i=0;i<newScoresheetUris.length;i++){
-        const url=await uploadStorageImage(newScoresheetUris[i],i);
-        if(url)newlyUploaded.push(url);
-        if(authIdentity.current.revision!==rev)return;
-      }
       const cleanScore=editResultSummary.trim()||null,cleanReport=editMatchReportText.trim()||null;
       const {data,error}=await supabase.from('club_events').update({
         is_live:editIsLive,score_mode:editScoreMode,result_summary:cleanScore,
-        individual_scores:editIndividualScores,match_report:cleanReport,scoresheet_urls:[...existingUrls,...newlyUploaded]
+        individual_scores:editIndividualScores,match_report:cleanReport
       }).eq('id',activeMatch.id).select('id').maybeSingle();
       if(authIdentity.current.revision!==rev)return;
       if(error||!data){Alert.alert('Save failed',error?.message||'Match is unavailable or permission was revoked.');return;}
@@ -2085,24 +2053,11 @@ function MainApp({ sharedContent,access }) {
       if(authIdentity.current.revision!==rev)return;
       // Server validates a recent, genuine result publication recorded by the DB trigger.
       if(!editIsLive&&(cleanScore||editIndividualScores.length>0))requestServerPush({kind:'match_result',event_id:activeMatch.id});
-      setNewScoresheetUris([]);setEditingMatchReport(false);
+      setEditingMatchReport(false);
       await fetchClubEventsAndAvailability();
       if(authIdentity.current.revision===rev)Alert.alert('Saved',editIsLive?'Live score updated!':'Match score & report saved.');
     }catch(error){if(authIdentity.current.revision===rev)Alert.alert('Save failed',error?.message||'Refresh before retrying.');}
     finally{matchResultWriteBusy.current=false;setSavingMatchReport(false);}
-  }
-
-  async function removeExistingScoresheet(urlToRemove) {
-    const activeMatch = clubEvents.find((e) => e.id === viewingMatchId);
-    if (!activeMatch||!canEditMatchOrLiveScore(activeMatch)) return;
-    const filtered = (activeMatch.scoresheet_urls || []).filter((u) => u !== urlToRemove);
-    const { error } = await supabase
-      .from('club_events')
-      .update({ scoresheet_urls: filtered })
-      .eq('id', activeMatch.id);
-    if (!error) {
-      await fetchClubEventsAndAvailability();
-    }
   }
 
   async function sendAvailabilityNotification(eventObj, specificClubId = null) {
@@ -2361,41 +2316,6 @@ function MainApp({ sharedContent,access }) {
     if (session && targetUserId === session.user.id) await fetchUserProfile(session.user.id);
   }
 
-  async function pickMultipleMarketplacePhotos() {
-    const revision = authIdentity.current.revision;
-    const photos = await selectPhotos({
-      allowsMultipleSelection: true,
-      selectionLimit: 6,
-      quality: 0.7,
-    });
-    if (authIdentity.current.revision === revision && photos.length > 0) {
-      setItemImageUris((prev) => [...prev, ...photos.map((a) => a.uri)].slice(0, 6));
-    }
-  }
-
-  async function uploadStorageImage(uri, indexSuffix = 0) {
-    const userId = session?.user?.id;
-    if (!uri || !userId) return null;
-    const revision = authIdentity.current.revision;
-    try {
-      const context=ImageManipulator.manipulate(uri);
-      const rendered=await context.renderAsync();
-      const encoded=await rendered.saveAsync({format:SaveFormat.JPEG,compress:0.88});
-      const response=await fetch(encoded.uri);
-      const arrayBuffer=stripPhotoMetadata(await response.arrayBuffer());
-      if (authIdentity.current.userId !== userId || authIdentity.current.revision !== revision) return null;
-      const fileExt = 'jpg';
-      const fileName = `${userId}/${Date.now()}_${indexSuffix}.${fileExt}`;
-      const { error } = await supabase.storage
-        .from('discussion-photos')
-        .upload(fileName, arrayBuffer, { contentType: `image/${fileExt === 'png' ? 'png' : 'jpeg'}` });
-      if (error) return null;
-      return supabase.storage.from('discussion-photos').getPublicUrl(fileName).data?.publicUrl || null;
-    } catch (_err) {
-      return null;
-    }
-  }
-
   function resetListingForm() {
     setCreatingListing(false);
     setEditingListing(null);
@@ -2404,7 +2324,6 @@ function MainApp({ sharedContent,access }) {
     setItemCondition('Used - Good');
     setItemDescription('');
     setItemContact('');
-    setItemImageUris([]);
   }
 
   function closeListingDetail() {
@@ -2426,7 +2345,6 @@ function MainApp({ sharedContent,access }) {
     setItemCondition(listing.condition || 'Used - Good');
     setItemDescription(listing.description || '');
     setItemContact('');
-    setItemImageUris([...(listing.image_urls || [])]);
     setCreatingListing(true);
   }
 
@@ -2454,22 +2372,6 @@ function MainApp({ sharedContent,access }) {
     listingWriteInProgress.current = true;
     setPostingListing(true);
     try {
-      const uploadedUrls = [];
-      for (let i = 0; i < itemImageUris.length; i++) {
-        if (authIdentity.current.revision !== authRevision) return;
-        const uri = itemImageUris[i];
-        const url = editTarget?.image_urls?.includes(uri) ? uri : await uploadStorageImage(uri, i);
-        if (url) {
-          uploadedUrls.push(url);
-        } else {
-          Alert.alert(
-            'Photo Upload Failed',
-            `Photo ${i + 1} could not be uploaded. Check storage bucket permissions.`
-          );
-          return;
-        }
-      }
-
       if (authIdentity.current.revision !== authRevision) return;
       const formattedPrice = /^[0-9]/.test(itemPrice.trim())
         ? `£${itemPrice.trim()}`
@@ -2480,7 +2382,6 @@ function MainApp({ sharedContent,access }) {
         price: formattedPrice,
         condition: itemCondition,
         description: itemDescription.trim(),
-        image_urls: uploadedUrls,
       };
       const { data: createdListing, error } = editTarget
         ? await supabase.from('marketplace_listings')
@@ -2526,12 +2427,13 @@ function MainApp({ sharedContent,access }) {
 
       resetListingForm();
       await fetchMarketplaceListings();
+      if (authIdentity.current.revision !== authRevision) return;
+      if (contactError || access.photos) await openListingDetail(createdListing);
       if (contactError) {
-        await openListingDetail(createdListing);
         setContactDraft(contact);
         Alert.alert('Listing published', 'Your item is live, but its optional contact details could not be saved. You can retry using the private contact box on the listing.');
       } else {
-        Alert.alert('Published', 'Your item is now live on the CS Marketplace.');
+        Alert.alert('Published', access.photos?'Open the listing to submit photos for review.':'Your item is now live on the CS Marketplace.');
       }
     } catch (err) {
       Alert.alert('Unexpected Error', err?.message || 'Something went wrong while publishing.');
@@ -3343,7 +3245,7 @@ function MainApp({ sharedContent,access }) {
   function handleDeleteAccount() {
     Alert.alert(
       'Delete your account?',
-      'This permanently removes your profile, posts, comments, listings, memberships and photos. It cannot be undone.',
+      'This removes your account and personal photos. Official fixture attachments are retained separately and may be held for a privacy review. This cannot be undone.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -3351,7 +3253,7 @@ function MainApp({ sharedContent,access }) {
           style: 'destructive',
           onPress: async () => {
             setDeletingAccount(true);
-            const { data, error } = await supabase.functions.invoke('delete-account-acceptance', {
+            const { data, error } = await supabase.functions.invoke('delete-account-media', {
               body: { confirm: 'DELETE' },
             });
             setDeletingAccount(false);
@@ -3365,7 +3267,7 @@ function MainApp({ sharedContent,access }) {
               return;
             }
             await handleSignOut();
-            Alert.alert('Account deleted', 'Your account and data have been removed.');
+            Alert.alert('Account deleted', 'Your account has been deleted.');
           },
         },
       ]
@@ -5409,23 +5311,19 @@ function MainApp({ sharedContent,access }) {
                 {(activeViewingMatch.scoresheet_urls || []).length > 0 && (
                   <View style={styles.secretaryBox}>
                     <Text style={styles.cardTag}>
-                      SCORESHEETS & MATCH PHOTOS ({activeViewingMatch.scoresheet_urls.length})
+                      HISTORICAL SCORESHEETS & MATCH PHOTOS ({activeViewingMatch.scoresheet_urls.length})
                     </Text>
                     {activeViewingMatch.scoresheet_urls.map((url, idx) => (
                       <View key={`${url}-${idx}`} style={{ marginTop: 10 }}>
                         <Image source={{ uri: url }} style={styles.postImage} />
-                        {editingMatchReport && (
-                          <TouchableOpacity
-                            style={[styles.smallOrangeBtn, { backgroundColor: BRAND.solidNeutral, alignSelf: 'flex-start', marginTop: 6 }]}
-                            onPress={() => removeExistingScoresheet(url)}
-                          >
-                            <Text style={styles.smallOrangeBtnText}>Remove Image</Text>
-                          </TouchableOpacity>
-                        )}
                       </View>
                     ))}
                   </View>
                 )}
+                {adult&&<OfficialFixturePhotos key={activeViewingMatch.id} fixture={activeViewingMatch.id}
+                  canManage={canEditFixtureDetails(activeViewingMatch)} editing={editingMatchReport}
+                  resultKey={activeViewingMatch}/> }
+
               </View>
 
               {editingMatchReport && (
@@ -5545,30 +5443,6 @@ function MainApp({ sharedContent,access }) {
                     value={editMatchReportText}
                     onChangeText={setEditMatchReportText}
                   />
-
-                  <TouchableOpacity style={styles.photoAttachBtn} onPress={pickScoresheetImages}>
-                    <Text style={styles.photoAttachText}>
-                      📷 Upload Scoresheet / Match Photos ({newScoresheetUris.length} new selected)
-                    </Text>
-                  </TouchableOpacity>
-
-                  {newScoresheetUris.length > 0 && (
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
-                      {newScoresheetUris.map((uri, idx) => (
-                        <View key={`${uri}-${idx}`} style={{ marginRight: 10, position: 'relative' }}>
-                          <Image source={{ uri }} style={styles.thumbPreview} />
-                          <TouchableOpacity
-                            style={styles.removeThumbBtn}
-                            onPress={() =>
-                              setNewScoresheetUris(newScoresheetUris.filter((_, i) => i !== idx))
-                            }
-                          >
-                            <Text style={{ color: BRAND.onSolid, fontSize: 10, fontWeight: '800' }}>✕</Text>
-                          </TouchableOpacity>
-                        </View>
-                      ))}
-                    </ScrollView>
-                  )}
 
                   <TouchableOpacity
                     style={styles.primaryBtn}
@@ -6044,7 +5918,7 @@ function MainApp({ sharedContent,access }) {
                     value={itemDescription}
                     onChangeText={setItemDescription}
                   />
-                  <Text style={styles.cardSub}>Your listing and photos are public. Do not include contact details in the title, price, description or photos.</Text>
+                  <Text style={styles.cardSub}>Do not include contact details in the title, price, description or photos.</Text>
                   {!editingListing ? (
                     <>
                       <Text style={styles.label}>Contact details (optional, members only)</Text>
@@ -6062,26 +5936,7 @@ function MainApp({ sharedContent,access }) {
                   ) : (
                     <Text style={styles.cardSub}>Your private contact details are unchanged. You can edit or remove them on the listing detail screen.</Text>
                   )}
-                  <TouchableOpacity style={styles.photoAttachBtn} onPress={pickMultipleMarketplacePhotos}>
-                    <Text style={styles.photoAttachText}>
-                      📷 Add Photos ({itemImageUris.length}/6 selected)
-                    </Text>
-                  </TouchableOpacity>
-                  {itemImageUris.length > 0 && (
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
-                      {itemImageUris.map((uri, idx) => (
-                        <View key={`${uri}-${idx}`} style={{ marginRight: 10, position: 'relative' }}>
-                          <Image source={{ uri }} style={styles.thumbPreview} />
-                          <TouchableOpacity
-                            style={styles.removeThumbBtn}
-                            onPress={() => setItemImageUris(itemImageUris.filter((_, i) => i !== idx))}
-                          >
-                            <Text style={{ color: BRAND.onSolid, fontSize: 10, fontWeight: '800' }}>✕</Text>
-                          </TouchableOpacity>
-                        </View>
-                      ))}
-                    </ScrollView>
-                  )}
+                  {access.photos&&<Text style={styles.cardSub}>Open the saved listing to submit new photos for review.</Text>}
                   <TouchableOpacity
                     style={styles.primaryBtn}
                     onPress={handleCreateMarketplaceListing}
@@ -6644,6 +6499,7 @@ function MainApp({ sharedContent,access }) {
                       </View>
                       <Text style={[styles.postBody, { marginTop: 6, ...(original ? { fontSize:17,lineHeight:25 } : {}) }]}>{post.body}</Text>
                       {post.image_url && <Image source={{ uri: post.image_url }} style={styles.postImage} />}
+                      {!original && access.photos&&selectedChannel.scope==='club'&&<ReplyMedia subject={post.id} upload={post.author_id===activeUserId}/>}
                       {!isGuest && (
                         <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
                           {post.author_id !== session?.user?.id && (
@@ -6690,6 +6546,7 @@ function MainApp({ sharedContent,access }) {
                                 {rep.image_url && (
                                   <Image source={{ uri: rep.image_url }} style={styles.postImage} />
                                 )}
+                                {access.photos&&selectedChannel.scope==='club'&&<ReplyMedia subject={rep.id} upload={rep.author_id===activeUserId}/>}
                                 {!isGuest && (
                                   <View style={{ flexDirection: 'row', gap: 16, marginTop: 6 }}>
                                     {rep.author_id !== session?.user?.id && (

@@ -82,3 +82,22 @@ test('silent no-op, unsafe folder and scrub failure do not delete login', async 
   await assert.rejects(completeDeletion(uid, scrub.io), /scrub failed/);
   assert.ok(!scrub.calls.includes('deleteLogin'));
 });
+
+test('an in-flight upload stops deletion before Storage changes and a retry is safe', async () => {
+  const { calls, io } = fixture();
+  let pending = true;
+  const protectedFixture = io.protectedFixture;
+  const guarded = {
+    ...io, protectedFixture,
+    freezeMedia: async () => {
+      calls.push('freeze');
+      if (pending) throw new Error('upload still finishing');
+    },
+  };
+  await assert.rejects(completeDeletion(uid, guarded), /upload still finishing/);
+  assert.deepEqual(calls, ['freeze']);
+  pending = false;
+  assert.equal(await completeDeletion(uid, guarded), 'deleted');
+  assert.deepEqual(calls, ['freeze', 'freeze', `remove:${pub}:100`, `remove:${pub}:1`,
+    `remove:${priv}:1`, 'remove:reviewed-photos:1', 'scrub', 'deleteLogin']);
+});

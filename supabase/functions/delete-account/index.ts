@@ -27,6 +27,15 @@ Deno.serve(async (req) => {
   const { data: who, error: whoErr } = await userClient.auth.getUser();
   if (whoErr || !who?.user) return json({ error: 'Please sign in first.' }, 401);
   const caller = who.user.id;
+  let sessionClaim: string;
+  try {
+    const token = req.headers.get('Authorization')?.match(/^Bearer (.+)$/i)?.[1];
+    const claims = JSON.parse(atob((token?.split('.')[1] ?? '').replace(/-/g, '+').replace(/_/g, '/')));
+    if (typeof claims.session_id !== 'string') return json({ error: 'Please sign in again.' }, 401);
+    sessionClaim = claims.session_id;
+  } catch {
+    return json({ error: 'Please sign in again.' }, 401);
+  }
 
   let body: Record<string, unknown> = {};
   try {
@@ -74,6 +83,10 @@ Deno.serve(async (req) => {
           ))) return true;
           if (data.length < LIST_LIMIT) return false;
         }
+      },
+      freezeMedia: async () => {
+        const { data, error } = await db.rpc('freeze_account_media_for_deletion', { actor: caller, session_claim: sessionClaim });
+        if (error || data !== true) throw new Error('A photo upload may still be finishing. Retry account deletion.');
       },
       list: async (bucket) => {
         const { data, error } = await db.storage.from(bucket)
