@@ -146,7 +146,7 @@ jobs:
           adb shell settings put global policy_control immersive.full=*
           python scripts/capture/record.py
       - name: Encrypt QA recording
-        if: always() && hashFiles('evidence/*.png') != ''
+        if: always() && hashFiles('evidence/*') != ''
         run: |
           cat > "$RUNNER_TEMP/viewer.pem" <<'CERT'
           -----BEGIN CERTIFICATE-----
@@ -177,7 +177,7 @@ jobs:
           CERT
           tar -cf - evidence/ | openssl cms -encrypt -binary -aes-256-cbc -outform DER -out "$RUNNER_TEMP/offline.cms" "$RUNNER_TEMP/viewer.pem"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always() && hashFiles('evidence/*.png') != ''
+        if: always() && hashFiles('evidence/*') != ''
         with:
           name: private-take
           path: ${{ runner.temp }}/offline.cms
