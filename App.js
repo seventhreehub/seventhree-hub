@@ -1,5 +1,6 @@
 import {randomUUID} from 'expo-crypto';
-import {boundedMatchRequest,captureMatchRevisions,isStaleScoreError,matchHasScore,prepareScoreRequest} from './matchEdits.mjs';
+import {boundedMatchRequest,captureMatchRevisions,matchHasScore} from './matchEdits.mjs';
+import {MatchScoreEditor} from './src/scoring/MatchScoreEditor';
 import Media, { OfficialFixturePhotos, ReplyMedia } from './src/safety/Media';
 import Support, {contactSupport} from './src/safety/Support';
 import {Gate,Registration,CaseReview,CaseReceipts,AccountReview,PrivateLookup,JuniorSpace} from './src/safety/Access';
@@ -249,14 +250,9 @@ function MainApp({ sharedContent,access }) {
   const [onlyFollowedMatches,setOnlyFollowedMatches]=useState(false);
   const matchFollowBusy=useRef(false);
   const matchFollowRequest=useRef(0);
-  const matchResultWriteBusy=useRef(false);
   const fixtureWriteBusy=useRef(false);
   const fixtureCreateAttempt=useRef(null);
-  const matchEditBase=useRef(null);
   const fixtureEditBase=useRef(null);
-  const pendingScoreSave=useRef(null);
-  const [scoreReviewReason,setScoreReviewReason]=useState('');
-  const [scoreSaveStatus,setScoreSaveStatus]=useState('');
   const [matchConnection,setMatchConnection]=useState('checking');
   const [onlyMyClubs, setOnlyMyClubs] = useState(false);
   const [matchRemindersOn, setMatchRemindersOn] = useState(true);
@@ -317,15 +313,7 @@ function MainApp({ sharedContent,access }) {
   const [championshipRefresh, setChampionshipRefresh] = useState(0);
   const [championshipReminderMeetings, setChampionshipReminderMeetings] = useState([]);
   const [editingMatchReport, setEditingMatchReport] = useState(false);
-  const [editResultSummary, setEditResultSummary] = useState('');
-  const [editMatchReportText, setEditMatchReportText] = useState('');
-  const [editIsLive, setEditIsLive] = useState(false);
-  const [editScoreMode, setEditScoreMode] = useState('team');
-  const [editIndividualScores, setEditIndividualScores] = useState([]);
-  const [newIndRiderName, setNewIndRiderName] = useState('');
-  const [newIndRiderPts, setNewIndRiderPts] = useState('');
   const [scorekeeperSearchInput, setScorekeeperSearchInput] = useState('');
-  const [savingMatchReport, setSavingMatchReport] = useState(false);
   const [deletingMatch, setDeletingMatch] = useState(false);
 
   // Fixture Creator & Address Lookup state
@@ -778,12 +766,9 @@ function MainApp({ sharedContent,access }) {
         setNewThreadFirstPost('');
         setReplyText('');
         setEditingMatchReport(false);
-        setSavingMatchReport(false);
         setCreatingEvent(false);
-        matchEditBase.current=null;
         fixtureEditBase.current=null;
         fixtureCreateAttempt.current=null;
-        pendingScoreSave.current=null;
         setOnlyMyClubs(false);
         setExpandedMonths({});
         setEditingFixtureDetails(null);
@@ -1988,23 +1973,8 @@ function MainApp({ sharedContent,access }) {
   function openMatchDetail(matchObj) {
     setEditingFixtureDetails(null);
     setViewingMatchId(matchObj.id);
-    loadScoreDraft(matchObj);
     setScorekeeperSearchInput('');
     setEditingMatchReport(false);
-  }
-
-  function loadScoreDraft(matchObj) {
-    matchEditBase.current=captureMatchRevisions(matchObj);
-    pendingScoreSave.current=null;
-    setScoreReviewReason('');
-    setScoreSaveStatus('');
-    setEditResultSummary(matchObj.result_summary || '');
-    setEditMatchReportText(matchObj.match_report || '');
-    setEditIsLive(Boolean(matchObj.is_live));
-    setEditScoreMode(matchObj.score_mode || 'team');
-    setEditIndividualScores(Array.isArray(matchObj.individual_scores) ? matchObj.individual_scores : []);
-    setNewIndRiderName('');
-    setNewIndRiderPts('');
   }
 
   async function handleAddDelegatedScorekeeper() {
@@ -2064,100 +2034,14 @@ function MainApp({ sharedContent,access }) {
     if(error||!data)Alert.alert('Could not remove scorekeeper','The fixture may have changed. Check the updated list and try again.');
   }
 
-  function addOrUpdateIndividualRiderScore() {
-    const rName = newIndRiderName.trim();
-    const rPts = Number(newIndRiderPts.trim());
-    if (!rName || !/^-?\d+$/.test(newIndRiderPts.trim()) || !Number.isSafeInteger(rPts) || Math.abs(rPts)>999999999999999) {
-      Alert.alert('Missing info', 'Enter a rider name and numeric points.');
-      return;
-    }
-    setEditIndividualScores((prev) => {
-      const existingIdx = prev.findIndex(
-        (item) => item.rider.trim().toLowerCase() === rName.toLowerCase()
-      );
-      let next;
-      if (existingIdx >= 0) {
-        next = [...prev];
-        next[existingIdx] = { rider: prev[existingIdx].rider, points: rPts };
-      } else {
-        next = [...prev, { rider: rName, points: rPts }];
-      }
-      return next.sort((a, b) => b.points - a.points);
-    });
-    setNewIndRiderName('');
-    setNewIndRiderPts('');
-  }
-
-  function adjustIndividualRiderPts(index, delta) {
-    setEditIndividualScores((prev) => {
-      const next = [...prev];
-      next[index] = { ...next[index], points: Math.max(0, (next[index].points || 0) + delta) };
-      return next.sort((a, b) => b.points - a.points);
-    });
-  }
-
-  function removeIndividualRiderRow(index) {
-    setEditIndividualScores((prev) => prev.filter((_, i) => i !== index));
-  }
-
-  function handleSaveMatchReport() {
-    const match=clubEvents.find(e=>e.id===viewingMatchId);
-    if (!match || matchResultWriteBusy.current) return;
-    const base=matchEditBase.current;
-    if (!base || base.event!==match.id) return Alert.alert('Reload this match before scoring');
-    const fields={
-      live:editIsLive,mode:editScoreMode,summary:editResultSummary.trim()||null,
-      riders:editIndividualScores,report:editMatchReportText.trim()||null,reason_text:scoreReviewReason.trim()||null,
-    };
-    const formerlyFinal=!match.is_live&&matchHasScore(match);
-    const changedScore=Boolean(match.is_live)!==fields.live||(match.score_mode||'team')!==fields.mode
-      ||(match.result_summary||null)!==fields.summary||JSON.stringify(match.individual_scores||[])!==JSON.stringify(fields.riders);
-    const publish=!formerlyFinal&&!fields.live&&(fields.summary||fields.riders.length);
-    if (formerlyFinal&&changedScore&&!canEditFixtureDetails(match)&&!pendingScoreSave.current) {
-      return Alert.alert('Final result','Ask a fixture manager to correct or reopen this result.');
-    }
-    const save=()=>persistMatchScore(match,base,fields);
-    if ((formerlyFinal&&changedScore)||publish) {
-      return Alert.alert(formerlyFinal?(fields.live?'Reopen match?':'Correct final result?'):'Publish final result?',
-        formerlyFinal?'Your decision and review reason are recorded.':'Check that the scores are complete before publishing.',[
-          {text:'Cancel',style:'cancel'},{text:'Confirm',onPress:save},
-        ]);
-    }
-    return save();
-  }
-
-  async function persistMatchScore(match,base,fields) {
-    if (!canEditMatchOrLiveScore(match)||matchResultWriteBusy.current) return;
-    const revision=authIdentity.current.revision;
-    const request=prepareScoreRequest(base,fields,pendingScoreSave.current,randomUUID);
-    pendingScoreSave.current=request;
-    matchResultWriteBusy.current=true;
-    setSavingMatchReport(true);
-    setScoreSaveStatus('Saving to SevenThree Hub…');
-    try {
-      const {data,error}=await boundedMatchRequest(signal=>supabase.rpc('save_match_score',request.args).abortSignal(signal));
-      if(authIdentity.current.revision!==revision)return;
-      if(error||!data) {
-        setScoreSaveStatus(isStaleScoreError(error)
-          ?'Someone changed this match. Your draft is still here. Load the latest score before saving again.'
-          :error?.code==='42501'||error?.code==='22023'
-            ?error.message
-            :'Save not confirmed. Keep this editor open and retry the same score when the connection returns.');
-        return;
-      }
-      pendingScoreSave.current=null;
-      if(data.published) requestServerPush({kind:'match_result',event_id:match.id});
-      const meeting=championshipIndex.meetings.find(m=>m.event_id===match.id);
-      if(fields.live&&meeting&&!data.replayed) void pushChampionship(meeting.edition_id,'live');
+  function matchScoreSaved(matchId, data, fields, cleared) {
+    if (data.published) requestServerPush({kind:'match_result',event_id:matchId});
+    const meeting=championshipIndex.meetings.find(entry=>entry.event_id===matchId);
+    if(fields.live&&meeting&&!data.replayed) void pushChampionship(meeting.edition_id,'live');
+    void refreshActiveMatch(matchId);
+    if(cleared) {
       setEditingMatchReport(false);
-      setScoreSaveStatus('');
-      void refreshActiveMatch(match.id);
-      Alert.alert('Saved',data.replayed?'The earlier save was confirmed.':fields.live?'Live score saved.':'Score and report saved.');
-    } catch {
-      if(authIdentity.current.revision===revision)setScoreSaveStatus('Save not confirmed. Keep this editor open and retry when the connection returns.');
-    } finally {
-      matchResultWriteBusy.current=false;
-      if(authIdentity.current.revision===revision)setSavingMatchReport(false);
+      Alert.alert('Server confirmed',data.replayed?'The earlier save was confirmed.':fields.live?'Live score saved.':'Score and report saved.');
     }
   }
 
@@ -2196,14 +2080,6 @@ function MainApp({ sharedContent,access }) {
     return ()=>{matchReadSequence.current+=1;clearInterval(interval);listener.remove();};
   },[activeSection,viewingMatchId,activeUserId]);
 
-  function confirmReloadScore(match) {
-    Alert.alert('Load latest score?', 'This replaces the unsaved edits on this device.',[
-      {text:'Cancel',style:'cancel'},{text:'Load latest',onPress:async()=>{
-        const latest=await refreshActiveMatch(match.id);
-        if(latest)loadScoreDraft(latest);
-      }},
-    ]);
-  }
 
   async function sendAvailabilityNotification(eventObj, specificClubId = null) {
     const targetClubId = specificClubId || eventObj.club_id;
@@ -5306,20 +5182,10 @@ function MainApp({ sharedContent,access }) {
                       {canEditMatchOrLiveScore(activeViewingMatch) && !editingFixtureDetails && (
                         <TouchableOpacity
                           style={styles.smallOrangeBtn}
-                          disabled={savingMatchReport}
-                          onPress={() => {
-                            if(editingMatchReport){
-                              Alert.alert('Close score editor?', 'Unsaved changes on this device will be discarded.',[
-                                {text:'Keep editing',style:'cancel'},{text:'Close editor',onPress:()=>setEditingMatchReport(false)},
-                              ]);
-                            }else{
-                              loadScoreDraft(activeViewingMatch);
-                              setEditingMatchReport(true);
-                            }
-                          }}
+                          onPress={() => setEditingMatchReport(value => !value)}
                         >
                           <Text style={styles.smallOrangeBtnText}>
-                            {editingMatchReport ? 'Cancel' : '✎ Update Score / Report'}
+                            {editingMatchReport ? 'Close editor' : '✎ Update Score / Report'}
                           </Text>
                         </TouchableOpacity>
                       )}
@@ -5480,150 +5346,13 @@ function MainApp({ sharedContent,access }) {
 
               </View>
 
-              {editingMatchReport && (
-                <View style={[styles.card, styles.cardHighlight]}>
-                  <Text style={styles.cardTag}>LIVE SCORES & POST-MATCH REPORT</Text>
-                  <Text accessibilityLiveRegion="polite" style={styles.cardSub}>
-                    {matchConnection==='offline'?'Connection unavailable. Showing the last loaded score.':
-                    matchConnection==='unavailable'?'Match unavailable. Access may have changed.':
-                    matchConnection==='checking'?'Checking the connection…':'Match connection checked.'}
-                  </Text>
-                  {!!scoreSaveStatus&&<Text accessibilityLiveRegion="polite" style={styles.cardSub}>{scoreSaveStatus}</Text>}
-                  <TouchableOpacity disabled={savingMatchReport} accessibilityRole="button" style={styles.backBtn}
-                    onPress={()=>confirmReloadScore(activeViewingMatch)}>
-                    <Text style={styles.backBtnText}>Load latest score</Text>
-                  </TouchableOpacity>
-                  {!activeViewingMatch.is_live&&matchHasScore(activeViewingMatch)&&canEditFixtureDetails(activeViewingMatch)&&
-                    <TextInput accessibilityLabel="Reason for correcting or reopening the result" placeholder="Reason for correction or reopening (no private details)"
-                      value={scoreReviewReason} onChangeText={setScoreReviewReason} maxLength={500} style={styles.input}/>}
+              {adult && (canEditMatchOrLiveScore(activeViewingMatch) || editingMatchReport) &&
+                <MatchScoreEditor key={activeViewingMatch.id + ':' + activeUserId}
+                  id={activeViewingMatch.id} session={session} editing={editingMatchReport}
+                  connection={matchConnection} onClose={()=>setEditingMatchReport(false)}
+                  onSaved={(data, fields, cleared)=>matchScoreSaved(activeViewingMatch.id, data, fields, cleared)} />}
+              {editingMatchReport && renderScorekeepers(activeViewingMatch)}
 
-                  <View style={[styles.settingSwitchRow, { borderTopWidth: 0, paddingTop: 4, marginTop: 4 }]}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.membershipClub}>Match Currently Live</Text>
-                      <Text style={styles.cardSub}>Shows a LIVE badge on the Match Centre</Text>
-                    </View>
-                    <Switch
-                      value={editIsLive}
-                      onValueChange={setEditIsLive}
-                      trackColor={{ false: BRAND.switchOff, true: BRAND.solidGreen }}
-                      thumbColor={BRAND.onSolid}
-                    />
-                  </View>
-
-                  <Text style={styles.label}>Scoring Mode</Text>
-                  <View style={styles.rolePickRow}>
-                    {[
-                      { key: 'team', label: 'Team Score' },
-                      { key: 'individual', label: 'Individual Riders' },
-                    ].map((sm) => (
-                      <TouchableOpacity
-                        key={sm.key}
-                        style={[styles.chip, editScoreMode === sm.key && styles.chipSelected]}
-                        onPress={() => setEditScoreMode(sm.key)}
-                      >
-                        <Text style={styles.chipText}>{sm.label}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-
-                  <Text style={styles.label}>
-                    {editScoreMode === 'team' ? 'Live / Final Team Score' : 'Headline Summary (Optional)'}
-                  </Text>
-                  <TextInput keyboardAppearance={mode}
-                    style={styles.input}
-                    placeholder={
-                      editScoreMode === 'team'
-                        ? 'e.g. Club A 54 — 46 Club B (Heat 10)'
-                        : 'e.g. After Heat 16 — Top 4 to Final'
-                    }
-                    placeholderTextColor={BRAND.muted}
-                    value={editResultSummary}
-                    onChangeText={setEditResultSummary}
-                  />
-
-                  {editScoreMode === 'individual' && (
-                    <View style={[styles.adminMemberBox, { marginTop: 12 }]}>
-                      <Text style={styles.cardTag}>INDIVIDUAL RIDER SCORES</Text>
-                      <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
-                        <TextInput keyboardAppearance={mode}
-                          style={[styles.input, { flex: 2 }]}
-                          placeholder="e.g. Fred Bloggs"
-                          placeholderTextColor={BRAND.muted}
-                          value={newIndRiderName}
-                          onChangeText={setNewIndRiderName}
-                        />
-                        <TextInput keyboardAppearance={mode}
-                          style={[styles.input, { flex: 1 }]}
-                          placeholder="Pts"
-                          placeholderTextColor={BRAND.muted}
-                          keyboardType="numeric"
-                          value={newIndRiderPts}
-                          onChangeText={setNewIndRiderPts}
-                        />
-                        <TouchableOpacity
-                          style={[styles.smallOrangeBtn, { justifyContent: 'center' }]}
-                          onPress={addOrUpdateIndividualRiderScore}
-                        >
-                          <Text style={styles.smallOrangeBtnText}>Add</Text>
-                        </TouchableOpacity>
-                      </View>
-
-                      {editIndividualScores.map((item, idx) => (
-                        <View
-                          key={`${item.rider}-${idx}`}
-                          style={[styles.rowBetween, { marginTop: 8, paddingTop: 6, borderTopWidth: 1, borderTopColor: BRAND.border }]}
-                        >
-                          <Text style={styles.membershipClub}>{item.rider}</Text>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                            <TouchableOpacity
-                              style={[styles.smallOrangeBtn, { backgroundColor: BRAND.solidNeutral }]}
-                              onPress={() => adjustIndividualRiderPts(idx, -1)}
-                            >
-                              <Text style={styles.smallOrangeBtnText}>-1</Text>
-                            </TouchableOpacity>
-                            <Text style={{ color: BRAND.orange, fontWeight: '800', minWidth: 36, textAlign: 'center' }}>
-                              {item.points}
-                            </Text>
-                            <TouchableOpacity
-                              style={styles.smallOrangeBtn}
-                              onPress={() => adjustIndividualRiderPts(idx, 1)}
-                            >
-                              <Text style={styles.smallOrangeBtnText}>+1</Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity onPress={() => removeIndividualRiderRow(idx)}>
-                              <Text style={{ color: BRAND.red, fontWeight: '800', marginLeft: 4 }}>✕</Text>
-                            </TouchableOpacity>
-                          </View>
-                        </View>
-                      ))}
-                    </View>
-                  )}
-
-                  {renderScorekeepers(activeViewingMatch)}
-
-                  <Text style={styles.label}>Match Report</Text>
-                  <TextInput keyboardAppearance={mode}
-                    style={[styles.input, { minHeight: 100, textAlignVertical: 'top' }]}
-                    placeholder="Write the match summary, top scorers, heat highlights..."
-                    placeholderTextColor={BRAND.muted}
-                    multiline
-                    value={editMatchReportText}
-                    onChangeText={setEditMatchReportText}
-                  />
-
-                  <TouchableOpacity
-                    style={styles.primaryBtn}
-                    onPress={handleSaveMatchReport}
-                    disabled={savingMatchReport}
-                  >
-                    {savingMatchReport ? (
-                      <ActivityIndicator color={BRAND.white} />
-                    ) : (
-                      <Text style={styles.primaryBtnText}>Save Score & Report</Text>
-                    )}
-                  </TouchableOpacity>
-                </View>
-              )}
             </View>
           )}
 

@@ -1,7 +1,11 @@
 import Media, { CasePhoto } from './Media';
 import React,{useEffect,useState} from 'react';
 import {ActivityIndicator,Alert,AppState,ScrollView,Text,TextInput,TouchableOpacity,View} from 'react-native';
-import {supabase} from '../../supabase';
+import {readStoredScoringSession,supabase} from '../../supabase';
+import OfflineMatchScores from '../scoring/OfflineMatchScores';
+import {checkScoringAccount,isScoreNetworkFailure} from '../scoring/scoreAccess';
+import {scoringIdentity} from '../scoring/drafts.mjs';
+import {scoreVault} from '../scoring/scoreVault';
 import {useTheme} from '../../theme';
 import Support from './Support';
 
@@ -16,28 +20,70 @@ export function Gate({children}){
  const [access,setAccess]=useState(null);
  const [covered,cover]=useState(false);
  const [deleting,setDeleting]=useState(false);
+ const [checkAgain, setCheckAgain]=useState(0);
  useEffect(()=>{
-  let live=true, generation=0, user, foreground=true;
+  let live=true, generation=0, currentSession, signedOut=false, denied=false;
+  let foreground=AppState.currentState!=='background'&&AppState.currentState!=='inactive';
   async function check(){
-   const id=user, current=++generation;
-   if(!foreground || id===undefined)return;
-   if(!id){setAccess({band:'guest'});cover(false);return;}
-   const {data,error}=await supabase.rpc('account_access');
-   if(live&&current===generation){setAccess(error||!data?{band:'unavailable'}:{...data,id});cover(false);}
+   if(!foreground)return;
+   const current=++generation;
+   const active=()=>live&&current===generation;
+   if(signedOut){setAccess({band:'guest'});cover(false);return;}
+   const cached=currentSession||await readStoredScoringSession();
+   if(!active())return;
+   const identity=scoringIdentity(cached);
+   if(!identity){
+    if(currentSession===null){setAccess({band:'guest'});cover(false);}
+    else if(currentSession){setAccess({band:'unavailable'});cover(false);}
+    return;
+   }
+   try{
+    const response=await checkScoringAccount(cached);
+    if(!active())return;
+    if(isScoreNetworkFailure(response)&&!denied){
+     const sameStoredSession=scoringIdentity(await readStoredScoringSession());
+     if(!active())return;
+     setAccess(sameStoredSession?.owner===identity.owner&&sameStoredSession.sessionId===identity.sessionId
+       ?{band:'offline_scoring',session:cached,id:identity.owner,sessionId:identity.sessionId}:{band:'unavailable'});
+    }else if(currentSession){
+     const result=response.error||!response.data?{band:'unavailable'}:{...response.data,id:identity.owner};
+     if(result.band!=='adult'){
+      denied=true;
+      // A known access change must also invalidate cached offline permission.
+      void scoreVault.revokeOffline(identity.owner).catch(()=>{});
+     }else denied=false;
+     setAccess(result);
+     if(response.status===401)void supabase.auth.getSession().catch(()=>{});
+    }else if(currentSession===null){
+     // Auth may have supplied null because an expired token could not refresh
+     // at startup. On reconnection let Auth refresh before reopening the Hub.
+     setAccess({band:'unavailable'});
+     void supabase.auth.getSession().catch(()=>{});
+    }
+    cover(false);
+   }catch{
+    if(active()){setAccess({band:'unavailable'});cover(false);}
+   }
   }
   const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{
-   const next=session?.user?.id||null;
-   if(user!==next){user=next;generation++;setAccess(null);}
+   const previous=scoringIdentity(currentSession), next=scoringIdentity(session);
+   if(previous?.owner!==next?.owner||previous?.sessionId!==next?.sessionId||event==='SIGNED_OUT'){
+    generation++;denied=false;setAccess(null);
+   }
+   currentSession=session;
+   signedOut=event==='SIGNED_OUT';
+   if(signedOut&&previous)void scoreVault.revokeOffline(previous.owner).catch(()=>{});
    setTimeout(()=>{if(live)void check();},0);
   });
   const app=AppState.addEventListener('change',state=>{
    foreground=state==='active';
    if(foreground)void check();
-   else if(user){generation++;cover(true);}
+   else {generation++;cover(true);}
   });
   const interval=setInterval(check,30000);
+  void check();
   return ()=>{live=false;generation++;subscription.unsubscribe();app.remove();clearInterval(interval);};
- },[]);
+ },[checkAgain]);
  async function retryDeletion(){
   setDeleting(true);
   try{
@@ -49,6 +95,15 @@ export function Gate({children}){
   finally{setDeleting(false);}
  }
  if(!access)return <View style={styles.container}><ActivityIndicator/></View>;
+ if(access.band==='offline_scoring')return <View style={{flex:1,opacity:covered?0:1}}
+  pointerEvents={covered?'none':'auto'} accessibilityElementsHidden={covered} importantForAccessibility={covered?'no-hide-descendants':'auto'}>
+  <OfflineMatchScores key={access.id+'/'+access.sessionId} session={access.session}
+   retry={()=>setCheckAgain(value=>value+1)} signOut={async()=>{
+    await scoreVault.revokeOffline(access.id).catch(()=>{});
+    const {error}=await supabase.auth.signOut({scope:'local'});
+    if(error){setAccess({band:'unavailable'});Alert.alert('Offline scoring locked','Reconnect to complete sign-out.');}
+   }}/>
+ </View>;
  if(!['guest','adult','junior'].includes(access.band))return <ScrollView style={styles.container} contentContainerStyle={{padding:24,paddingTop:70}}>
   <Text style={styles.sectionTitle}>Account access paused</Text>
   <Text style={styles.postBody}>We could not confirm your access. Contact support for a review, safety concern or deletion request.</Text>

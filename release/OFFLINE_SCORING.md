@@ -1,0 +1,31 @@
+# Offline Match Centre scoring
+
+Available in the mobile score and report editor for adult fixture managers and delegated scorekeepers. Automatic standings and championship official results still use their existing online publication tools. A manual entry saved locally never changes a fixture, sends a notification or contributes league points.
+
+## Recovery and safeguards
+
+- Open the fixture while connected. The app verifies the account, Auth session and fixture authority before preparing it for offline use. The recovery screen opens those fixtures during a connection failure for the same account and device session for up to 12 hours from the last preparation. A known authority loss locks the cached access. Remote revocation cannot be detected during an outage, and access is always checked before sending a score. On reconnect, reopen the fixture from Match Centre. An eligible account can recover its own draft after a new sign-in.
+- The device holds the score, report, rider input that has yet to be added, and the fixture and score revisions opened by the editor. Each account has an AES-256-GCM key in iOS Keychain or Android Keystore via Expo SecureStore. The ciphertext is stored in local AsyncStorage. It is scoped to the Phase 3 app and account. No draft contents are written to logs or sent before an explicit save. Keep reports and review reasons free of private personal details.
+- Wait for **Local draft · saved on this device** before forcibly closing the app. A process killed before the storage acknowledgement can lose its last keystrokes. The device can hold up to 24 prepared matches subject to its encrypted storage limit. Completed or discarded drafts free space. An unreadable or full store is reported and never silently reset.
+- Use **Save score and report to server** after reconnecting. The app checks current access and the fixture revision using the active session. The recovery screen never submits automatically. Closing the editor keeps the local copy. **Discard local draft** removes the local copy and cannot undo a server result.
+- Server submissions are saved locally before transmission with the exact original request and save reference. **Retry pending save** can confirm a previous commit after a lost response, even after restarting the app or if the server revision moved because of that commit. A stale new draft enters conflict. Review it alongside the current match score before discarding and re-entering the intended changes. No automatic rebase or last-write-wins behaviour applies.
+- A live score remains provisional after a server save. Publishing a final requires explicit confirmation. Final corrections and reopening still require a fixture manager and a reason. The original scoring and standings rules are unchanged.
+
+## Dependencies and rollback
+
+This change uses the existing revisioned score RPC, account access check and fixture permission check. There is no new migration or Edge Function. Device verification uses the Phase 3 release-candidate migrations. Keep junior registration disabled and keep test invitations and fixtures fictional.
+
+Expo SecureStore is the only added dependency. It supplies Keychain and Keystore protection for the existing Expo Crypto API. The supported SDK's Expo Go can exercise this path. Confirm actual platform behaviour on a native candidate containing the module before external beta. An older signed binary that lacks SecureStore needs the next signed build for this feature. An OTA update cannot add that native module.
+
+Reverting the client commit removes the offline UI without changing server scores or standings. Pending local submissions remain encrypted on the device. Recover or explicitly discard them with a compatible client before a downgrade or app removal. The score RPC and its receipts must remain available until any outstanding submissions have been reconciled. App removal, device replacement and lost Keychain or Keystore entries are outside draft recovery. No cloud synchronisation is provided.
+
+## Signed-device acceptance
+
+Run on signed iOS and Android using synthetic Phase 3 fixtures, two eligible adult scorekeepers, a fixture manager and an unrelated member. Reuse the same test match on both phones.
+
+1. Open **Match Centre**, select the synthetic match and tap **Update Score / Report** while online. Enter a provisional score, an incomplete rider entry and a short report. Wait for the local saved indicator. Turn on aeroplane mode. After the offline view appears, select the same match and add another heat. Confirm the other device still shows only the last server score.
+2. While still offline, force-quit and reopen the app. Open the match from **Offline scoring**. Confirm the score, incomplete rider row and report are intact. Exercise both a still-valid Auth token and a token that has expired while offline. Reconnect, reopen the fixture in Match Centre, review the draft and save it. Confirm a single server update.
+3. Publish a synthetic final with a deliberately interrupted response. After restarting, retry the pending submission with connectivity restored. Confirm the server reports one result and that the official result remains in the existing history.
+4. Leave a draft unsent, then use the second device to change the score. Repeat with a fixture detail change. Reopen the draft and confirm the conflict prevents either overwrite. Discard the draft and confirm the server version remains intact.
+5. Leave a prepared fixture on the first device. On the second device remove its scorer or revoke its session. The first device must lose protected access when it can check the server and must be unable to send or replay the draft. Sign in as the unrelated member and confirm the first account's draft does not appear. Sign back in as the original account after restoring permissions to verify its own draft remains recoverable.
+6. Exercise **Close score editor**, **Discard local draft** and **Retry connection**. Check screen-reader labels and focus, app-switcher visibility, device locking, and that a device-bound key works after an ordinary restart. Confirm official automatic standings and championship publication still require a connected, authorised session.

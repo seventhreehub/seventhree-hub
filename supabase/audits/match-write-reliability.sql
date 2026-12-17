@@ -154,13 +154,28 @@ begin
  assert (output_score->0->>'league_points')::numeric=8.5 and (output_score->1->>'league_points')::numeric=8.5
   and (output_score->2->>'league_points')::numeric=7;
  reset role;
+ -- An offline replay must still pass the current fixture delegation.
+ perform pg_temp.scoring_user(manager);
+ set local role authenticated;
+ update public.club_events set scorekeeper_ids=array[second_scorer],fixture_revision=2 where id=fixture and fixture_revision=1;
+ reset role;
+ perform pg_temp.scoring_user(first_scorer);
+ set local role authenticated;
+ assert public.account_access()->>'band'='adult';
+ assert not public.can_edit_fixture_report_links(fixture);
+ begin
+  perform public.save_match_score(fixture,0,0,receipt,true,'team','5–4','[]',null);
+  raise exception 'Removed scorekeeper replayed a saved score';
+ exception when insufficient_privilege then null; end;
+ reset role;
  delete from auth.sessions where id=first_scorer;
  perform pg_temp.scoring_user(first_scorer);
  set local role authenticated;
+ assert public.account_access()->>'band'<>'adult';
  begin
   perform public.save_match_score(fixture,0,0,receipt,true,'team','5–4','[]',null);
   raise exception 'Revoked session replayed a saved score';
  exception when insufficient_privilege then null; end;
  reset role;
 end $$;
-select 'versioned fixture writes, independent scorers, retries, publication, correction, reopening, legacy records, Northern Fours, North & Scotland and revoked sessions passed' as result;
+select 'versioned fixture writes, independent scorers, retries, publication, correction, reopening, legacy records, Northern Fours, North & Scotland, removed scorekeepers and revoked sessions passed' as result;

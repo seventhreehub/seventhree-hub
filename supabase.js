@@ -14,12 +14,28 @@ if (configuredOrigin.replace(/\/$/, '') !== phase3Origin || !/^sb_publishable_[A
   throw new Error('This owner testing build accepts only the isolated Phase 3 project and its publishable key.');
 }
 
+const authStorageKey = 'sth-acceptance-20261211';
+
 export const supabase = createClient(phase3Origin, publishableKey, {
   auth: {
     storage: AsyncStorage,
-    storageKey: 'sth-acceptance-20261211',
+    storageKey: authStorageKey,
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: false,
   },
 });
+
+// This copy is used only to identify an offline scoring session when Auth
+// cannot refresh. The server still verifies every protected operation.
+export async function readStoredScoringSession() {
+  try { return JSON.parse(await AsyncStorage.getItem(authStorageKey)); }
+  catch { return null; }
+}
+
+export function scoreSessionClient(session) {
+  return createClient(phase3Origin, publishableKey, {
+    accessToken: async () => session.access_token,
+    auth: {persistSession: false, autoRefreshToken: false, detectSessionInUrl: false},
+  });
+}
