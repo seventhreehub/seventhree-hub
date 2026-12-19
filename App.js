@@ -1,13 +1,14 @@
 import GrantHistory from './src/clubs/GrantHistory';
 import MembershipPanel, {ClubAdminButton} from './src/clubs/MembershipPanel';
 import {filterClubEvents,membershipError,membershipRoleOptions,toggleClubRole} from './src/clubs/administration.mjs';
+import {authorDirectory,createLatestReads,marketplacePageSize,minimumTouchTarget,refreshReads,startupReads} from './src/mobileQuality.mjs';
 import {randomUUID} from 'expo-crypto';
 import {boundedMatchRequest,captureMatchRevisions,matchHasScore} from './matchEdits.mjs';
 import {MatchScoreEditor} from './src/scoring/MatchScoreEditor';
 import Media, { OfficialFixturePhotos, ReplyMedia } from './src/safety/Media';
 import Support, {contactSupport} from './src/safety/Support';
 import {Gate,Registration,CaseReview,CaseReceipts,AccountReview,PrivateLookup,JuniorSpace} from './src/safety/Access';
-import React, { useState, useEffect, useEffectEvent, useRef } from 'react';
+import React, { useState, useEffect, useEffectEvent, useMemo, useRef } from 'react';
 import {
   AppState,
   Text,
@@ -29,6 +30,7 @@ import {
   Modal,
   Share,
   RefreshControl,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import DateTimePicker from '@react-native-community/datetimepicker';
@@ -99,26 +101,53 @@ function SearchPicker({ label, options, selected, onSelect, multiple = false, ma
       </TouchableOpacity>
       {open && (
         <View style={styles.adminMemberBox}>
-          <TextInput keyboardAppearance={mode} style={styles.input} placeholder="Search..." placeholderTextColor={BRAND.muted}
+          <TextInput accessibilityLabel={'Search '+label.toLowerCase()} keyboardAppearance={mode} style={styles.input} placeholder="Search options" placeholderTextColor={BRAND.muted}
             value={search} onChangeText={setSearch} autoCapitalize="none" />
           <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={{ maxHeight: 240 }}>
             {matches.length === 0 && <Text style={styles.cardSub}>No matching options.</Text>}
             {filtered.length>matches.length&&<Text style={styles.cardSub}>Search for more locations.</Text>}
             {matches.map(o => (
-              <TouchableOpacity key={o.id} style={{ paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: BRAND.border }}
+              <TouchableOpacity key={o.id} style={{minHeight:minimumTouchTarget,justifyContent:'center',paddingVertical:8,borderBottomWidth:1,borderBottomColor:BRAND.border}}
                 accessibilityRole="button" accessibilityState={{ selected: ids.includes(o.id) }}
                 onPress={() => { onSelect(o.id); if (!multiple) { setOpen(false); setSearch(''); } }}>
                 <Text style={{ color: ids.includes(o.id) ? BRAND.orange : BRAND.white }}>{ids.includes(o.id) ? '✓ ' : ''}{o.label}</Text>
               </TouchableOpacity>
             ))}
           </ScrollView>
-          <TouchableOpacity style={styles.smallOrangeBtn} onPress={() => setOpen(false)}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={'Close '+label.toLowerCase()+' choices'} style={styles.smallOrangeBtn} onPress={() => {Keyboard.dismiss();setOpen(false);}}>
             <Text style={styles.smallOrangeBtnText}>Done</Text>
           </TouchableOpacity>
         </View>
       )}
     </View>
   );
+}
+
+function ListFeedback({state,label,empty,onRetry}){
+  const {styles,BRAND}=useTheme();
+  if(state==='ready')return empty?<Text style={styles.cardSub}>{empty}</Text>:null;
+  if(state==='error')return <View style={styles.card}>
+    <Text accessibilityLiveRegion="polite" style={styles.cardSub}>{label} could not load. Check your connection and try again.</Text>
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={'Retry '+label.toLowerCase()} style={styles.backBtn} onPress={onRetry}>
+      <Text style={styles.backBtnText}>Try again</Text>
+    </TouchableOpacity>
+  </View>;
+  return <View accessible accessibilityRole="progressbar" accessibilityLabel={'Loading '+label.toLowerCase()} style={styles.card}>
+    <ActivityIndicator color={BRAND.orange}/>
+    <Text style={styles.cardSub}>Loading {label.toLowerCase()}…</Text>
+  </View>;
+}
+
+function MarketplacePreview({uri}){
+  const {styles,BRAND}=useTheme();
+  const [failed,setFailed]=useState(null);
+  if(uri&&failed!==uri)return <Image accessible={false} source={{uri}} resizeMethod="resize"
+    style={styles.marketplaceCardImage} onError={()=>setFailed(uri)}/>;
+  return <View accessible={false} style={{minHeight:108,backgroundColor:BRAND.surfaceElevated,borderRadius:16,
+    marginBottom:10,alignItems:'center',justifyContent:'center',padding:10}}>
+    <HubIcon name="market" color={BRAND.muted} size={30}/>
+    <Text style={styles.cardSub}>{uri?'Preview unavailable':'No listing photos'}</Text>
+  </View>;
 }
 
 function fixtureShareTime(event) {
@@ -213,10 +242,16 @@ function MainApp({ sharedContent,access }) {
   const [juniorRows,setJuniorRows]=useState([]);
   const {BRAND,styles,mode}=useTheme();
   const insets = useSafeAreaInsets();
+  const {width,fontScale}=useWindowDimensions();
+  const compactHeader=(width-32)/Math.max(fontScale,1)<265;
 
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const authIdentity = useRef({ userId: undefined, revision: 0 });
+  const [beginRead]=useState(()=>createLatestReads(()=>authIdentity.current.revision));
+  const [listRead,setListRead]=useState({});
+  const [refreshNotice,setRefreshNotice]=useState(null);
+  const refreshBusy=useRef(false);
   const devicePushBinding = useRef({
     token: /** @type {string | null} */ (null),
     pending: Promise.resolve(),
@@ -243,7 +278,6 @@ function MainApp({ sharedContent,access }) {
   const [newsPushAll, setNewsPushAll] = useState(false);
   const [newsAudience,setNewsAudience]=useState('public');
   const [newsTargets,setNewsTargets]=useState([]);
-  const newsRequest=useRef(0);
   const newsWriteBusy=useRef(false);
   const [postingNews, setPostingNews] = useState(false);
   const [followedClubIds, setFollowedClubIds] = useState([]);
@@ -263,6 +297,7 @@ function MainApp({ sharedContent,access }) {
   // Auth form fields
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const signInPassword=useRef(null);
   const [fullName, setFullName] = useState('');
   const [selectedClubIds, setSelectedClubIds] = useState([]);
   const [selectedRoles, setSelectedRoles] = useState(['spectator']);
@@ -270,11 +305,12 @@ function MainApp({ sharedContent,access }) {
   // Navigation & Drawer
   const [activeSection, setActiveSection] = useState('home');
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const slideAnim = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
-  const pageMotion=useRef(new Animated.Value(1)).current;
+  const [slideAnim] = useState(()=>new Animated.Value(-DRAWER_WIDTH));
+  const [pageMotion]=useState(()=>new Animated.Value(1));
   const mainScroll=useRef(null);
   const [featuredEditId,setFeaturedEditId]=useState(null);
   const [featuredRefresh,setFeaturedRefresh]=useState(0);
+  const [regulationsRefresh,setRegulationsRefresh]=useState(0);
   const [reduceMotion,setReduceMotion]=useState(true);
   const [keyboardVisible,setKeyboardVisible]=useState(false);
   const blurTarget=useRef(null);
@@ -407,6 +443,7 @@ function MainApp({ sharedContent,access }) {
   const listings = rawListings.filter((l) => !blockedUserIds.includes(l.seller_id));
   const [marketplaceFilter, setMarketplaceFilter] = useState('available');
   const [marketplaceSearch, setMarketplaceSearch] = useState('');
+  const [marketplaceLimit,setMarketplaceLimit]=useState(marketplacePageSize);
   const [creatingListing, setCreatingListing] = useState(false);
   const [editingListing, setEditingListing] = useState(null);
   const [deletingListing, setDeletingListing] = useState(false);
@@ -515,6 +552,7 @@ function MainApp({ sharedContent,access }) {
   const [selectedChannel, setSelectedChannel] = useState(null);
   const channelReadRequest = useRef(0);
   const [threads, setThreads] = useState([]);
+  const [threadsRead,setThreadsRead]=useState('idle');
   const [threadReactions, setThreadReactions] = useState([]);
   const [threadCommentCounts, setThreadCommentCounts] = useState({});
   const [newThreadTitle, setNewThreadTitle] = useState('');
@@ -522,10 +560,25 @@ function MainApp({ sharedContent,access }) {
   const [creatingThread, setCreatingThread] = useState(false);
   const [selectedThread, setSelectedThread] = useState(null);
   const [posts, setPosts] = useState([]);
+  const [postsRead,setPostsRead]=useState('idle');
   const threadReadRequest = useRef(0);
-  const visibleThreads = threads.filter((t) => !blockedUserIds.includes(t.author_id));
-  const visiblePosts = posts.filter((p) => !blockedUserIds.includes(p.author_id));
-  const visibleListingComments = listingComments.filter((c) => !blockedUserIds.includes(c.author_id));
+  const blockedAuthors=useMemo(()=>new Set(blockedUserIds),[blockedUserIds]);
+  const visibleThreads=useMemo(()=>threads.filter(thread=>!blockedAuthors.has(thread.author_id)),[threads,blockedAuthors]);
+  const visibleListingComments=useMemo(()=>listingComments.filter(comment=>!blockedAuthors.has(comment.author_id)),
+    [listingComments,blockedAuthors]);
+  const {topLevelPosts,repliesByParent,originalPost}=useMemo(()=>{
+    const topLevelPosts=[];
+    const repliesByParent=new Map();
+    for(const post of posts){
+      if(blockedAuthors.has(post.author_id))continue;
+      if(!post.parent_post_id)topLevelPosts.push(post);
+      else {
+        if(!repliesByParent.has(post.parent_post_id))repliesByParent.set(post.parent_post_id,[]);
+        repliesByParent.get(post.parent_post_id).push(post);
+      }
+    }
+    return {topLevelPosts,repliesByParent,originalPost:posts.find(post=>!post.parent_post_id)?.id};
+  },[posts,blockedAuthors]);
 
   // Remember the "match reminders" switch between app launches
   useEffect(() => {
@@ -659,6 +712,7 @@ function MainApp({ sharedContent,access }) {
       setToolId(null);
       Keyboard.dismiss();
       setActiveSection(sectionKey);
+      setRefreshNotice(null);
       if(sectionKey==='home'){
         setViewingChampionshipId(null);
         setViewingMatchId(null);
@@ -673,9 +727,6 @@ function MainApp({ sharedContent,access }) {
         setEditingFixtureDetails(null);
       }
       if (sectionKey === 'delegated_admin') void fetchAdminGrants();
-      if (sectionKey === 'standings') {
-        fetchLeagueStandings();
-      }
       if (sectionKey === 'forums') {
         channelReadRequest.current += 1;
         setSelectedChannel(null);
@@ -684,7 +735,6 @@ function MainApp({ sharedContent,access }) {
       if (sectionKey === 'marketplace') {
         closeListingDetail();
         resetListingForm();
-        fetchMarketplaceListings();
       }
       if (sectionKey === 'directory') {
         setSelectedCountry(null);
@@ -741,7 +791,6 @@ function MainApp({ sharedContent,access }) {
         setAdminSuggestions([]);
         setAdminGrants([]);
         setGrantValue('');
-        newsRequest.current+=1;
         setNewsPosts([]);
         setNewsTitle('');setNewsBody('');setNewsAudience('public');setNewsTargets([]);setNewsPushAll(false);
         setSuggestionTab('open');
@@ -758,6 +807,13 @@ function MainApp({ sharedContent,access }) {
         setAdminSearch('');
         setAdminPage(null);
         setMarketplaceSearch('');
+        setMarketplaceLimit(marketplacePageSize);
+        setListings([]);
+        setStandingsRows([]);
+        setListRead({});
+        setRefreshNotice(null);
+        refreshBusy.current=false;
+        setRefreshing(false);
         setEditFullName('');
         listingDetailRequest.current += 1;
         setListingComments([]);
@@ -795,34 +851,35 @@ function MainApp({ sharedContent,access }) {
     return () => subscription.unsubscribe();
   }, []);
 
-  // Load once on initial session resolution, and reload when signing in/out.
-  // Token refreshes, club updates and other renders do not restart this work.
-  useEffect(() => {
-    if (!authReady) return;
-    const revision = authIdentity.current.revision;
-    async function loadForIdentity() {
-      if (activeUserId) {
-        await fetchUserProfile(activeUserId);
-        if (authIdentity.current.revision !== revision) return;
-      }
-      await Promise.all([
-        fetchPublicData(),
-        fetchMarketplaceListings(),
-        fetchClubEventsAndAvailability(),
-        fetchLeagueStandings(),
-        fetchNews(),
-        ...(activeUserId ? [
-          fetchBlockedUsers(activeUserId),
-          fetchFollowedClubs(activeUserId),
-          fetchMatchFollows(activeUserId),
-        ] : []),
+  const loadForIdentity = useEffectEvent(async (userId, revision) => {
+    const current=()=>authIdentity.current.revision===revision;
+    try {
+      if(userId)await fetchUserProfile(userId);
+      if(!current())return;
+      const results=await Promise.all([
+        ...startupReads.map(key=>readScreenData(key,userId)),
+        ...(userId?[fetchBlockedUsers(userId),fetchFollowedClubs(userId),fetchMatchFollows(userId)]:[]),
       ]);
-      if(authIdentity.current.revision!==revision)return;
-      setHomeDataLoading(false);
-      if(activeUserId)await registerForPushNotificationsAsync(activeUserId);
+      if(!current())return;
+      if(results.includes(false))setRefreshNotice({section:'home',message:'Some sections could not load. Pull down to try again.'});
+      if(userId)void registerForPushNotificationsAsync(userId);
+    } catch {
+      if(current())setRefreshNotice({section:'home',message:'Some sections could not load. Pull down to try again.'});
+    } finally {
+      if(current())setHomeDataLoading(false);
     }
-    loadForIdentity().catch((error) => console.warn('SevenThree Hub data load failed', error?.message)).finally(()=>{if(authIdentity.current.revision===revision)setHomeDataLoading(false);});
-  }, [authReady, activeUserId]);
+  });
+  useEffect(() => {
+    if(authReady)void loadForIdentity(activeUserId,authIdentity.current.revision);
+  }, [authReady,activeUserId]);
+
+  const loadListForScreen=useEffectEvent(section=>{
+    if(section==='standings')void fetchLeagueStandings();
+    if(section==='marketplace'&&adult)void fetchMarketplaceListings();
+  });
+  useEffect(()=>{
+    if(authReady)loadListForScreen(activeSection);
+  },[authReady,activeSection,activeUserId,adult]);
 
   async function registerForPushNotificationsAsync(userId) {
     const revision=authIdentity.current.revision;
@@ -890,8 +947,8 @@ function MainApp({ sharedContent,access }) {
   }
 
   async function fetchPublicData() {
-    const revision = authIdentity.current.revision;
     const signedIn = !!authIdentity.current.userId;
+    const current=beginRead('directory');
     const logoRead = ++logoRequest.current;
     const rosterRead=++rosterReadSequence.current;
     const [clubsResult, logosResult, channelsResult, leadersResult, profilesResult, rolesResult] = await Promise.all([
@@ -903,7 +960,7 @@ function MainApp({ sharedContent,access }) {
       signedIn ? supabase.from('user_roles').select('id,user_id,club_id,roles,status,membership_revision') : null,
     ]);
 
-    if (authIdentity.current.revision !== revision) return;
+    if(!current())return;
     if (logosResult.data && logoRead === logoRequest.current) {
       setClubLogoPaths(Object.fromEntries(logosResult.data.map(row => [row.club_id, row.object_path])));
     }
@@ -914,17 +971,20 @@ function MainApp({ sharedContent,access }) {
     if (channelsResult.data) setChannels(channelsResult.data);
     if (leadersResult.data) setPublicClubLeaders(leadersResult.data);
     if (rosterReadSequence.current!==rosterRead)return;
-    if (profilesResult?.data) setAllProfiles(profilesResult.data);
-    if (rolesResult?.data) setAllUserRoles(rolesResult.data);
+    if (signedIn) setAllProfiles(profilesResult.data || []);
+    if (signedIn) setAllUserRoles(rolesResult.data || []);
     if(signedIn){
       const {data}=await supabase.rpc('junior_memberships');
-      if(authIdentity.current.revision===revision&&rosterReadSequence.current===rosterRead)setJuniorRows(data||[]);
+      if(current()&&rosterReadSequence.current===rosterRead)setJuniorRows(data||[]);
     }
+    return ![clubsResult,logosResult,channelsResult,leadersResult,profilesResult,rolesResult].some(result=>result?.error);
   }
 
   async function fetchLeagueCatalog() {
+    const current=beginRead('catalog');
     const { data, error } = await supabase.from('leagues').select('id,name,standings_group,region,in_standings,fixture_timezone,archived_at').order('name');
-    if (!error && data) setLeagueCatalog(data);
+    if(current()&&!error&&data)setLeagueCatalog(data);
+    return !error;
   }
 
   async function saveTimezone(table,id,zone) {
@@ -987,15 +1047,31 @@ function MainApp({ sharedContent,access }) {
     }
   }
 
+  async function readList(key, query, storeRows) {
+    const current=beginRead(key);
+    setListRead(previous=>({...previous,[key]:'loading'}));
+    try {
+      const {data,error}=await query();
+      if(!current())return;
+      storeRows(error?[]:data||[]);
+      setListRead(previous=>({...previous,[key]:error?'error':'ready'}));
+      return !error;
+    } catch {
+      if(!current())return;
+      storeRows([]);
+      setListRead(previous=>({...previous,[key]:'error'}));
+      return false;
+    }
+  }
+
   async function fetchLeagueStandings({ includeCatalog = true } = {}) {
-    const [{ data }] = await Promise.all([
-      supabase.from('league_standings')
+    const [rows,catalog]=await Promise.all([
+      readList('standings',()=>supabase.from('league_standings')
         .select('id,region_group,league_name,team_name,played,league_points,season_year,updated_at')
-        .order('league_points', { ascending: false })
-        .order('played', { ascending: true }),
-      includeCatalog ? fetchLeagueCatalog() : null,
+        .order('league_points',{ascending:false}).order('played',{ascending:true}),setStandingsRows),
+      includeCatalog?fetchLeagueCatalog():null,
     ]);
-    if (data) setStandingsRows(data);
+    return rows!==false&&catalog!==false;
   }
 
   function grantScopeLabel(grant){
@@ -1007,10 +1083,11 @@ function MainApp({ sharedContent,access }) {
   }
 
   async function fetchAdminGrants(){
-    const revision=authIdentity.current.revision;
     if(!authIdentity.current.userId)return;
+    const current=beginRead('grants');
     const {data,error}=await supabase.from('admin_grants').select('id,user_id,permission,scope_type,scope_value,granted_at,revoked_at').is('revoked_at',null);
-    if(authIdentity.current.revision===revision)setAdminGrants(error?[]:data||[]);
+    if(current())setAdminGrants(error?[]:data||[]);
+    return !error;
   }
   async function saveAdminGrant(){
     if(!isGlobalAdmin||!session?.user?.id||!selectedAdminUser||grantWriteBusy.current)return;
@@ -1125,13 +1202,10 @@ function MainApp({ sharedContent,access }) {
   }
 
   // ---- News & Notices ----
-  async function fetchNews() {
-    const revision=authIdentity.current.revision;
-    const request=++newsRequest.current;
-    const {data,error}=await supabase.from('news_posts')
+  function fetchNews() {
+    return readList('news',()=>supabase.from('news_posts')
       .select('id,author_id,category,title,body,created_at,audience_type')
-      .order('created_at',{ascending:false}).limit(50);
-    if(authIdentity.current.revision===revision&&newsRequest.current===request)setNewsPosts(error?[]:data||[]);
+      .order('created_at',{ascending:false}).limit(50),setNewsPosts);
   }
 
   async function handlePostNews() {
@@ -1344,12 +1418,9 @@ function MainApp({ sharedContent,access }) {
     if (data) setAdminAuditLogs(data);
   }
 
-  async function fetchMarketplaceListings() {
-    const { data } = await supabase
-      .from('marketplace_listings')
-      .select('*')
-      .order('created_at', { ascending: false });
-    if (data) setListings(data);
+  function fetchMarketplaceListings() {
+    return readList('marketplace',()=>supabase.from('marketplace_listings')
+      .select('*').order('created_at',{ascending:false}),setListings);
   }
 
   // Creates the member's profile from the details they gave at sign-up.
@@ -1394,22 +1465,20 @@ function MainApp({ sharedContent,access }) {
   }
 
   async function fetchUserProfile(userId) {
-    const revision = authIdentity.current.revision;
     if (authIdentity.current.userId !== userId) return;
-    let { data: profile } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle();
-    if (authIdentity.current.revision !== revision) return;
-    if (!profile) profile = await createProfileFromSignup(userId);
-    if (authIdentity.current.revision !== revision) return;
-    if (profile) {
-      setUserProfile(profile);
-      setEditFullName(profile.full_name || '');
-    }
-    const { data: rolesData } = await supabase
-      .from('user_roles')
-      .select('id, club_id, roles, status, membership_revision')
-      .eq('user_id', userId);
-    if (authIdentity.current.revision === revision && rolesData) setUserClubMemberships(rolesData);
-    if (authIdentity.current.revision === revision) await fetchAdminGrants();
+    const current=beginRead('identity');
+    const result=await supabase.from('profiles').select('*').eq('id',userId).maybeSingle();
+    if(!current())return;
+    let profile=result.data;
+    if(!result.error&&!profile)profile=await createProfileFromSignup(userId);
+    if(!current())return;
+    setUserProfile(profile||null);
+    if(profile)setEditFullName(profile.full_name||'');
+    const roles=await supabase.from('user_roles').select('id, club_id, roles, status, membership_revision').eq('user_id',userId);
+    if(!current())return;
+    setUserClubMemberships(roles.error?[]:roles.data||[]);
+    const grants=await fetchAdminGrants();
+    return !result.error&&!roles.error&&grants!==false;
   }
 
   const eventReadSequence=useRef(0);
@@ -1434,6 +1503,7 @@ function MainApp({ sharedContent,access }) {
     if (availability?.data) setEventAvailability(availability.data);
     if (announcements?.data) setClubAnnouncements(announcements.data);
     if (dismissals?.data) setDismissedAnnouncementIds(dismissals.data.map(row => row.announcement_id));
+    return ![events,availability,announcements,dismissals].some(result=>result?.error);
   }
 
   function showPermissionWarning({ title, reason, actionLabel, onAction }) {
@@ -2101,11 +2171,10 @@ function MainApp({ sharedContent,access }) {
       inProgress=true;
       try{await refreshActiveMatch(viewingMatchId);}finally{inProgress=false;}
     };
-    setMatchConnection('checking');
-    void refresh();
+    const initial=setTimeout(()=>{setMatchConnection('checking');void refresh();},0);
     const interval=setInterval(refresh,15000);
     const listener=AppState.addEventListener('change',state=>{if(state==='active')void refresh();});
-    return ()=>{matchReadSequence.current+=1;clearInterval(interval);listener.remove();};
+    return ()=>{matchReadSequence.current+=1;clearTimeout(initial);clearInterval(interval);listener.remove();};
   },[activeSection,viewingMatchId,activeUserId]);
 
 
@@ -2533,21 +2602,26 @@ function MainApp({ sharedContent,access }) {
   }
 
   async function toggleListingSoldStatus(listingObj) {
-    const newSold = !listingObj.is_sold;
-    const { error } = await supabase
-      .from('marketplace_listings')
-      .update({ is_sold: newSold })
-      .eq('id', listingObj.id);
-    if (!error) {
-      if (selectedListing?.id === listingObj.id) setSelectedListing({ ...listingObj, is_sold: newSold });
+    if(!adult||!activeUserId||listingWriteInProgress.current)return;
+    const revision=authIdentity.current.revision;
+    listingWriteInProgress.current=true;
+    try {
+      const write=supabase.from('marketplace_listings').update({is_sold:!listingObj.is_sold}).eq('id',listingObj.id);
+      const current=listingObj.is_sold==null?write.is('is_sold',null):write.eq('is_sold',listingObj.is_sold);
+      const {data,error}=await current.select('id,is_sold').maybeSingle();
+      if(authIdentity.current.revision!==revision)return;
+      if(!data||error)Alert.alert('Listing status unchanged','Refresh and check that you can still edit this listing.');
+      else setSelectedListing(previous=>previous?.id===data.id?{...previous,is_sold:data.is_sold}:previous);
       await fetchMarketplaceListings();
-    }
+    } catch {
+      if(authIdentity.current.revision===revision)Alert.alert('Listing status unconfirmed','Refresh before trying again.');
+    } finally {listingWriteInProgress.current=false;}
   }
 
   /** @param {string} listingId @param {{sellerOnly?: boolean, current?: () => boolean}} [options] */
   async function openListingById(listingId, { sellerOnly = false, current = () => true } = {}) {
     const revision = authIdentity.current.revision;
-    if (sellerOnly && (!session?.user?.id || isGuest)) return false;
+    if (!adult||!session?.user?.id||isGuest) return false;
     const { data: listing, error } = await supabase.from('marketplace_listings')
       .select('*').eq('id', listingId).maybeSingle();
     if (!current() || authIdentity.current.revision !== revision || error || !listing) return false;
@@ -2559,15 +2633,15 @@ function MainApp({ sharedContent,access }) {
     return true;
   }
 
-  async function openListingDetail(listingObj) {
-    resetListingForm();
+  async function openListingDetail(listingObj,{preserveDrafts=false}={}) {
+    if(!preserveDrafts)resetListingForm();
+    const loadedContact=listingContact?.contact||'';
     const request = ++listingDetailRequest.current;
     const authRevision = authIdentity.current.revision;
     setSelectedListing(listingObj);
     setListingComments([]);
     setListingContact(null);
-    setContactDraft('');
-    setNewListingComment('');
+    if(!preserveDrafts){setContactDraft('');setNewListingComment('');}
     setLoadingListingDetail(false);
     // Guests must not request either of the members-only tables.
     if (!session?.user?.id || isGuest || authIdentity.current.userId !== session.user.id) return;
@@ -2585,7 +2659,8 @@ function MainApp({ sharedContent,access }) {
       }
       setListingComments(comments.data || []);
       setListingContact(contact.data || null);
-      setContactDraft(contact.data?.contact || '');
+      setContactDraft(previous=>!preserveDrafts||previous===loadedContact?contact.data?.contact||'':previous);
+      return !comments.error&&!contact.error;
     } catch (error) {
       if (listingDetailRequest.current === request && authIdentity.current.revision === authRevision) {
         Alert.alert('Could not load listing details', error?.message || 'Please try again.');
@@ -2682,21 +2757,24 @@ function MainApp({ sharedContent,access }) {
     const request = ++channelReadRequest.current;
     const current = () => channelReadRequest.current === request && authIdentity.current.revision === revision;
     setSelectedChannel(channel);
+    setThreadsRead('loading');
     closeDiscussionThread();
     setThreads([]);
     setThreadReactions([]);
     setThreadCommentCounts({});
     setCreatingThread(false);
 
-    const { data: threadRows } = await supabase
+    const { data: threadRows,error } = await supabase
       .from('discussion_threads')
       .select('*')
       .eq('channel_id', channel.id)
       .order('created_at', { ascending: false });
 
     if (!current()) return;
-    const list = threadRows || [];
+    if(error){setThreadsRead('error');return false;}
+    const list=threadRows||[];
     setThreads(list);
+    setThreadsRead('ready');
 
     if (list.length > 0) {
       const threadIds = list.map((t) => t.id);
@@ -2807,6 +2885,7 @@ function MainApp({ sharedContent,access }) {
     if (!channel || thread.channel_id !== channel.id || !canAccessChannel(channel)) return;
     if (channel.scope === 'club' && !channel.club_id) return;
     const request = ++threadReadRequest.current;
+    setPostsRead('loading');
     const revision = authIdentity.current.revision;
     const current = () => threadReadRequest.current === request && authIdentity.current.revision === revision;
     const { data, error } = await supabase.from('discussion_posts')
@@ -2816,12 +2895,14 @@ function MainApp({ sharedContent,access }) {
     if (!current()) return;
     if (error) {
       setPosts([]);
+      setPostsRead('error');
       return;
     }
     const clubId = channel.scope === 'club' ? channel.club_id : null;
     const resolved = await resolveDiscussionPhotos(data || [], clubId, supabase.storage);
     if (!current()) return;
     setPosts(resolved);
+    setPostsRead('ready');
     return resolved.length;
   }
 
@@ -3027,16 +3108,9 @@ function MainApp({ sharedContent,access }) {
        }}]);
   }
 
+  const authors=useMemo(()=>authorDirectory(allProfiles,allUserRoles),[allProfiles,allUserRoles]);
   function getAuthorInfo(authorId) {
-    const prof = allProfiles.find((p) => p.id === authorId);
-    const clubRoles = allUserRoles
-      .filter((r) => r.user_id === authorId && r.status === 'approved')
-      .flatMap((r) => r.roles || []);
-    const combined = [...new Set([...(prof?.base_roles || []), ...clubRoles])].filter((r) => r !== 'admin');
-    return {
-      name: prof?.full_name || 'Member',
-      roles: combined.length > 0 ? combined : ['spectator'],
-    };
+    return authors.get(authorId)||{name:'Member',roles:['spectator']};
   }
 
   async function toggleUserClubMembership(clubId) {
@@ -3317,21 +3391,61 @@ function MainApp({ sharedContent,access }) {
     );
   }
 
+  function readScreenData(key,userId) {
+    switch(key){
+      case 'identity': return fetchUserProfile(userId);
+      case 'directory': return fetchPublicData();
+      case 'membership': return setMembershipRefresh(value=>value+1);
+      case 'events': return fetchClubEventsAndAvailability();
+      case 'catalog': return fetchLeagueCatalog();
+      case 'news': return fetchNews();
+      case 'standings': return fetchLeagueStandings();
+      case 'automaticStandings': return setAutomaticRefresh(value=>value+1);
+      case 'marketplace': return adult?fetchMarketplaceListings():null;
+      case 'openListing': return adult&&selectedListing?refreshListingDetail(selectedListing.id):null;
+      case 'openMatch': return viewingMatchId?refreshActiveMatch(viewingMatchId).then(Boolean):null;
+      case 'followedClubs': return fetchFollowedClubs(userId);
+      case 'matchFollows': return fetchMatchFollows(userId);
+      case 'featured': return setFeaturedRefresh(value=>value+1);
+      case 'regulations': return setRegulationsRefresh(value=>value+1);
+      case 'championships': return setChampionshipRefresh(value=>value+1);
+      case 'discussion': return !adult?null:selectedThread?fetchThreadPosts(selectedThread,selectedChannel):selectedChannel?openChannel(selectedChannel):null;
+      case 'reports': return fetchAdminReports();
+      case 'audit': return fetchAdminAuditLogs();
+    }
+  }
+
+  async function refreshListingDetail(id) {
+    const current=beginRead('listing-detail-refresh');
+    const detail=listingDetailRequest.current;
+    const {data,error}=await supabase.from('marketplace_listings').select('*').eq('id',id).maybeSingle();
+    if(!current()||listingDetailRequest.current!==detail)return;
+    if(error||!data||blockedUserIds.includes(data.seller_id)){
+      closeListingDetail();
+      return false;
+    }
+    return openListingDetail(data,{preserveDrafts:true});
+  }
+
   async function handleRefresh() {
-    if (activeSection === 'featured') { setFeaturedRefresh(value => value + 1); return; }
+    if(refreshBusy.current)return;
+    const {revision,userId}=authIdentity.current;
+    const section=activeSection;
+    const current=()=>authIdentity.current.revision===revision;
+    refreshBusy.current=true;
     setRefreshing(true);
+    setRefreshNotice(null);
     try {
-      await Promise.all([
-        fetchPublicData(),
-        fetchMarketplaceListings(),
-        fetchClubEventsAndAvailability(),
-        fetchLeagueStandings(),
-        fetchNews(),
-        activeSection === 'forums' && selectedThread ? fetchThreadPosts(selectedThread, selectedChannel) : null,
-      ]);
-      if (session?.user?.id) await Promise.all([fetchUserProfile(session.user.id),fetchFollowedClubs(session.user.id),fetchMatchFollows(session.user.id)]);
-    } catch (_err) {}
-    setRefreshing(false);
+      const results=await Promise.all(refreshReads(section,!!userId).map(key=>readScreenData(key,userId)));
+      if(current()&&results.includes(false))setRefreshNotice({section,message:'Some information could not refresh. Pull down to try again.'});
+    } catch {
+      if(current())setRefreshNotice({section,message:'Could not refresh. Check your connection and try again.'});
+    } finally {
+      if(current()){
+        refreshBusy.current=false;
+        setRefreshing(false);
+      }
+    }
   }
 
   async function handleSignOut() {
@@ -3497,7 +3611,8 @@ function MainApp({ sharedContent,access }) {
     return canAccessChannel(ch);
   });
 
-  const filteredListings = filterMarketplace(listings, marketplaceFilter, marketplaceSearch);
+  const filteredListings=useMemo(()=>filterMarketplace(listings,marketplaceFilter,marketplaceSearch),
+    [listings,marketplaceFilter,marketplaceSearch]);
 
   const myClubIds = userClubMemberships.filter((m) => m.status === 'approved').map((m) => m.club_id);
   const myNotifiedEvents = clubEvents.filter(
@@ -3723,7 +3838,7 @@ function MainApp({ sharedContent,access }) {
         <Text style={styles.label}>
           {effectiveType === 'training' ? 'Session Title' : 'Fixture / Event Title'}
         </Text>
-        <TextInput keyboardAppearance={mode}
+        <TextInput accessibilityLabel="Fixture or session title" keyboardAppearance={mode}
           style={styles.input}
           placeholder={
             effectiveType === 'training'
@@ -3821,7 +3936,7 @@ function MainApp({ sharedContent,access }) {
           : eventDateTime&&timing.candidates.length===0&&<Text style={styles.cardSub}>This start time does not occur in the selected timezone. Choose another time.</Text>}
         <Text style={styles.label}>Venue Address Search (Links to Native Maps)</Text>
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          <TextInput keyboardAppearance={mode}
+          <TextInput accessibilityLabel="Venue" keyboardAppearance={mode}
             style={[styles.input, { flex: 1 }]}
             placeholder={primaryClubObj?.track_address || 'Enter postcode or track address...'}
             placeholderTextColor={BRAND.muted}
@@ -4186,6 +4301,7 @@ function MainApp({ sharedContent,access }) {
                       <TouchableOpacity
                         style={[styles.availChoiceBtn, myResp === 'going' && styles.availGoingActive]}
                         disabled={savingAvailability.includes(ev.id)}
+                        accessibilityRole="button" accessibilityState={{disabled:savingAvailability.includes(ev.id),selected:myResp==='going'}}
                         onPress={() => setRiderAvailability(ev.id, 'going')}
                       >
                         <Text style={styles.chipText}>{myResp === 'going' ? '✓ GOING' : 'GOING'}</Text>
@@ -4193,6 +4309,7 @@ function MainApp({ sharedContent,access }) {
                       <TouchableOpacity
                         style={[styles.availChoiceBtn, myResp === 'not_going' && styles.availNotGoingActive]}
                         disabled={savingAvailability.includes(ev.id)}
+                        accessibilityRole="button" accessibilityState={{disabled:savingAvailability.includes(ev.id),selected:myResp==='not_going'}}
                         onPress={() => setRiderAvailability(ev.id, 'not_going')}
                       >
                         <Text style={styles.chipText}>
@@ -4324,7 +4441,7 @@ function MainApp({ sharedContent,access }) {
           </View>
 
           <Text style={styles.label}>Headline</Text>
-          <TextInput keyboardAppearance={mode}
+          <TextInput accessibilityLabel="Announcement headline" keyboardAppearance={mode}
             style={styles.input}
             placeholder="e.g. Track Working Party This Saturday"
             placeholderTextColor={BRAND.muted}
@@ -4333,7 +4450,7 @@ function MainApp({ sharedContent,access }) {
           />
 
           <Text style={styles.label}>Message</Text>
-          <TextInput keyboardAppearance={mode}
+          <TextInput accessibilityLabel="Announcement message" keyboardAppearance={mode}
             style={[styles.input, { minHeight: 70, textAlignVertical: 'top' }]}
             placeholder="Write your announcement..."
             placeholderTextColor={BRAND.muted}
@@ -4521,7 +4638,7 @@ function MainApp({ sharedContent,access }) {
                     Enter your email and we will send you a code.
                   </Text>
                   <Text style={styles.label}>Email</Text>
-                  <TextInput keyboardAppearance={mode}
+                  <TextInput accessibilityLabel="Email address" autoComplete="email" autoCorrect={false} returnKeyType={authMode==='reset_request'?'done':'next'} onSubmitEditing={()=>{if(authMode!=='reset_request')signInPassword.current?.focus();}} keyboardAppearance={mode}
                     style={styles.input}
                     placeholder="rider@example.co.uk"
                     placeholderTextColor={BRAND.muted}
@@ -4544,7 +4661,7 @@ function MainApp({ sharedContent,access }) {
                     Enter the code from your email and choose a new password.
                   </Text>
                   <Text style={styles.label}>Code</Text>
-                  <TextInput keyboardAppearance={mode}
+                  <TextInput accessibilityLabel="Code from your email" textContentType="oneTimeCode" keyboardAppearance={mode}
                     style={styles.input}
                     placeholder="Code from email"
                     placeholderTextColor={BRAND.muted}
@@ -4554,7 +4671,7 @@ function MainApp({ sharedContent,access }) {
                     onChangeText={setResetCode}
                   />
                   <Text style={styles.label}>New password (8+ characters)</Text>
-                  <TextInput keyboardAppearance={mode}
+                  <TextInput accessibilityLabel="New password" autoComplete="new-password" keyboardAppearance={mode}
                     style={styles.input}
                     placeholder="••••••••"
                     placeholderTextColor={BRAND.muted}
@@ -4577,16 +4694,18 @@ function MainApp({ sharedContent,access }) {
             </View>
           ) : (
           <View style={styles.card}>
-            <Text style={[styles.sectionTitle,{marginBottom:5}]}>{authMode==='signup'?'Join the Hub':'Welcome back'}</Text>
+            <Text accessibilityRole="header" style={[styles.sectionTitle,{marginBottom:5}]}>{authMode==='signup'?'Join the Hub':'Welcome back'}</Text>
             <Text style={[styles.cardSub,{marginBottom:15}]}>{authMode==='signup'?'Create a free account and connect with your clubs.':'Sign in to follow fixtures, manage your clubs and join the community.'}</Text>
             <View style={styles.toggleRow}>
               <TouchableOpacity
+                accessibilityRole="button" accessibilityState={{selected:authMode==='login'}}
                 style={[styles.toggleBtn, authMode === 'login' && styles.toggleBtnActive]}
                 onPress={() => setAuthMode('login')}
               >
                 <Text style={styles.toggleText}>Sign In</Text>
               </TouchableOpacity>
               <TouchableOpacity
+                accessibilityRole="button" accessibilityState={{selected:authMode==='signup'}}
                 style={[styles.toggleBtn, authMode === 'signup' && styles.toggleBtnActive]}
                 onPress={() => {setAgeBand(null);setAcceptedTerms(false);setAuthMode('signup');}}
               >
@@ -4597,7 +4716,7 @@ function MainApp({ sharedContent,access }) {
             {authMode === 'signup' && (
               <>
                 <Text style={styles.label}>Full Name</Text>
-                <TextInput keyboardAppearance={mode}
+                <TextInput accessibilityLabel="Full name" autoComplete="name" keyboardAppearance={mode}
                   style={styles.input}
                   placeholder="e.g. Fred Bloggs"
                   placeholderTextColor={BRAND.muted}
@@ -4610,6 +4729,7 @@ function MainApp({ sharedContent,access }) {
                   {['spectator', 'rider', 'volunteer'].map((r) => (
                     <TouchableOpacity
                       key={r}
+                      accessibilityRole="checkbox" accessibilityState={{checked:selectedRoles.includes(r)}}
                       style={[styles.chip, selectedRoles.includes(r) && styles.chipSelected]}
                       onPress={() =>
                         setSelectedRoles((prev) =>
@@ -4621,7 +4741,7 @@ function MainApp({ sharedContent,access }) {
                         )
                       }
                     >
-                      <Text style={styles.chipText}>{r.toUpperCase()}</Text>
+                      <Text style={styles.chipText}>{selectedRoles.includes(r)?'✓ ':''}{r.toUpperCase()}</Text>
                     </TouchableOpacity>
                   ))}
                 </View>
@@ -4633,7 +4753,7 @@ function MainApp({ sharedContent,access }) {
             )}
 
             <Text style={styles.label}>Email</Text>
-            <TextInput keyboardAppearance={mode}
+            <TextInput accessibilityLabel="Email address" autoComplete="email" autoCorrect={false} returnKeyType={authMode==='reset_request'?'done':'next'} onSubmitEditing={()=>{if(authMode!=='reset_request')signInPassword.current?.focus();}} keyboardAppearance={mode}
               style={styles.input}
               placeholder="rider@example.co.uk"
               placeholderTextColor={BRAND.muted}
@@ -4644,7 +4764,7 @@ function MainApp({ sharedContent,access }) {
             />
 
             <Text style={styles.label}>Password</Text>
-            <TextInput keyboardAppearance={mode}
+            <TextInput accessibilityLabel="Password" ref={signInPassword} autoComplete={authMode==='signup'?'new-password':'current-password'} returnKeyType={authMode==='login'?'go':'done'} onSubmitEditing={authMode==='login'&&!loading?handleAuth:undefined} keyboardAppearance={mode}
               style={styles.input}
               placeholder="••••••••"
               placeholderTextColor={BRAND.muted}
@@ -4654,7 +4774,8 @@ function MainApp({ sharedContent,access }) {
             />
 
             {authMode === 'login' && (
-              <TouchableOpacity style={{ marginTop: 10 }} onPress={() => setAuthMode('reset_request')}>
+              <TouchableOpacity accessibilityRole="button" style={styles.backBtn}
+                onPress={() => {Keyboard.dismiss();setAuthMode('reset_request');}}>
                 <Text style={styles.backBtnText}>Forgot password?</Text>
               </TouchableOpacity>
             )}
@@ -4663,7 +4784,8 @@ function MainApp({ sharedContent,access }) {
               <View style={{ marginTop: 14 }}>
                 <Registration value={ageBand} change={setAgeBand}/>
                 <TouchableOpacity
-                  style={{ flexDirection: 'row', alignItems: 'center' }}
+                  accessibilityRole="checkbox" accessibilityState={{checked:acceptedTerms}}
+                  style={{flexDirection:'row',alignItems:'center',minHeight:minimumTouchTarget}}
                   onPress={() => setAcceptedTerms((v) => !v)}
                   activeOpacity={0.8}
                 >
@@ -4686,19 +4808,19 @@ function MainApp({ sharedContent,access }) {
                     I agree to the Terms of Use and Privacy Notice
                   </Text>
                 </TouchableOpacity>
-                <View style={{ flexDirection: 'row', marginTop: 8 }}>
-                  <TouchableOpacity onPress={() => setLegalView('terms')}>
+                <View style={{flexDirection:'row',flexWrap:'wrap',gap:10,marginTop:8}}>
+                  <TouchableOpacity accessibilityRole="button" style={styles.backBtn} onPress={() => setLegalView('terms')}>
                     <Text style={styles.backBtnText}>Read Terms</Text>
                   </TouchableOpacity>
-                  <Text style={styles.cardSub}>  •  </Text>
-                  <TouchableOpacity onPress={() => setLegalView('privacy')}>
+                  <TouchableOpacity accessibilityRole="button" style={styles.backBtn} onPress={() => setLegalView('privacy')}>
                     <Text style={styles.backBtnText}>Read Privacy Notice</Text>
                   </TouchableOpacity>
                 </View>
               </View>
             )}
 
-            <TouchableOpacity style={styles.primaryBtn} onPress={handleAuth} disabled={loading}>
+            <TouchableOpacity accessibilityRole="button" accessibilityState={{disabled:loading,busy:loading}}
+              accessibilityLabel={authMode==='login'?'Sign in':'Register'} style={styles.primaryBtn} onPress={handleAuth} disabled={loading}>
               {loading ? (
                 <ActivityIndicator color={BRAND.white} />
               ) : (
@@ -4710,7 +4832,7 @@ function MainApp({ sharedContent,access }) {
 
           <Support/>
           <Text style={styles.cardSub}>Owner acceptance · Isolated Phase 3 · Remote push off</Text>
-          <TouchableOpacity style={styles.guestBtn} onPress={() => setIsGuest(true)}>
+          <TouchableOpacity accessibilityRole="button" style={styles.guestBtn} onPress={() => setIsGuest(true)}>
             <Text style={styles.guestBtnText}>Continue as Guest (Read-Only) →</Text>
           </TouchableOpacity>
         </ScrollView>
@@ -4724,18 +4846,19 @@ function MainApp({ sharedContent,access }) {
       <StatusBar barStyle={mode==='light'?'dark-content':'light-content'} backgroundColor={BRAND.bg} />
 
       <View style={[styles.header, { paddingTop: Math.max(insets.top, 12) }]}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <TouchableOpacity style={styles.menuBtn} onPress={openDrawer} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel="Open all sections">
+        <View style={{flex:1,minWidth:0,flexDirection:'row',alignItems:'center',gap:compactHeader?6:12}}>
+          <TouchableOpacity style={styles.menuBtn} onPress={openDrawer} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel="Open all sections" accessibilityState={{expanded:drawerOpen}}>
             <HubIcon name="menu" color={BRAND.white} />
           </TouchableOpacity>
           <View style={styles.headerBrand}>
-            <Text style={styles.headerLogo}>SevenThree</Text>
+            <Text style={[styles.headerLogo,compactHeader&&{fontSize:18}]}>SevenThree</Text>
             <Text style={styles.headerHub}> HUB</Text>
           </View>
         </View>
 
         {/* Top-Right User Name & Club Display */}
-        <TouchableOpacity onPress={()=>navigateToSection('settings')} accessibilityRole="button" accessibilityLabel="Account and settings" style={{ alignItems: 'flex-end', maxWidth: '43%',paddingVertical:6 }}>
+        <TouchableOpacity onPress={()=>navigateToSection('settings')} accessibilityRole="button" accessibilityLabel={`Account and settings, ${isGuest?'Guest':userProfile?.full_name||'Member'}`}
+          style={{alignItems:'flex-end',justifyContent:'center',maxWidth:compactHeader?'37%':'43%',minHeight:minimumTouchTarget,paddingVertical:6}}>
           <Text
             style={{ color: BRAND.white, fontSize: 13, fontWeight: '800' }}
             numberOfLines={1}
@@ -4757,22 +4880,24 @@ function MainApp({ sharedContent,access }) {
       <Modal
         visible={!!reportTarget}
         transparent
-        animationType="fade"
+        animationType={reduceMotion?'none':'fade'}
         onRequestClose={() => setReportTarget(null)}
       >
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.72)', justifyContent: 'center', padding: 24 }}>
+        <ScrollView accessibilityViewIsModal onAccessibilityEscape={()=>setReportTarget(null)}
+          style={{flex:1,backgroundColor:'rgba(0,0,0,0.72)'}} keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{flexGrow:1,justifyContent:'center',padding:20,paddingTop:Math.max(20,insets.top),paddingBottom:Math.max(20,insets.bottom)}}>
           <View style={styles.card}>
-            <Text style={styles.cardTag}>REPORT</Text>
+            <Text accessibilityRole="header" style={styles.cardTitle}>Report content</Text>
             <Text style={[styles.cardSub, { marginBottom: 10 }]}>
               Why are you reporting this? An admin will review it.
             </Text>
             {REPORT_REASONS.map((reason) => (
-              <TouchableOpacity key={reason} style={styles.photoAttachBtn} onPress={() => submitReport(reason)}>
+              <TouchableOpacity accessibilityRole="button" key={reason} style={styles.photoAttachBtn} onPress={() => submitReport(reason)}>
                 <Text style={styles.photoAttachText}>{reason}</Text>
               </TouchableOpacity>
             ))}
             {!!reportTarget?.authorId && reportTarget.authorId !== activeUserId && (
-              <TouchableOpacity style={styles.guestBtn} onPress={() => {
+              <TouchableOpacity accessibilityRole="button" style={styles.guestBtn} onPress={() => {
                 const authorId = reportTarget.authorId;
                 setReportTarget(null);
                 Alert.alert('Block this member?', 'Their posts and listings will be hidden from you. You can unblock them in your profile.', [
@@ -4783,11 +4908,11 @@ function MainApp({ sharedContent,access }) {
                 <Text style={styles.guestBtnText}>Block member</Text>
               </TouchableOpacity>
             )}
-            <TouchableOpacity style={styles.guestBtn} onPress={() => setReportTarget(null)}>
+            <TouchableOpacity accessibilityRole="button" style={styles.guestBtn} onPress={() => setReportTarget(null)}>
               <Text style={styles.guestBtnText}>Cancel</Text>
             </TouchableOpacity>
           </View>
-        </View>
+        </ScrollView>
       </Modal>
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -4804,6 +4929,7 @@ function MainApp({ sharedContent,access }) {
             <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={BRAND.orange} />
           }
         >
+          {refreshNotice?.section===activeSection&&<Text accessibilityLiveRegion="polite" style={[styles.cardSub,{marginBottom:12}]}>{refreshNotice.message}</Text>}
           {sectionLoading?<SectionSkeleton title={sectionLoadingTitle} reduceMotion={reduceMotion}/>:<>
           {activeSection === 'home' && (homeDataLoading ? <DashboardSkeleton reduceMotion={reduceMotion} /> : (
             <HomeDashboard viewerZone={clock.zone}
@@ -4814,6 +4940,7 @@ function MainApp({ sharedContent,access }) {
               matchLogos={homeMatch ? getParticipatingClubLogos(homeMatch) : []}
               hasInterests={homeHasInterests}
               latestNews={newsPosts.slice(0, 2)}
+              newsState={listRead.news}
               announcements={renderHomeAnnouncements()}
               availabilityCount={isGuest ? 0 : myNotifiedEvents.length}
               navigate={navigateToSection}
@@ -4850,7 +4977,7 @@ function MainApp({ sharedContent,access }) {
                 <View style={styles.card}>
                   <Text style={styles.cardTag}>POST NEWS</Text>
                   <SearchPicker label="Category" selected={newsCategory} options={NEWS_CATEGORIES.map(c=>({id:c,label:c}))} onSelect={setNewsCategory} />
-                  <TextInput keyboardAppearance={mode}
+                  <TextInput accessibilityLabel="News headline" keyboardAppearance={mode}
                     style={[styles.input, { marginTop: 8 }]}
                     placeholder="Headline"
                     placeholderTextColor={BRAND.muted}
@@ -4858,7 +4985,7 @@ function MainApp({ sharedContent,access }) {
                     value={newsTitle}
                     onChangeText={setNewsTitle}
                   />
-                  <TextInput keyboardAppearance={mode}
+                  <TextInput accessibilityLabel="News text" keyboardAppearance={mode}
                     style={[styles.input, { minHeight: 100, textAlignVertical: 'top', marginTop: 8 }]}
                     placeholder="Write the news..."
                     placeholderTextColor={BRAND.muted}
@@ -4902,13 +5029,14 @@ function MainApp({ sharedContent,access }) {
                 </View>
               )}
 
-              {newsPosts.length === 0 ? (
+              {!!(!newsPosts.length&&listRead.news!=='ready')&&<ListFeedback state={listRead.news} label="News" onRetry={fetchNews}/>}
+              {newsPosts.length === 0 ? (listRead.news==='ready'&&(
                 <View style={styles.card}>
                   <Text style={styles.cardTag}>NEWS</Text>
                   <Text style={styles.cardTitle}>Nothing posted yet</Text>
                   <Text style={styles.cardSub}>Official news, rule changes and cancellations will appear here.</Text>
                 </View>
-              ) : (
+              )) : (
                 newsPosts.map((post) => (
                   <View key={post.id} style={styles.card}>
                     <View style={styles.rowBetween}>
@@ -4932,7 +5060,7 @@ function MainApp({ sharedContent,access }) {
 
           {activeSection === 'hub' && !activeViewingMatch && viewingChampionshipId && (
             <ChampionshipHub key={viewingChampionshipId + ':' + (session?.user?.id || 'guest')}
-              id={viewingChampionshipId} userId={session?.user?.id} nowMs={nowMs}
+              id={viewingChampionshipId} userId={session?.user?.id} nowMs={nowMs} refreshToken={championshipRefresh}
               close={closeChampionship}
               openFixture={openMatchDetail} fixtures={allMatchEvents}
               styles={styles} brand={BRAND} SearchPicker={SearchPicker} onFollowChange={fetchChampionshipReminders}/>
@@ -4958,6 +5086,7 @@ function MainApp({ sharedContent,access }) {
                           <TouchableOpacity
                             style={[styles.availChoiceBtn, myResp === 'going' && styles.availGoingActive]}
                             disabled={savingAvailability.includes(ev.id)}
+                            accessibilityRole="button" accessibilityState={{disabled:savingAvailability.includes(ev.id),selected:myResp==='going'}}
                             onPress={() => setRiderAvailability(ev.id, 'going')}
                           >
                             <Text style={styles.chipText}>{myResp === 'going' ? '✓ GOING' : 'GOING'}</Text>
@@ -4965,6 +5094,7 @@ function MainApp({ sharedContent,access }) {
                           <TouchableOpacity
                             style={[styles.availChoiceBtn, myResp === 'not_going' && styles.availNotGoingActive]}
                             disabled={savingAvailability.includes(ev.id)}
+                            accessibilityRole="button" accessibilityState={{disabled:savingAvailability.includes(ev.id),selected:myResp==='not_going'}}
                             onPress={() => setRiderAvailability(ev.id, 'not_going')}
                           >
                             <Text style={styles.chipText}>
@@ -5018,12 +5148,14 @@ function MainApp({ sharedContent,access }) {
               {/* Upcoming vs Past Matches Toggle */}
               <View style={styles.toggleRow}>
                 <TouchableOpacity
+                  accessibilityRole="button" accessibilityState={{selected:matchCentreTab==='upcoming'}}
                   style={[styles.toggleBtn, matchCentreTab === 'upcoming' && styles.toggleBtnActive]}
                   onPress={() => setMatchCentreTab('upcoming')}
                 >
                   <Text style={styles.toggleText}>Upcoming</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
+                  accessibilityRole="button" accessibilityState={{selected:matchCentreTab==='past'}}
                   style={[styles.toggleBtn, matchCentreTab === 'past' && styles.toggleBtnActive]}
                   onPress={() => setMatchCentreTab('past')}
                 >
@@ -5354,6 +5486,7 @@ function MainApp({ sharedContent,access }) {
                 {STANDINGS_SEASONS.map((yr) => (
                   <TouchableOpacity
                     key={yr}
+                    accessibilityRole="button" accessibilityState={{selected:selectedStandingsSeason===yr}}
                     style={[styles.toggleBtn, selectedStandingsSeason === yr && styles.toggleBtnActive]}
                     onPress={() => {if(!standingsWriteBusy.current){resetStandingDraft();setSelectedStandingsSeason(yr);}}}
                   >
@@ -5452,7 +5585,9 @@ function MainApp({ sharedContent,access }) {
                   <Text style={[styles.cardTag, { flex: 1, textAlign: 'center' }]}>PTS</Text>
                 </View>
 
-                {filteredStandingsRows.length === 0 ? (
+                {filteredStandingsRows.length===0&&listRead.standings!=='ready' ?
+                  <ListFeedback state={listRead.standings} label="Standings" onRetry={fetchLeagueStandings}/> :
+                  filteredStandingsRows.length === 0 ? (
                   <Text style={[styles.cardSub, { marginTop: 12 }]}>
                     No {selectedStandingsSeason} standings entered for {selectedStandingsLeague} yet. {canManageSelectedStandings?'Use Add Team above to create the first row.':'An authorised standings administrator can add teams.'}
                   </Text>
@@ -5699,7 +5834,7 @@ function MainApp({ sharedContent,access }) {
 
           {/* SECTION 5: CS MARKETPLACE */}
           {activeSection === 'regulations' && (
-            <RegulationsLibrary key={session?.user?.id || 'guest'}
+            <RegulationsLibrary key={session?.user?.id || 'guest'} refreshToken={regulationsRefresh}
               leagues={leagueCatalog} brand={BRAND} styles={styles} SearchPicker={SearchPicker}/>
           )}
 
@@ -5740,7 +5875,7 @@ function MainApp({ sharedContent,access }) {
                 <View style={[styles.card, styles.cardHighlight]}>
                   <Text style={styles.cardTag}>{editingListing ? 'EDIT YOUR LISTING' : 'LIST AN ITEM FOR SALE'}</Text>
                   <Text style={styles.label}>Item Title</Text>
-                  <TextInput keyboardAppearance={mode}
+                  <TextInput accessibilityLabel="Item title" keyboardAppearance={mode}
                     style={styles.input}
                     placeholder="e.g. Custom CS Frame / 17T Sprocket"
                     placeholderTextColor={BRAND.muted}
@@ -5748,7 +5883,7 @@ function MainApp({ sharedContent,access }) {
                     onChangeText={setItemTitle}
                   />
                   <Text style={styles.label}>Price</Text>
-                  <TextInput keyboardAppearance={mode}
+                  <TextInput accessibilityLabel="Price" keyboardAppearance={mode}
                     style={styles.input}
                     placeholder="e.g. £150 or Offers"
                     placeholderTextColor={BRAND.muted}
@@ -5758,7 +5893,7 @@ function MainApp({ sharedContent,access }) {
                   <Text style={styles.label}>Condition</Text>
                   <SearchPicker label="Condition" selected={itemCondition} options={ITEM_CONDITIONS.map(c=>({id:c,label:c}))} onSelect={setItemCondition} />
                   <Text style={styles.label}>Description</Text>
-                  <TextInput keyboardAppearance={mode}
+                  <TextInput accessibilityLabel="Listing description" keyboardAppearance={mode}
                     style={[styles.input, { minHeight: 80, textAlignVertical: 'top' }]}
                     placeholder="Include frame size, gear ratio, track collection info..."
                     placeholderTextColor={BRAND.muted}
@@ -5770,7 +5905,7 @@ function MainApp({ sharedContent,access }) {
                   {!editingListing ? (
                     <>
                       <Text style={styles.label}>Contact details (optional, members only)</Text>
-                      <TextInput keyboardAppearance={mode}
+                      <TextInput accessibilityLabel="Private contact details" keyboardAppearance={mode}
                         style={styles.input}
                         placeholder="Phone, email or preferred contact method"
                         placeholderTextColor={BRAND.muted}
@@ -5801,9 +5936,9 @@ function MainApp({ sharedContent,access }) {
 
               <TextInput accessibilityLabel="Search Marketplace" placeholder="Search listings"
                 placeholderTextColor={BRAND.muted} style={styles.input} value={marketplaceSearch}
-                onChangeText={setMarketplaceSearch} returnKeyType="search" keyboardAppearance={mode} />
+                onChangeText={value=>{setMarketplaceSearch(value);setMarketplaceLimit(marketplacePageSize);}} returnKeyType="search" keyboardAppearance={mode} />
               {!!marketplaceSearch && <TouchableOpacity accessibilityRole="button" style={styles.backBtn}
-                onPress={() => setMarketplaceSearch('')}><Text style={styles.backBtnText}>Clear search</Text></TouchableOpacity>}
+                onPress={() => {setMarketplaceSearch('');setMarketplaceLimit(marketplacePageSize);}}><Text style={styles.backBtnText}>Clear search</Text></TouchableOpacity>}
               <View style={[styles.rolePickRow, { marginBottom: 14 }]}>
                 {[
                   { key: 'available', label: `For Sale (${listings.filter((l) => !l.is_sold).length})` },
@@ -5813,91 +5948,61 @@ function MainApp({ sharedContent,access }) {
                   <TouchableOpacity
                     key={tab.key}
                     style={[styles.chip, marketplaceFilter === tab.key && styles.chipSelected]}
-                    onPress={() => setMarketplaceFilter(tab.key)}
+                    accessibilityRole="button" accessibilityState={{selected:marketplaceFilter===tab.key}}
+                    onPress={() => {setMarketplaceFilter(tab.key);setMarketplaceLimit(marketplacePageSize);}}
                   >
-                    <Text style={styles.chipText}>{tab.label}</Text>
+                    <Text style={styles.chipText}>{marketplaceFilter===tab.key?'✓ ':''}{tab.label}</Text>
                   </TouchableOpacity>
                 ))}
               </View>
 
-              {!filteredListings.length && !!marketplaceSearch.trim() &&
-                <Text style={styles.cardSub}>No listings match your search and filter.</Text>}
-              {filteredListings.map((item) => {
-                const seller = getAuthorInfo(item.seller_id);
-                const isOwner = session?.user?.id === item.seller_id || isGlobalAdmin;
-                const photos = item.image_urls || [];
-                return (
-                  <TouchableOpacity
-                    key={item.id}
-                    activeOpacity={0.9}
-                    style={[styles.card, item.is_sold && { opacity: 0.78 }]}
-                    onPress={() => openListingDetail(item)}
-                  >
-                    {photos.length===0&&<View style={{height:132,backgroundColor:BRAND.surfaceElevated,borderRadius:16,marginBottom:12,alignItems:'center',justifyContent:'center',gap:8}}><HubIcon name="market" color={BRAND.muted} size={35}/><Text style={styles.cardSub}>No listing photos</Text></View>}
-                    {photos.length > 0 && (
-                      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
-                        {photos.map((url, idx) => (
-                          <Image
-                            key={`${url}-${idx}`}
-                            source={{ uri: url }}
-                            style={[
-                              styles.marketplaceCardImage,
-                              photos.length > 1 && { width: SCREEN_WIDTH - 90, marginRight: 10 },
-                            ]}
-                          />
-                        ))}
-                      </ScrollView>
-                    )}
-                    <View style={styles.rowBetween}>
-                      <View style={styles.priceBadge}>
-                        <Text style={styles.priceBadgeText}>{item.price}</Text>
-                      </View>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                        {item.is_sold ? (
-                          <View style={styles.soldBadge}>
-                            <Text style={styles.soldBadgeText}>SOLD</Text>
-                          </View>
-                        ) : (
-                          <Text style={styles.cardTag}>{item.condition.toUpperCase()}</Text>
-                        )}
-                        <TouchableOpacity
-                          onPress={() =>
-                            handleShareLink(
-                              `${item.title} (${item.price})`,
-                              `${item.condition} • CS Marketplace`,
-                              `marketplace/${item.id}`
-                            )
-                          }
-                        >
-                          <Text style={styles.backBtnText}>🔗 Share</Text>
-                        </TouchableOpacity>
-                      </View>
+              {!filteredListings.length&&<ListFeedback state={listRead.marketplace} label="Marketplace"
+                empty={marketplaceSearch.trim()?'No listings match your search and filter.':
+                  marketplaceFilter==='sold'?'No sold listings.':marketplaceFilter==='available'?'Nothing is listed for sale.':'No Marketplace listings yet.'}
+                onRetry={fetchMarketplaceListings}/>}
+              {filteredListings.slice(0,marketplaceLimit).map(item=>{
+                const photos=item.image_urls||[];
+                const seller=getAuthorInfo(item.seller_id);
+                const isOwner=activeUserId===item.seller_id||isGlobalAdmin;
+                return <View key={item.id} style={styles.card}>
+                  <TouchableOpacity accessibilityRole="button"
+                    accessibilityLabel={[item.title,item.price,item.is_sold?'Sold':'For sale','Seller '+seller.name].filter(Boolean).join(', ')}
+                    accessibilityHint="Opens listing details" onPress={()=>openListingDetail(item)} activeOpacity={0.82}>
+                    <MarketplacePreview uri={photos[0]}/>
+                    <View style={[styles.rowBetween,{flexWrap:'wrap',gap:8}]}>
+                      <View style={styles.priceBadge}><Text style={styles.priceBadgeText}>{item.price}</Text></View>
+                      {item.is_sold?<View style={styles.soldBadge}><Text style={styles.soldBadgeText}>SOLD</Text></View>:
+                        <Text style={styles.cardTag}>{item.condition?.toUpperCase()}</Text>}
                     </View>
-                    <Text style={[styles.cardTitle, { marginTop: 10,fontSize:20 }]}>{item.title}</Text>
-                    {photos.length>1&&<Text style={styles.cardSub}>{photos.length} photos</Text>}
-                    <Text style={styles.cardSub} numberOfLines={2}>
-                      {item.description}
-                    </Text>
-                    <View style={[styles.rowBetween, { marginTop: 12 }]}>
+                    <Text style={[styles.cardTitle,{marginTop:10,fontSize:20}]}>{item.title}</Text>
+                    {photos.length>1&&<Text style={styles.cardSub}>{photos.length} photos in listing details</Text>}
+                    <Text style={styles.cardSub} numberOfLines={2}>{item.description}</Text>
+                    <View style={[styles.rowBetween,{flexWrap:'wrap',gap:8,marginTop:8}]}>
                       <Text style={styles.cardSub}>Seller: {seller.name}</Text>
-                      <Text style={styles.backBtnText}>View Details →</Text>
+                      <Text style={styles.backBtnText}>View details →</Text>
                     </View>
-                    {isOwner && (
-                      <TouchableOpacity
-                        style={[
-                          styles.manageClubBtn,
-                          item.is_sold && { borderColor: BRAND.green, backgroundColor: BRAND.greenSoft },
-                        ]}
-                        onPress={() => toggleListingSoldStatus(item)}
-                      >
-                        <Text style={[styles.manageClubBtnText, item.is_sold && { color: BRAND.green }]}>
-                          {item.is_sold ? '↺ Relist as Available' : '✓ Mark as Sold'}
-                        </Text>
-                      </TouchableOpacity>
-                    )}
                   </TouchableOpacity>
-                );
+                  <View style={[styles.rolePickRow,{marginTop:8}]}>
+                    <TouchableOpacity accessibilityRole="button" accessibilityLabel={'Share '+item.title} style={styles.chip}
+                      onPress={()=>handleShareLink(`${item.title} (${item.price})`,`${item.condition||''} • CS Marketplace`,`marketplace/${item.id}`)}>
+                      <Text style={styles.chipText}>Share</Text>
+                    </TouchableOpacity>
+                    {isOwner&&<TouchableOpacity accessibilityRole="button"
+                      accessibilityLabel={(item.is_sold?'Relist ':'Mark as sold ')+item.title}
+                      style={styles.chip} onPress={()=>toggleListingSoldStatus(item)}>
+                      <Text style={styles.chipText}>{item.is_sold?'Relist as available':'Mark as sold'}</Text>
+                    </TouchableOpacity>}
+                  </View>
+                </View>;
               })}
+              {filteredListings.length>marketplaceLimit&&<View>
+                <Text style={styles.cardSub}>Showing {marketplaceLimit} of {filteredListings.length} matching listings</Text>
+                <TouchableOpacity accessibilityRole="button" style={styles.manageClubBtn}
+                  onPress={()=>setMarketplaceLimit(limit=>limit+marketplacePageSize)}>
+                  <Text style={styles.manageClubBtnText}>Load more listings</Text>
+                </TouchableOpacity>
+              </View>}
+
             </View>
           )}
 
@@ -6153,14 +6258,14 @@ function MainApp({ sharedContent,access }) {
               {creatingThread && (
                 <View style={[styles.card, styles.cardHighlight]}>
                   <Text style={styles.cardTag}>NEW FEED POST</Text>
-                  <TextInput keyboardAppearance={mode}
+                  <TextInput accessibilityLabel="Discussion title" keyboardAppearance={mode}
                     style={[styles.input, { marginTop: 8 }]}
                     placeholder="Post headline..."
                     placeholderTextColor={BRAND.muted}
                     value={newThreadTitle}
                     onChangeText={setNewThreadTitle}
                   />
-                  <TextInput keyboardAppearance={mode}
+                  <TextInput accessibilityLabel="First discussion message" keyboardAppearance={mode}
                     style={[styles.input, { minHeight: 80, textAlignVertical: 'top', marginTop: 10 }]}
                     placeholder="What's happening in Cycle Speedway?"
                     placeholderTextColor={BRAND.muted}
@@ -6175,6 +6280,8 @@ function MainApp({ sharedContent,access }) {
                 </View>
               )}
 
+              {!visibleThreads.length&&<ListFeedback state={threadsRead} label="Discussions"
+                onRetry={()=>openChannel(selectedChannel)} empty="No visible discussions in this channel."/>}
               {visibleThreads.map((thread) => {
                 const author = getAuthorInfo(thread.author_id);
                 const rxForThread = threadReactions.filter((r) => r.thread_id === thread.id);
@@ -6246,6 +6353,8 @@ function MainApp({ sharedContent,access }) {
                           <TouchableOpacity
                             key={rt.key}
                             style={[styles.chip, activeByMe && styles.chipSelected, { paddingHorizontal: 10 }]}
+                            accessibilityRole="button" accessibilityState={{selected:activeByMe}}
+                            accessibilityLabel={rt.label+', '+count+' reactions'}
                             onPress={() => toggleThreadReaction(thread.id, rt.key)}
                           >
                             <Text style={styles.chipText}>
@@ -6309,6 +6418,8 @@ function MainApp({ sharedContent,access }) {
                       <TouchableOpacity
                         key={rt.key}
                         style={[styles.chip, activeByMe && styles.chipSelected, { paddingHorizontal: 14 }]}
+                        accessibilityRole="button" accessibilityState={{selected:activeByMe}}
+                        accessibilityLabel={rt.label+', '+count+' reactions'}
                         onPress={() => toggleThreadReaction(selectedThread.id, rt.key)}
                       >
                         <Text style={styles.chipText}>
@@ -6320,12 +6431,12 @@ function MainApp({ sharedContent,access }) {
                 </View>
               </View>
 
-              {visiblePosts
-                .filter((p) => !p.parent_post_id)
-                .map((post) => {
-                  const original = post.id === posts.find(item => !item.parent_post_id)?.id;
-                  const author = getAuthorInfo(post.author_id);
-                  const childReplies = visiblePosts.filter((r) => r.parent_post_id === post.id);
+              {!topLevelPosts.length&&<ListFeedback state={postsRead} label="Discussion replies"
+                onRetry={()=>fetchThreadPosts(selectedThread,selectedChannel)} empty="No visible posts in this discussion."/>}
+              {topLevelPosts.map(post=>{
+                  const original=post.id===originalPost;
+                  const author=getAuthorInfo(post.author_id);
+                  const childReplies=repliesByParent.get(post.id)||[];
 
                   return (
                     <View key={post.id} style={[styles.card, original && styles.cardHighlight]}>
@@ -6447,7 +6558,7 @@ function MainApp({ sharedContent,access }) {
                   </TouchableOpacity>
                 ) : (
                   <>
-                    <TextInput keyboardAppearance={mode}
+                    <TextInput accessibilityLabel="Reply to discussion" keyboardAppearance={mode}
                       style={[styles.input, { minHeight: 60, textAlignVertical: 'top', marginTop: 8 }]}
                       placeholder={
                         replyingToPost
@@ -6762,7 +6873,7 @@ function MainApp({ sharedContent,access }) {
                 <Text style={styles.cardSub}>
                   Got an idea for a new feature, league table, or improvement? Submit it right here inside the app.
                 </Text>
-                <TextInput keyboardAppearance={mode}
+                <TextInput accessibilityLabel="Feedback" keyboardAppearance={mode}
                   style={[styles.input, { minHeight: 80, textAlignVertical: 'top', marginTop: 10 }]}
                   placeholder="Write your suggestion..."
                   placeholderTextColor={BRAND.muted}
@@ -7223,8 +7334,8 @@ function MainApp({ sharedContent,access }) {
       {/* SLIDE-OUT SIDEBAR */}
       <Modal visible={drawerOpen} transparent animationType={reduceMotion?'none':'fade'} onRequestClose={() => closeDrawer()}>
         <View style={styles.modalRoot}>
-          <TouchableOpacity style={styles.modalBackdrop} activeOpacity={1} onPress={() => closeDrawer()} />
-          <Animated.View
+          <TouchableOpacity accessible={false} importantForAccessibility="no" style={styles.modalBackdrop} activeOpacity={1} onPress={() => closeDrawer()} />
+          <Animated.View accessibilityViewIsModal onAccessibilityEscape={()=>closeDrawer()}
             style={[
               styles.drawerContainer,
               {
@@ -7241,7 +7352,7 @@ function MainApp({ sharedContent,access }) {
                   <Text style={styles.headerLogo}>SevenThree</Text>
                   <Text style={styles.headerHub}> HUB</Text>
                 </View>
-                <TouchableOpacity onPress={() => closeDrawer()} style={styles.closeDrawerBtn}>
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close navigation menu" onPress={() => closeDrawer()} style={styles.closeDrawerBtn}>
                   <Text style={styles.closeDrawerText}>✕</Text>
                 </TouchableOpacity>
               </View>
@@ -7268,7 +7379,7 @@ function MainApp({ sharedContent,access }) {
                       style={[styles.drawerItem, active && styles.drawerItemActive]}
                       accessibilityRole="button" accessibilityState={{selected:active}} onPress={() => navigateFromDrawer(item.key)}
                     >
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                      <View style={{flex:1,minWidth:0,flexDirection:'row',alignItems:'center',gap:12}}>
                         <HubIcon name={item.icon} color={active?BRAND.orange:BRAND.muted} />
                         <Text style={[styles.drawerItemText, active && styles.drawerItemTextActive]}>
                           {item.label}
@@ -7285,7 +7396,7 @@ function MainApp({ sharedContent,access }) {
               </ScrollView>
 
               <View style={styles.drawerFooter}>
-                <TouchableOpacity style={styles.drawerSignOutBtn} onPress={() => closeDrawer(handleSignOut)}>
+                <TouchableOpacity accessibilityRole="button" style={styles.drawerSignOutBtn} onPress={() => closeDrawer(handleSignOut)}>
                   <Text style={styles.drawerSignOutText}>
                     {isGuest ? 'Sign In / Create Account' : 'Sign Out'}
                   </Text>

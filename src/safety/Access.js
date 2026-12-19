@@ -94,7 +94,9 @@ export function Gate({children}){
   }catch{Alert.alert('Deletion unavailable','Try again or contact support.');}
   finally{setDeleting(false);}
  }
- if(!access)return <View style={styles.container}><ActivityIndicator/></View>;
+ if(!access)return <View accessible accessibilityRole="progressbar" accessibilityLabel="Checking account access" style={styles.container}>
+  <ActivityIndicator/>
+ </View>;
  if(access.band==='offline_scoring')return <View style={{flex:1,opacity:covered?0:1}}
   pointerEvents={covered?'none':'auto'} accessibilityElementsHidden={covered} importantForAccessibility={covered?'no-hide-descendants':'auto'}>
   <OfflineMatchScores key={access.id+'/'+access.sessionId} session={access.session}
@@ -108,6 +110,7 @@ export function Gate({children}){
   <Text style={styles.sectionTitle}>Account access paused</Text>
   <Text style={styles.postBody}>We could not confirm your access. Contact support for a review, safety concern or deletion request.</Text>
   {!!access.deletion_pending&&<Button label={deleting?'Deleting account…':'Retry account deletion'} disabled={deleting} onPress={retryDeletion}/>}
+  <Button label="Check access again" onPress={()=>setCheckAgain(value=>value+1)}/>
   <Support/><Button label="Sign out" onPress={()=>supabase.auth.signOut({scope:'local'})}/>
  </ScrollView>;
  return <View style={{flex:1,opacity:covered?0:1}} pointerEvents={covered?'none':'auto'} accessibilityElementsHidden={covered} importantForAccessibility={covered?'no-hide-descendants':'auto'} key={JSON.stringify(access)}>{children(access)}</View>;

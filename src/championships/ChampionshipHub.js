@@ -59,7 +59,7 @@ export function ChampionshipCard({ edition, meetings, events, open, styles }) {
 }
 
 export default function ChampionshipHub({ id, userId, nowMs, close, openFixture, fixtures,
-  styles, brand, SearchPicker, onFollowChange }) {
+  styles, brand, SearchPicker, onFollowChange, refreshToken }) {
   const [view,setView] = useState('Overview');
   const [edition,setEdition] = useState(null);
   const [data,setData] = useState({});
@@ -87,7 +87,7 @@ export default function ChampionshipHub({ id, userId, nowMs, close, openFixture,
       setLoading(false);
     });
     return () => { active = false; };
-  }, [id,userId,version]);
+  }, [id,userId,version,refreshToken]);
 
   const featuredEditionId=edition?.id;
   const featuredEditionStatus=edition?.status;

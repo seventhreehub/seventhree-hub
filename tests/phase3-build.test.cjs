@@ -20,10 +20,12 @@ const env = {
 };
 
 function preflight(overrides = {}) {
-  return spawnSync(process.execPath, [hook], {
+  const result = spawnSync(process.execPath, [hook], {
     env: { ...env, ...overrides },
     encoding: 'utf8',
   });
+  assert.ifError(result.error);
+  return result;
 }
 
 function fixtureJwt(role, ref) {

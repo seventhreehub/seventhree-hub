@@ -1,3 +1,4 @@
+import {minimumTouchTarget,mobileContrast} from './src/mobileQuality.mjs';
 import React,{createContext,useContext,useState,useEffect,useMemo,useRef} from 'react';
 import { StyleSheet, Dimensions, useColorScheme } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -18,7 +19,8 @@ export const DARK = Object.freeze({
   muted: '#B2B2BC',
   green: '#22C55E',
   greenSoft: 'rgba(34, 197, 94, 0.15)',
-  red: '#EF4444',
+  red: mobileContrast.dark.dangerText,
+  controlBorder: mobileContrast.dark.controlBorder,
   redSoft: 'rgba(239, 68, 68, 0.15)',
   amber: '#F59E0B',
   mode:'dark', onSolid:'#FFFFFF', onPrimary:'#151110', primary:'#FF7846',
@@ -31,9 +33,9 @@ export const DARK = Object.freeze({
   skeleton:'#38383F', rank:'#603E30',
 });
 export const LIGHT=Object.freeze({
-  ...DARK, mode:'light', bg:'#F3F3F5', surface:'#FFFFFF', surfaceElevated:'#EBEBEF', border:'#D4D4DB',
+  ...DARK, mode:'light', controlBorder:mobileContrast.light.controlBorder, bg:'#F3F3F5', surface:'#FFFFFF', surfaceElevated:'#EBEBEF', border:'#D4D4DB',
   white:'#202026', muted:'#565660', accent:'#A62E0C', orange:'#A9320E', orangeSoft:'#FCE8E0',
-  green:'#146B38', greenSoft:'#DFF2E5', red:'#B91C1C', redSoft:'#FDE8E8', amber:'#865500',
+  green:'#146B38', greenSoft:'#DFF2E5', red:mobileContrast.light.dangerText, redSoft:'#FDE8E8', amber:'#865500',
   highlight:'#FFF1EB', highlightBorder:'#E5B2A0', selected:'#F8D2C1', feature:'#FFF0E9', featureBorder:'#E2B3A1',
   warmBadge:'#F5DED4', warmBadgeBorder:'#D5A48F', coolBadge:'#E2EAF1', coolBadgeBorder:'#BECBD9',
   dockBorder:'#C7C7CF', dockFill:'#FFFFFF', dockBase:'rgba(255,255,255,0.54)', dockOverlay:'rgba(255,255,255,0.14)',
@@ -70,18 +72,18 @@ function makeStyles(BRAND){return StyleSheet.create({
     borderWidth: 1,
     borderColor: BRAND.border,
   },
-  toggleBtn: { flex: 1, paddingVertical: 11, alignItems: 'center', borderRadius: 18 },
+  toggleBtn: { flex: 1, minWidth: 0, minHeight: minimumTouchTarget, padding: 8, alignItems: 'center', justifyContent: 'center', borderRadius: 18 },
   toggleBtnActive: { backgroundColor: BRAND.selected },
-  toggleText: { color: BRAND.white, fontWeight: '700', fontSize: 13 },
+  toggleText: { color: BRAND.white, fontWeight: '700', fontSize: 13, textAlign:'center' },
 
   label: { color: BRAND.muted, fontSize: 13, fontWeight: '700', marginBottom: 7, marginTop: 14 },
   input: {
     backgroundColor: BRAND.bg,
     color: BRAND.white,
     borderWidth: 1,
-    borderColor: BRAND.border,
+    borderColor: BRAND.controlBorder,
     borderRadius: 15,
-    minHeight: 48,
+    minHeight: minimumTouchTarget,
     paddingHorizontal: 14,
     paddingVertical: 13,
     fontSize: 16,
@@ -114,13 +116,15 @@ function makeStyles(BRAND){return StyleSheet.create({
   chip: {
     backgroundColor: BRAND.surfaceElevated,
     borderWidth: 1,
-    borderColor: BRAND.border,
+    borderColor: BRAND.controlBorder,
+    minHeight: minimumTouchTarget,
+    justifyContent:'center',
     paddingHorizontal: 13,
     paddingVertical: 8,
     borderRadius: 20,
     marginRight: 6,
   },
-  chipSelected: { borderColor: BRAND.orange, backgroundColor: BRAND.orangeSoft },
+  chipSelected: { borderColor: BRAND.accent, backgroundColor: BRAND.orangeSoft },
   chipText: { color: BRAND.white, fontSize: 12, fontWeight: '700' },
 
   primaryBtn: {
@@ -131,7 +135,7 @@ function makeStyles(BRAND){return StyleSheet.create({
     marginTop: 16,
   },
   primaryBtnText: { color: BRAND.onPrimary, fontWeight: '800', fontSize: 15, letterSpacing: 0.2 },
-  guestBtn: { marginTop: 18, alignItems: 'center', padding: 10 },
+  guestBtn: { minHeight:minimumTouchTarget, justifyContent:'center',marginTop:18,alignItems:'center',padding:10 },
   guestBtnText: { color: BRAND.muted, fontSize: 14, fontWeight: '600' },
 
   header: {
@@ -148,14 +152,14 @@ function makeStyles(BRAND){return StyleSheet.create({
     backgroundColor: BRAND.surface,
     borderWidth: 1,
     borderColor: BRAND.border,
-    width: 44,
-    height: 44,
+    width: minimumTouchTarget,
+    height: minimumTouchTarget,
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },
   menuBtnIcon: { color: BRAND.white, fontSize: 18, fontWeight: '800' },
-  headerBrand: { flexDirection: 'row', alignItems: 'baseline' },
+  headerBrand: { flexDirection:'row',alignItems:'baseline',flexShrink:1,flexWrap:'wrap' },
   headerLogo: { color: BRAND.white, fontSize: 22, fontWeight: '900', fontStyle: 'italic', letterSpacing: -0.5 },
   headerHub: { color: BRAND.orange, fontSize: 13, fontWeight: '900', letterSpacing: 1.5 },
 
@@ -203,6 +207,8 @@ function makeStyles(BRAND){return StyleSheet.create({
   },
 
   availChoiceBtn: {
+    minHeight:minimumTouchTarget,
+    justifyContent:'center',
     flex: 1,
     backgroundColor: BRAND.bg,
     borderWidth: 1,
@@ -227,12 +233,14 @@ function makeStyles(BRAND){return StyleSheet.create({
   },
   membershipClub: { color: BRAND.white, fontSize: 14, fontWeight: '700' },
   multiClubWrap: { flexDirection: 'row', flexWrap: 'wrap' },
-  backBtn: { marginBottom: 12, paddingVertical: 4 },
+  backBtn: { minHeight:minimumTouchTarget,justifyContent:'center',marginBottom:8,paddingVertical:4 },
   backBtnText: { color: BRAND.accent, fontSize: 14, fontWeight: '700' },
-  smallOrangeBtn: { backgroundColor: BRAND.solidOrange, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12 },
+  smallOrangeBtn: { backgroundColor: BRAND.solidOrange,minHeight:minimumTouchTarget,justifyContent:'center',paddingHorizontal:14,paddingVertical:10,borderRadius:12 },
   smallOrangeBtnText: { color: BRAND.onSolid, fontSize: 12, fontWeight: '800' },
 
   manageClubBtn: {
+    minHeight:minimumTouchTarget,
+    justifyContent:'center',
     marginTop: 12,
     backgroundColor: BRAND.orangeSoft,
     borderWidth: 1,
@@ -253,6 +261,8 @@ function makeStyles(BRAND){return StyleSheet.create({
   },
 
   photoAttachBtn: {
+    minHeight:minimumTouchTarget,
+    justifyContent:'center',
     marginTop: 12,
     backgroundColor: BRAND.surfaceElevated,
     borderWidth: 1,
@@ -311,7 +321,7 @@ function makeStyles(BRAND){return StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: BRAND.border,
   },
-  closeDrawerBtn: { padding: 6 },
+  closeDrawerBtn: { minHeight:minimumTouchTarget,minWidth:minimumTouchTarget,alignItems:'center',justifyContent:'center' },
   closeDrawerText: { color: BRAND.muted, fontSize: 18, fontWeight: '800' },
   drawerUserBox: {
     padding: 16,
@@ -321,6 +331,7 @@ function makeStyles(BRAND){return StyleSheet.create({
   },
   drawerUserName: { color: BRAND.white, fontSize: 16, fontWeight: '800' },
   drawerItem: {
+    minHeight:minimumTouchTarget,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',

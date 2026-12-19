@@ -1,14 +1,15 @@
+import {dockColumns,minimumTouchTarget} from './src/mobileQuality.mjs';
 import { fixtureDisplay } from './fixtureTimes.mjs';
-import React,{useRef,useEffect,useState} from 'react';
-import {View,Text,StyleSheet,Pressable,Animated,Image} from 'react-native';
+import React,{useEffect,useState} from 'react';
+import {View,Text,StyleSheet,Pressable,Animated,Image,useWindowDimensions} from 'react-native';
 import {DARK,LIGHT,useTheme} from './theme';
 import { GlassBackdrop, selectHaptic } from './GlassSurface';
 
 // A small, consistent line-icon set drawn with core React Native views.
 // No extra native modules or fonts are needed in Expo Go.
-export function HubIcon({name,color,size=23}){
+export function HubIcon({name,color:iconColor,size=23}){
   const {BRAND}=useTheme();
-  color=color||BRAND.white;
+  const color=iconColor||BRAND.white;
   const line=(x,y,w,angle=0,key='')=><View key={key||[x,y,w,angle].join(':')} style={{position:'absolute',left:x,top:y,width:w,height:1.8,backgroundColor:color,borderRadius:1,transform:[{rotate:angle+'deg'}]}}/>;
   const rect=(x,y,w,h,r=3,key='r')=><View key={key} style={{position:'absolute',left:x,top:y,width:w,height:h,borderWidth:1.7,borderColor:color,borderRadius:r}}/>;
   const dot=(x,y,d,key='d')=><View key={key} style={{position:'absolute',left:x,top:y,width:d,height:d,borderWidth:1.6,borderColor:color,borderRadius:d/2}}/>;
@@ -34,11 +35,13 @@ export function HubIcon({name,color,size=23}){
 
 const TABS=[{key:'home',label:'Home',icon:'home'},{key:'hub',label:'Matches',icon:'calendar'},{key:'news',label:'News',icon:'news'},{key:'my_clubs',label:'Clubs',icon:'clubs'},{key:'more',label:'More',icon:'menu'}];
 export function BottomDock({active,clubRequestsPending=false,navigate,openMore,reduceMotion,glassEnabled,blurTarget,hapticsEnabled,bottomInset,onHeight}){
-  const {BRAND,mode}=useTheme();const {s,extra}=HUB_STYLES[mode];
+  const {mode}=useTheme();const {s}=HUB_STYLES[mode];
+  const {width,fontScale}=useWindowDimensions();
+  const wrap=dockColumns(width,fontScale)===3;
   const current=TABS.some(t=>t.key===active)?active:'more';
   const index=TABS.findIndex(t=>t.key===current);
   const [rowWidth,setRowWidth]=useState(0);
-  const indicator=useRef(new Animated.Value(index)).current;
+  const [indicator]=useState(()=>new Animated.Value(index));
   const tabWidth=rowWidth/TABS.length;
   useEffect(()=>{
     indicator.stopAnimation();
@@ -49,19 +52,19 @@ export function BottomDock({active,clubRequestsPending=false,navigate,openMore,r
   return <View pointerEvents="box-none" onLayout={e=>onHeight(e.nativeEvent.layout.height)} style={[s.dockOuter,{bottom:bottomInset}]}>
     <View style={s.dock}>
       <GlassBackdrop enabled={glassEnabled} blurTarget={blurTarget} radius={28}/>
-      <View style={s.dockRow} onLayout={e=>setRowWidth(e.nativeEvent.layout.width)}>
-        {rowWidth>0&&<Animated.View pointerEvents="none" style={[s.tabActive,{width:tabWidth,transform:[{translateX:Animated.multiply(indicator,tabWidth)}]}]}/>}
-        {TABS.map(t=><DockTab key={t.key} item={t} active={current===t.key} showClubRequests={t.key==='my_clubs'&&clubRequestsPending} reduceMotion={reduceMotion} onPress={()=>{selectHaptic(hapticsEnabled);t.key==='more'?openMore():navigate(t.key);}}/>)}
+      <View style={[s.dockRow,wrap&&{flexWrap:'wrap'}]} onLayout={e=>setRowWidth(e.nativeEvent.layout.width)}>
+        {!wrap&&rowWidth>0&&<Animated.View pointerEvents="none" style={[s.tabActive,{width:tabWidth,transform:[{translateX:Animated.multiply(indicator,tabWidth)}]}]}/>}
+        {TABS.map(t=><DockTab key={t.key} item={t} wrap={wrap} active={current===t.key} showClubRequests={t.key==='my_clubs'&&clubRequestsPending} reduceMotion={reduceMotion} onPress={()=>{selectHaptic(hapticsEnabled);if(t.key==='more')openMore();else navigate(t.key);}}/>)}
       </View>
     </View>
   </View>;
 }
-function DockTab({item,active,onPress,reduceMotion,showClubRequests=false}){
-  const {BRAND,mode}=useTheme();const {s,extra}=HUB_STYLES[mode];
-  const scale=useRef(new Animated.Value(1)).current;
+function DockTab({item,wrap,active,onPress,reduceMotion,showClubRequests=false}){
+  const {BRAND,mode}=useTheme();const {s}=HUB_STYLES[mode];
+  const [scale]=useState(()=>new Animated.Value(1));
   const press=(toValue)=>{scale.stopAnimation();if(reduceMotion){scale.setValue(1);return;}Animated.spring(scale,{toValue,stiffness:360,damping:24,mass:0.7,useNativeDriver:true}).start();};
   useEffect(()=>()=>scale.stopAnimation(),[scale]);
-  return <Pressable accessibilityRole="tab" accessibilityLabel={showClubRequests?'Clubs, join requests awaiting review':item.label} accessibilityState={{selected:active}} onPress={onPress} onPressIn={()=>press(0.92)} onPressOut={()=>press(1)} style={({pressed})=>[s.tab,{opacity:pressed?0.76:1}]}>
+  return <Pressable accessibilityRole="tab" accessibilityLabel={showClubRequests?'Clubs, join requests awaiting review':item.label} accessibilityState={{selected:active}} onPress={onPress} onPressIn={()=>press(0.92)} onPressOut={()=>press(1)} style={({pressed})=>[s.tab,wrap&&{flexBasis:'33.333%'},wrap&&active&&{backgroundColor:BRAND.selected,borderRadius:19},{opacity:pressed?0.76:1}]}>
     <Animated.View style={{alignItems:'center',gap:4,transform:[{scale}]}}>
       <HubIcon name={item.icon} color={active?BRAND.accent:BRAND.muted} size={22}/>
       {showClubRequests&&<ClubNotificationDot inDock/>}
@@ -87,7 +90,7 @@ function ClubMark({name,index,logoUrl}){
   const {mode}=useTheme();const {s}=HUB_STYLES[mode];
   return <View style={s.team}><ClubBadge name={name} logoUrl={logoUrl} alternate={index%2===1}/><Text style={s.teamName} numberOfLines={2}>{name}</Text></View>;
 }
-export function HomeDashboard({viewerZone,guest,name,match,matchNames,matchLogos=[],hasInterests,latestNews,announcements,availabilityCount=0,navigate,openMatch,hapticsEnabled}){
+export function HomeDashboard({viewerZone,guest,name,match,matchNames,matchLogos=[],hasInterests,latestNews,newsState,announcements,availabilityCount=0,navigate,openMatch,hapticsEnabled}){
   const {BRAND,mode}=useTheme();const {s}=HUB_STYLES[mode];
   const display=fixtureDisplay(match,viewerZone);
   const time=display.time||'TBC';
@@ -96,11 +99,11 @@ export function HomeDashboard({viewerZone,guest,name,match,matchNames,matchLogos
     <View style={s.intro}>
       <Text style={s.eyebrow}>YOUR CYCLE SPEEDWAY COMMUNITY</Text>
       <Text accessibilityRole="header" style={s.heroTitle}>{guest?'Welcome to the Hub.':name?'Welcome back, '+name.trim().split(/\s+/)[0]+'.':'Welcome back.'}</Text>
-      <Text style={s.body}>Here's what's happening in the sport.</Text>
+      <Text style={s.body}>Here’s what’s happening in the sport.</Text>
     </View>
     {announcements}
     {availabilityCount>0&&<Pressable accessibilityRole="button" onPress={()=>navigate('hub')} style={({pressed})=>[s.attention,{opacity:pressed?0.7:1}]}><HubIcon name="alert" color={BRAND.accent}/><Text style={[s.shortTitle,{flex:1}]}>{availabilityCount} availability alert{availabilityCount===1?'':'s'}</Text><HubIcon name="arrow" color={BRAND.accent}/></Pressable>}
-    <Pressable accessibilityRole="button" accessibilityLabel={match?'Open next fixture: '+match.title:!guest&&!hasInterests?'Find clubs to follow':'Browse fixtures'} onPress={()=>{selectHaptic(hapticsEnabled);match?openMatch():navigate(!guest&&!hasInterests?'directory':'hub');}} style={({pressed})=>[s.feature,{opacity:pressed?0.78:1}]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={match?'Open next fixture: '+match.title:!guest&&!hasInterests?'Find clubs to follow':'Browse fixtures'} onPress={()=>{selectHaptic(hapticsEnabled);if(match)openMatch();else navigate(!guest&&!hasInterests?'directory':'hub');}} style={({pressed})=>[s.feature,{opacity:pressed?0.78:1}]}>
       <View pointerEvents="none" style={s.featureGlow}/>
       <View style={s.between}><Text style={s.eyebrow}>{guest?'NEXT FIXTURE':'YOUR NEXT FIXTURE'}</Text><HubIcon name="arrow" color={BRAND.accent}/></View>
       {match?<><Text style={s.caption}>{match.competition||'Cycle Speedway fixture'}</Text>
@@ -110,8 +113,8 @@ export function HomeDashboard({viewerZone,guest,name,match,matchNames,matchLogos
     <View style={s.shortcuts}>{SHORTCUTS.map(item=><Pressable accessibilityRole="button" key={item.key} onPress={()=>{selectHaptic(hapticsEnabled);navigate(item.key);}} style={({pressed})=>[s.shortcut,{opacity:pressed?0.75:1}]}>
       <View style={s.shortIcon}><HubIcon name={item.icon} color={BRAND.accent} size={24}/></View><Text style={s.shortTitle}>{item.label}</Text><Text style={s.caption}>{item.sub}</Text>
     </Pressable>)}</View>
-    <View style={s.between}><Text accessibilityRole="header" style={s.sectionHeading}>Latest news</Text><Pressable accessibilityRole="button" accessibilityLabel="View all news" onPress={()=>navigate('news')} style={{paddingVertical:8}}><Text style={s.action}>View all →</Text></Pressable></View>
-    {latestNews.length?latestNews.map(post=><Pressable key={post.id} accessibilityRole="button" onPress={()=>navigate('news')} style={({pressed})=>[s.news,{opacity:pressed?0.75:1}]}><View style={s.shortIcon}><HubIcon name="news" color={BRAND.accent}/></View><View style={{flex:1}}><Text style={s.eyebrow}>{(post.category||'News').toUpperCase()}</Text><Text style={s.shortTitle}>{post.title}</Text><Text style={s.caption}>{post.created_at?new Date(post.created_at).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}):''}</Text></View><HubIcon name="arrow" color={BRAND.muted} size={18}/></Pressable>):<View style={s.empty}><Text style={s.shortTitle}>You're up to date.</Text><Text style={s.caption}>New notices for your audience will appear here.</Text></View>}
+    <View style={s.between}><Text accessibilityRole="header" style={s.sectionHeading}>Latest news</Text><Pressable accessibilityRole="button" accessibilityLabel="View all news" onPress={()=>navigate('news')} style={{minHeight:minimumTouchTarget,justifyContent:'center',paddingHorizontal:6}}><Text style={s.action}>View all →</Text></Pressable></View>
+    {latestNews.length?latestNews.map(post=><Pressable key={post.id} accessibilityRole="button" onPress={()=>navigate('news')} style={({pressed})=>[s.news,{opacity:pressed?0.75:1}]}><View style={s.shortIcon}><HubIcon name="news" color={BRAND.accent}/></View><View style={{flex:1}}><Text style={s.eyebrow}>{(post.category||'News').toUpperCase()}</Text><Text style={s.shortTitle}>{post.title}</Text><Text style={s.caption}>{post.created_at?new Date(post.created_at).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}):''}</Text></View><HubIcon name="arrow" color={BRAND.muted} size={18}/></Pressable>):<View style={s.empty}><Text style={s.shortTitle}>{newsState==='error'?'News unavailable':newsState==='ready'?"You're up to date.":'Loading news…'}</Text><Text style={s.caption}>{newsState==='error'?'Open News to try again.':'New notices for your audience will appear here.'}</Text></View>}
     <Pressable accessibilityRole="button" onPress={()=>navigate('forums')} style={({pressed})=>[s.news,{opacity:pressed?0.75:1}]}><View style={s.shortIcon}><HubIcon name="chat" color={BRAND.accent}/></View><View style={{flex:1}}><Text style={s.shortTitle}>Join the conversation</Text><Text style={s.caption}>Discuss everything Cycle Speedway.</Text></View><HubIcon name="arrow" color={BRAND.muted}/></Pressable>
   </View>;
 }
@@ -163,8 +166,8 @@ export function AuthBrand(){
   </View>;
 }
 export function MonthHeader({label,count,expanded,onPress,reduceMotion,hapticsEnabled}){
-  const {BRAND,mode}=useTheme();const {s,extra}=HUB_STYLES[mode];
-  const v=useRef(new Animated.Value(expanded?1:0)).current;
+  const {BRAND,mode}=useTheme();const {extra}=HUB_STYLES[mode];
+  const [v]=useState(()=>new Animated.Value(expanded?1:0));
   useEffect(()=>{if(reduceMotion){v.setValue(expanded?1:0);return;}const a=Animated.timing(v,{toValue:expanded?1:0,duration:180,useNativeDriver:true});a.start();return()=>a.stop();},[expanded,reduceMotion,v]);
   return <Pressable accessibilityRole="button" accessibilityState={{expanded}} accessibilityLabel={label+', '+count+' matches'} onPress={()=>{selectHaptic(hapticsEnabled);onPress();}} style={({pressed})=>[extra.month,{opacity:pressed?0.75:1}]}>
     <View style={extra.monthIcon}><HubIcon name="calendar" color={BRAND.accent}/></View>
@@ -185,7 +188,7 @@ export function FixtureCard({viewerZone,match,names,logos=[],past=false,onOpen,o
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel={'Share '+match.title} onPress={onShare} style={({pressed})=>[extra.share,{opacity:pressed?0.6:1}]}><Text style={{color:BRAND.accent,fontWeight:'700',fontSize:12}}>Share</Text></Pressable>
     </View>
-    <Pressable accessibilityRole="button" accessibilityLabel={'Open '+match.title} onPress={onOpen} style={({pressed})=>({opacity:pressed?0.7:1})}>
+    <Pressable accessibilityRole="button" accessibilityLabel={[match.title,match.is_live?'Live score':past?'Result':null,score,timing.compact,match.venue].filter(Boolean).join(', ')} accessibilityHint="Opens match details" onPress={onOpen} style={({pressed})=>({opacity:pressed?0.7:1})}>
       <Text style={extra.fixtureTitle}>{match.title}</Text>
       {names.length===2?<View style={[s.matchLine,{paddingVertical:13}]}><ClubMark name={names[0]} index={0} logoUrl={logos[0]}/><View style={s.matchClock}><Text style={[s.time,{fontSize:19}]}>{score?'Result':past?'Past':timing.time||'TBC'}</Text><Text style={[s.caption,{textAlign:'center'}]}>{timing.shortDate||'Date TBC'}</Text></View><ClubMark name={names[1]} index={1} logoUrl={logos[1]}/></View>:names.length>0?<Text style={extra.meta}>{names.join(' / ')}</Text>:null}
       {score&&<View style={extra.score}><Text style={extra.meta}>RESULT</Text><Text style={extra.scoreText}>{score}</Text></View>}
@@ -212,7 +215,7 @@ function detailStyles(BRAND){return StyleSheet.create({
   fixture:{backgroundColor:BRAND.surface,borderRadius:23,borderWidth:1,borderColor:BRAND.border,padding:16,marginBottom:10},
   fixtureTop:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:10},
   fixtureComp:{color:BRAND.accent,fontSize:11,fontWeight:'800',letterSpacing:0.6},
-  share:{minHeight:36,paddingHorizontal:11,alignItems:'center',justifyContent:'center',backgroundColor:BRAND.surfaceElevated,borderRadius:12},
+  share:{minHeight:minimumTouchTarget,minWidth:minimumTouchTarget,paddingHorizontal:11,alignItems:'center',justifyContent:'center',backgroundColor:BRAND.surfaceElevated,borderRadius:12},
   fixtureTitle:{color:BRAND.white,fontWeight:'800',fontSize:18,marginTop:8,letterSpacing:-0.3},
   live:{color:BRAND.green,fontSize:11,fontWeight:'800'},
   score:{backgroundColor:BRAND.bg,borderRadius:15,padding:12,alignItems:'center',gap:4,marginTop:6},
@@ -221,8 +224,8 @@ function detailStyles(BRAND){return StyleSheet.create({
 const HUB_STYLES={dark:{s:dashboardStyles(DARK),extra:detailStyles(DARK)},light:{s:dashboardStyles(LIGHT),extra:detailStyles(LIGHT)}};
 
 export function DashboardSkeleton({reduceMotion}){
-  const {BRAND,mode}=useTheme();const {s,extra}=HUB_STYLES[mode];
-  const pulse=useRef(new Animated.Value(0.62)).current;
+  const {BRAND,mode}=useTheme();const {s}=HUB_STYLES[mode];
+  const [pulse]=useState(()=>new Animated.Value(0.62));
   useEffect(()=>{
     if(reduceMotion){pulse.setValue(0.72);return;}
     const a=Animated.loop(Animated.sequence([Animated.timing(pulse,{toValue:1,duration:760,useNativeDriver:true}),Animated.timing(pulse,{toValue:0.55,duration:760,useNativeDriver:true})]));
@@ -245,13 +248,13 @@ export function AppearancePicker(){
   return <View style={{gap:8}}>
     <Text style={{color:BRAND.muted,fontSize:12,fontWeight:'700'}}>Appearance</Text>
     <View style={{flexDirection:'row',gap:6,backgroundColor:BRAND.bg,borderRadius:18,padding:5,borderWidth:1,borderColor:BRAND.border}}>
-      {[['light','Light'],['dark','Dark'],['system','System']].map(([key,label])=><Pressable key={key} accessibilityRole="button" accessibilityState={{selected:appearance===key}} onPress={()=>setAppearance(key)} style={({pressed})=>({flex:1,minHeight:42,justifyContent:'center',alignItems:'center',backgroundColor:appearance===key?BRAND.selected:'transparent',borderRadius:14,opacity:pressed?0.7:1,paddingHorizontal:3})}><Text style={{fontSize:13,fontWeight:'800',color:appearance===key?BRAND.accent:BRAND.muted}}>{label}</Text></Pressable>)}
+      {[['light','Light'],['dark','Dark'],['system','System']].map(([key,label])=><Pressable key={key} accessibilityRole="button" accessibilityState={{selected:appearance===key}} onPress={()=>setAppearance(key)} style={({pressed})=>({flex:1,minHeight:minimumTouchTarget,justifyContent:'center',alignItems:'center',backgroundColor:appearance===key?BRAND.selected:'transparent',borderRadius:14,opacity:pressed?0.7:1,paddingHorizontal:3})}><Text style={{fontSize:13,fontWeight:'800',color:appearance===key?BRAND.accent:BRAND.muted}}>{label}</Text></Pressable>)}
     </View>
   </View>;
 }
 export function SectionSkeleton({title,reduceMotion}){
   const {BRAND,mode}=useTheme();const {s}=HUB_STYLES[mode];
-  const pulse=useRef(new Animated.Value(0.75)).current;
+  const [pulse]=useState(()=>new Animated.Value(0.75));
   useEffect(()=>{
     if(reduceMotion){pulse.setValue(0.8);return;}
     const anim=Animated.loop(Animated.sequence([Animated.timing(pulse,{toValue:1,duration:760,useNativeDriver:true}),Animated.timing(pulse,{toValue:0.58,duration:760,useNativeDriver:true})]));
