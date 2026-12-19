@@ -1,0 +1,36 @@
+# Automatic league standings handover
+
+Automatic standings are opt-in per season from 2027 for North & Scotland League and Northern Fours. Apply the two feature migrations before installing this branch against a backend. They are installed on SevenThree Hub Phase 3 Test. Enable a disposable future season there for acceptance. Production has not received these migrations.
+
+## Scoring and result lifecycle
+
+- **North & Scotland.** Group A and Group B both start on the larger group’s entry count. From Round 2, Division 1 starts on the full league entry count and Division 2 starts on the number of places remaining below Division 1. The 2026 Tables worksheet records fractional points for joint places in later rounds. Two tied teams share the average of the two positions. Both divisions use the same season team records. The recorder assigns the next round’s teams after promotion and relegation, including where an official decision is needed at the division boundary.
+- **Northern Fours.** Match points descend from the number of teams registered for the season. A six-entry season with five starters awards 6, 5, 4, 3, 2 and 0. Championship order is league points followed by total race points. If the leaders remain equal after the final round, the rulebook requires a run-off. The app shows the unresolved tie. Recording a champion after a run-off is outside this change.
+- The supplementary rules and supplied result examples do not establish how to share points for a Round 1 or Fours race-points tie. Enter the official finishing places for those cases. A tie of more than two teams in later North & Scotland rounds is blocked pending the recorder’s rule. Absent or withdrawn teams get zero, and the new table’s Played column counts teams that raced.
+- Results are entered separately from live scoring and reports. Preview and publication call the same database calculation. A result stores one contribution per team in a fixture. Republication of identical scores is idempotent. An amendment replaces the prior contributions, and reversal removes them while retaining the event, report and attachments.
+- The view computes totals from the current published contributions and the separate adjustment entries on each read. **Refresh totals** reruns that calculation. The database serialises edits for each league and season, and revision checks protect against stale result editors. The history records configuration, assignment, publication, amendment, reversal and point adjustments.
+
+## Setup and permissions
+
+A global administrator or an administrator with a matching **Manage Standings** grant can choose the mode, register teams, set North & Scotland group and division sizes, assign fixtures and enter signed points adjustments with a reason. Team names are separate from their optional associated club, so Sheffield A and Sheffield B can share a club without sharing points. Season mode, sizes and registration are locked after the first assignment or adjustment, to protect the scoring basis. Set them up before assigning fixtures.
+
+To publish, amend or reverse a result, the user must already have result-editing permission for that fixture. A delegated scorekeeper can enter and publish scores but cannot configure seasons, assign fixtures, add adjustments or see administrative history. The database exposes public totals and published results and retains the existing manual table for other leagues and unconfigured seasons.
+
+## 2026 reconciliation
+
+The read-only live check found 16 completed North & Scotland matches and five completed Northern Fours matches. The existing standings contain nine and six teams respectively. The migrations do not import results, replace manual rows, edit fixtures or touch Storage.
+
+The visible race scores in the North & Scotland Results sheet sum to 452.5 for Fife and 405.5 for Heckmondwike, while the Tables sheet shows 454.5 and 400.5. Northern Fours lists 220 race points for Hull across the five result blocks, while its table shows 229. The Fours result sheet labels the cancelled block as Astley & Tyldesley and 13 September as Stockport, and labels 18 October as Bury. The owner's fixture notes identify the Stockport round as cancelled, 13 September as the A&T round, and Sheffield as Round 6. The historical fixtures and supplied start times remain as recorded in the app. Match these discrepancies to the signed scoresheets and league recorder’s records before any historical import or recalculation. Ladder Individuals are outside this feature.
+
+## Manual acceptance on the isolated project
+
+1. Open **League Standings**, choose a future year and the North & Scotland League. Select **Configure season**, enable automatic standings, register nine teams, and set Group A and Division 1 to four. Register two separate Sheffield teams associated with the same club. Confirm both appear in one table.
+2. In **Matches**, assign one fixture to Round 1 Group A with four teams and a second to Group B with five. Preview an official result in each section. Each winner should receive five points. Mark a team absent and confirm zero. Check that the preview and a saved live score leave the table unchanged.
+3. Assign a later Division 1 and Division 2 fixture. In Division 1 give two teams the same highest race score and check both receive 8.5 and the next receives 7. The Division 2 winner should receive 5. Move a team to the other division on the following round and confirm its existing points remain in the overall table.
+4. Configure Northern Fours with six registered teams. Assign a round, mark one absent, and preview 6, 5, 4, 3, 2 and 0. Test tied race points with the recorder’s finishing order. After two rounds, tie two teams on league points with different accumulated race points and confirm the higher race total ranks first.
+5. Publish, open the fixture as a guest, and check both race and league points. Publish the identical result again and confirm totals stay the same. Amend it, refresh the table and confirm the previous contribution is replaced. Reverse it with a reason, then verify the fixture, match report and photos remain available.
+6. Add a fractional point adjustment with a reason. Check it survives amendment, reversal and **Refresh totals**. Use **Review changes** to inspect the entries. Verify that an authorised Local Admin can do this only in the granted league and that a scorekeeper cannot see these controls.
+7. Have two authorised accounts open the same result. Save different updates from each. The second stale submission should be rejected, and the recorded score should match the first save. Publish separate fixtures and confirm each counts once.
+8. Open 2026 and another manual competition. Confirm their old rows, results and attachments still display and the manual competition retains its editing controls. Check live scoring, report edits, photo uploads and follow notifications using disposable test data. Check signed iPhone and Android appearance and keyboard use when devices are available.
+
+The rollback-only database suite is in [automatic-standings-checks.sql](supabase/audits/automatic-standings-checks.sql). It uses synthetic accounts and refuses to run on an environment with non-test accounts.

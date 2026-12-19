@@ -21,6 +21,10 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'Use POST' }, 405);
 
   const url = Deno.env.get('SUPABASE_URL')!;
+  // This branch deploys this source only as send-push-acceptance on Phase 3.
+  if (new URL(url).hostname !== 'djinsuxoqmbuxorfiqzd.supabase.co') {
+    return json({ error: 'This endpoint is restricted to isolated owner testing' }, 403);
+  }
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY')!;
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 
@@ -31,6 +35,8 @@ Deno.serve(async (req) => {
   const { data: who, error: whoErr } = await userClient.auth.getUser();
   if (whoErr || !who?.user) return json({ error: 'Please sign in first.' }, 401);
   const caller = who.user.id;
+  const { data: access, error: accessError } = await userClient.rpc('account_access');
+  if (accessError || access?.band !== 'adult') return json({ error: 'Adult account required.' }, 403);
 
   const db = createClient(url, serviceKey, { auth: { persistSession: false } });
 
@@ -189,6 +195,39 @@ Deno.serve(async (req) => {
     title='SevenThree Hub • Match result';
     message=clip(match.title+': the result is now available.',200);
     data={eventId,matchResult:true};
+  } else if (kind === 'championship') {
+    const editionId = String(body.edition_id ?? '');
+    const noticeKind = String(body.notice_kind ?? '');
+    const content: Record<string, string> = {
+      live: 'Live scoring has started.',
+      schedule: 'The schedule has changed.',
+      result: 'Official results are available.',
+      qualification: 'A qualification decision has been confirmed.',
+      winners: 'The championship classifications are available.',
+    };
+    if (!isId(editionId) || !Object.hasOwn(content, noticeKind)) return json({ error: 'Invalid championship alert' }, 400);
+    const since = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+    const { data: notice, error: noticeError } = await db.from('championship_notifications').select('id')
+      .eq('edition_id', editionId).eq('actor_id', caller).eq('kind', noticeKind).is('claimed_at', null)
+      .gte('created_at', since).order('created_at', { ascending:false }).limit(1).maybeSingle();
+    if (noticeError) return json({ error: 'Could not verify championship update' }, 503);
+    if (!notice) return json({ ok:true, recipients:0, sent:0 });
+    const all: string[] = [];
+    for (let offset = 0; offset < 20000; offset += 1000) {
+      const { data: batch, error } = await db.rpc('championship_notification_tokens', { p_notice:notice.id })
+        .range(offset, offset + 999);
+      if (error) return json({ error: 'Could not resolve championship subscribers' }, 503);
+      all.push(...(batch ?? []).map((row: { token: string }) => row.token).filter(isToken));
+      if (!batch || batch.length < 1000) break;
+    }
+    const { data: claim, error: claimError } = await db.from('championship_notifications')
+      .update({ claimed_at:new Date().toISOString() }).eq('id',notice.id).is('claimed_at',null).select('id').maybeSingle();
+    if (claimError) return json({ error: 'Could not claim championship alert' }, 503);
+    if (!claim) return json({ ok:true, duplicate:true, recipients:0, sent:0 });
+    tokens = all;
+    title = 'SevenThree Hub • Championship update';
+    message = content[noticeKind];
+    data = { championshipId:editionId };
   } else if (kind === 'listing_comment') {
     // Only the author of a specific recent comment may request one alert.
     const commentId = String(body.comment_id ?? '');
@@ -238,33 +277,8 @@ Deno.serve(async (req) => {
     return json({ error: 'Unknown notification type' }, 400);
   }
 
-  // 3. Send via Expo, 100 at a time, and forget tokens Expo says are dead
-  const unique = [...new Set(tokens)];
-  let sent = 0;
-  const dead: string[] = [];
-  for (let i = 0; i < unique.length; i += 100) {
-    const chunk = unique.slice(i, i + 100);
-    try {
-      const res = await fetch('https://exp.host/--/api/v2/push/send', {
-        method: 'POST',
-        signal: AbortSignal.timeout(10000),
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-        body: JSON.stringify(chunk.map((to) => ({ to, sound: 'default', title, body: message, data }))),
-      });
-      if (!res.ok) continue;
-      const out = await res.json();
-      if (!Array.isArray(out.data) || out.data.length !== chunk.length) continue;
-      out.data.forEach((t: { status?: string; details?: { error?: string } } | null, idx: number) => {
-        if (t?.status === 'ok') sent++;
-        else if (t?.details?.error === 'DeviceNotRegistered') dead.push(chunk[idx]);
-      });
-    } catch (_e) {
-      // carry on with the next batch
-    }
-  }
-  if (dead.length > 0) {
-    await db.from('profiles').update({ expo_push_token: null }).in('expo_push_token', dead);
-  }
-
-  return json({ ok: true, recipients: unique.length, sent, ...(availabilityOpened ? { availability_opened: true } : {}) });
+  // Permission checks, audience selection and deduplication run normally.
+  // Owner acceptance stops before any external push transport.
+  return json({ ok: true, simulated: true, recipients: new Set(tokens).size, sent: 0,
+    ...(availabilityOpened ? { availability_opened: true } : {}) });
 });

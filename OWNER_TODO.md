@@ -1,4 +1,19 @@
-# Owner checklist for Phase 3
+# Owner decisions · controlled beta
+
+## Android acceptance update · 13 December 2026
+
+Android emulator acceptance (13 Dec 2026): 35/35 on application baseline `0cf2fb7` (#21), QA commit `a0ce1030beca8baf0d27179bc98006980aa89d96`; [Android CI](https://github.com/seventhreehub/seventhree-hub/actions/runs/49163090004) and [Checks](https://github.com/seventhreehub/seventhree-hub/actions/runs/49163090041) both independently confirmed successful. Owner handover reports 11 guest, 6 sign-in, 6 sign-out, 7 member and 5 role checks; 72 regression, 20 Expo Doctor, 6 deletion checks. Emulator is not physical-device acceptance. #23 matching schema rollback rehearsal reported passed, not persistently applied; native #23 acceptance remains open. Investigate private image removal latency; physical YouTube signed-out playback, Instagram close overlap, fullscreen/audio, camera/picker, signed builds and approved push remain open. Retain QA infrastructure after review, monitor free quota, remove temporary QA secret and rotate credentials after use (removal unconfirmed). Offline access and desktop Administration Centre deferred. External beta is genuine production soft launch with invited adults, not fictional data; junior activation separately gated. Owner privacy #21 19/19 already closed.
+
+
+**19/19 passed. No phone action today.** All eleven product decisions recorded. [Implementation](release/CONTROLLED_BETA.md) · [Evidence](release/CONTROLLED_EVIDENCE.md).
+
+1. Confirm controller and publisher identity, CSF role, Apple membership or fee waiver, Play access, Android volunteer and zero-cost signing capacity. No spending.
+2. Identify the second trusted adult moderator, independent safeguarding contact, coverage and appeal route. Obtain specialist scope review for UK and Australia, transfers, age assurance and retention before invitations. Keep unresolved jurisdictions closed.
+3. Later, select 5–10 trusted adults for genuine production use. No names or passwords needed now. Only after technical gates pass, separately approve staging acceptance, merge, backup, production cutover, signing, delivery tests, invitations and distribution. Junior activation remains separate.
+
+## Historical instructions only
+
+Earlier tasks below are archived. Do not execute old rollout instructions or repeat historical tests.
 
 The first Phase 3 source accepted on iPhone was `034c49a`. The development branch is `phase3-security-reliability`. Use the isolated test project for device testing. Keep access credentials out of messages and commits. Record schema changes in `supabase/migrations/` and verify them in isolation before any approved live rollout.
 
@@ -9,6 +24,10 @@ The [PC guide](PHASE3_PC_TEST.txt) and double-click launcher are available on `m
 **Isolated Expo Go round complete.** The owner passed guest access, signup confirmation, password reset and the signed-in screen checks, and deleted the disposable account. Hotmail delivered the signup email to Junk. Signed builds, native push and live-only checks have their own verification steps.
 
 The [store-readiness audit](RELEASE_AUDIT.md) covers the rest of the app, independent fundraising options and the live test-data cleanup.
+
+## International mobile acceptance
+
+Use the [consolidated international device round](MOBILE_CHAMPIONSHIPS.md#consolidated-device-acceptance) after PR integration. Confirm Australian organisers, current national/state rules, active clubs and the 2027 calendar before publishing data. Review the permission set before nominating an Australian administrator. Review content reuse, safeguarding and store declarations before activating embeds or public championship data.
 
 ## One consolidated phone round
 

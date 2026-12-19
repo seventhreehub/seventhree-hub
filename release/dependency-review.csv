@@ -1,0 +1,36 @@
+package,severity,npm first run via,also in second run,assessment
+@expo/cli,moderate,@expo/log-box | @expo/metro-config | @expo/router-server | expo | expo-router,no,dependent attribution via Expo tooling
+@expo/devtools,moderate,expo,no,dependent attribution via Expo tooling
+@expo/dom-webview,moderate,expo,no,dependent attribution via Expo tooling
+@expo/fingerprint,moderate,minimatch,yes,dependent attribution via Expo tooling
+@expo/log-box,moderate,@expo/dom-webview | expo,no,dependent attribution via Expo tooling
+@expo/metro-config,moderate,expo,no,dependent attribution via Expo tooling
+@expo/metro-runtime,moderate,@expo/log-box | expo,no,dependent attribution via Expo tooling
+@expo/router-server,moderate,@expo/metro-runtime | expo | expo-constants | expo-font | expo-router,no,dependent attribution via Expo tooling
+@react-native-community/datetimepicker,moderate,expo,no,dependent attribution via Expo tooling
+babel-preset-expo,moderate,expo,no,dependent attribution via Expo tooling
+expo,moderate,@expo/cli | @expo/devtools | @expo/dom-webview | @expo/fingerprint | @expo/log-box | @expo/metro-config | @expo/metro-runtime | babel-preset-expo | expo-asset | expo-constants | expo-file-system | expo-font | expo-keep-awake,yes,dependent attribution via Expo tooling
+expo-application,moderate,expo,no,dependent attribution via Expo tooling
+expo-asset,moderate,expo | expo-constants,no,dependent attribution via Expo tooling
+expo-blur,moderate,expo,no,dependent attribution via Expo tooling
+expo-constants,moderate,expo,no,dependent attribution via Expo tooling
+expo-crypto,moderate,expo,no,dependent attribution via Expo tooling
+expo-device,moderate,expo,no,dependent attribution via Expo tooling
+expo-document-picker,moderate,expo,no,dependent attribution via Expo tooling
+expo-file-system,moderate,expo,no,dependent attribution via Expo tooling
+expo-font,moderate,expo,no,dependent attribution via Expo tooling
+expo-glass-effect,moderate,expo,no,dependent attribution via Expo tooling
+expo-haptics,moderate,expo,no,dependent attribution via Expo tooling
+expo-image-loader,moderate,expo,no,dependent attribution via Expo tooling
+expo-image-manipulator,moderate,expo | expo-image-loader,no,dependent attribution via Expo tooling
+expo-image-picker,moderate,expo | expo-image-loader,no,dependent attribution via Expo tooling
+expo-keep-awake,moderate,expo,no,dependent attribution via Expo tooling
+expo-linking,moderate,expo | expo-constants,no,dependent attribution via Expo tooling
+expo-notifications,moderate,expo | expo-application | expo-constants,no,dependent attribution via Expo tooling
+expo-print,moderate,expo,no,dependent attribution via Expo tooling
+expo-router,moderate,@expo/log-box | @expo/metro-runtime | expo | expo-constants | expo-glass-effect | expo-linking | expo-status-bar,no,dependent attribution via Expo tooling
+expo-sharing,moderate,expo,no,dependent attribution via Expo tooling
+expo-splash-screen,moderate,expo,no,dependent attribution via Expo tooling
+expo-status-bar,moderate,expo,no,dependent attribution via Expo tooling
+expo-system-ui,moderate,expo,no,dependent attribution via Expo tooling
+minimatch,moderate,https://github.com/advisories/GHSA-g3hv-75wg-m249 | https://github.com/advisories/GHSA-c859-jr93-m5j4,yes,advisory source in build tooling

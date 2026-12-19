@@ -1,0 +1,33 @@
+# Media transition for controlled admission
+
+| Surface | Candidate delivery | Treatment of existing records |
+| --- | --- | --- |
+| Official scoresheets and match photos | A private fixture-owned JPEG draft. A fixture manager checks legibility, content and permission, then publishes to eligible signed-in adults after the result becomes official. Managers can withdraw a photo or replace it atomically with a reviewed draft from the same fixture. | The candidate leaves scoresheet URLs and results in place and prevents member edits to the legacy attachment array. The existing historical gallery is labelled separately. No legacy URL is used when a restricted request fails. |
+| Club threads and replies | The thread author or the individual reply author submits a photo from the saved item. Review, adult eligibility, relevant membership and blocking checks apply to delivery. | Existing club attachments remain membership-gated and signed for compatibility. Earlier signed links remained usable for at least 12 seconds after deletion. |
+| Adult Marketplace and profile photos | Save the listing, then submit photos from its detail screen. Approved listing photos are available to eligible adults subject to blocking. A profile photo is available to its owner and authorised review. | Existing listing references remain separate. All new member uploads to legacy discussion buckets are blocked in the candidate. |
+| Logos, published Featured media and regulation PDFs | Existing publication controls and independent buckets. | These paths are outside the restricted community media change. |
+
+Official originals are fixture-owned, including when the uploader leaves. The app encodes up to a 3200-pixel long edge and keeps the JPEG quality high for legibility. The server accepts only baseline JPEG, strips metadata and caps official delivery at 5 MiB and 4096 pixels per edge. Reviewed community uploads have lower limits of 1 MiB and 2048 pixels per edge. The viewing panel can enlarge a scoresheet. Photo and result decisions are separate.
+
+## Inventory and transition
+
+1. Start with the reported nine production objects in `discussion-photos` and zero in `club-discussion-photos`. Take a fresh read-only inventory before cutover. Match references from discussion posts, marketplaces and fixture results. Flag orphaned, duplicate, ambiguous and externally hosted references. Keep an encrypted copy of approved bytes and a private reference/hash manifest under the existing backup controls.
+2. Classify each reference as an official sporting attachment, public community material or restricted personal media. Confirm the audience, rights and the basis for any retention before copying. Where a scoresheet displays private details or a person whose publication permission is unclear, hold it for individual review and use a redacted replacement when appropriate. No blanket retention period is assumed.
+3. After approval, copy only selected bytes into the appropriate private bucket and create the matching fixture draft or correctly owned reviewed item. Verify permitted and denied reads. Compare the result and fixture record with its prior version, check legibility and review the audience before publishing. For a fixture attachment, update linkage only through a separately approved operator process that preserves the historical reference in the manifest.
+4. Reconcile the old references and purge only individually approved objects through the Storage API. Existing public URLs and already delivered bytes may persist outside the app. Confirm the old service stops returning restricted content after any eventual removal. Keep an audit of the decision and any outstanding external copies.
+
+## Account deletion and cleanup
+
+- The deletion endpoint first checks for legacy official references under the account folder. If any exist, support must review the attachment and resolve its retention and privacy before the account-folder cleanup proceeds.
+- The candidate freezes new uploads during deletion. An upload reservation still in flight pauses the delete so the user can retry. Cleanup lists the personal folders and removes orphaned bytes as well as referenced photos. Ordinary applications cannot complete deletion through the older endpoint while reviewed media still requires cleanup.
+- If the uploader had published official images, those images return to private review and the reason is recorded. Fixture records, results, bytes and decision history survive. The deleted uploader link is cleared. A fixture manager must inspect content before republication. A privacy request from someone shown in an attachment needs manual review even if they did not upload it.
+- Withdrawn and unfinished official objects stay private until authorised review. Inspect draft reservations, missing objects and underlying bucket listings together. Remove approved orphan paths with the Storage API and reconcile metadata. Avoid deleting archived official bytes solely because their uploader is gone.
+- JWT-verified delivery checks authorisation before and after fetching the object and returns `private, no-store`. Withdrawal stops subsequent delivery from this endpoint. Copies already delivered to a device cannot be remotely erased.
+
+No production migration or storage action forms part of this candidate. The operator must record audience and case decisions before releasing genuine attachments.
+
+## Isolated verification
+
+The Phase 3 rehearsal used genuine Auth sessions, two synthetic fixtures and four synthetic adults. The service round-tripped a 3200 × 2240 JPEG, rejected malformed and over-dimension images, denied direct Storage signing and denied a scorekeeper and an editor in the wrong club. Draft publication required an official result. Replacement and withdrawal immediately denied subsequent server retrieval by an eligible reader. Reply ownership, moderation, blocking, suspended-session denial, listing and profile access passed.
+
+A deliberately restricted bucket rejected official and personal writes, leaving no extra reservations or objects. A separate over-5-MiB HTTP request timed out, so its end-to-end error status is unverified. The candidate enforces the byte limit at the Edge and bucket. An in-flight personal reservation paused the account deletion. After the synthetic reservation was cleared, retry removed the login, personal metadata and a deliberately orphaned object. A repeated deletion with the former token was denied. The previous fixture result, historical reference, three official objects and privacy-review audit entries were preserved. Signed-device readability and permission prompts still need acceptance.

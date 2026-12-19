@@ -1,0 +1,15 @@
+appId: com.seventhreehub.app
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: 'Continue as Guest.*'
+    timeout: 30000
+- tapOn: 'Continue as Guest.*'
+- tapOn: 'Matches'
+- assertVisible: 'Match Centre & Results'
+- tapOn: 'Past Matches.*'
+- assertVisible: 'Season'
+- tapOn: 'More'
+- tapOn: 'CS Marketplace.*'
+- assertVisible: 'For Sale.*'

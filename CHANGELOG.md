@@ -1,6 +1,55 @@
 # SevenThree Hub development changelog
 
+## Android acceptance update · 13 December 2026
+
+Android emulator acceptance (13 Dec 2026): 35/35 on application baseline `0cf2fb7` (#21), QA commit `a0ce1030beca8baf0d27179bc98006980aa89d96`; [Android CI](https://github.com/seventhreehub/seventhree-hub/actions/runs/49163090004) and [Checks](https://github.com/seventhreehub/seventhree-hub/actions/runs/49163090041) both independently confirmed successful. Owner handover reports 11 guest, 6 sign-in, 6 sign-out, 7 member and 5 role checks; 72 regression, 20 Expo Doctor, 6 deletion checks. Emulator is not physical-device acceptance. #23 matching schema rollback rehearsal reported passed, not persistently applied; native #23 acceptance remains open. Investigate private image removal latency; physical YouTube signed-out playback, Instagram close overlap, fullscreen/audio, camera/picker, signed builds and approved push remain open. Retain QA infrastructure after review, monitor free quota, remove temporary QA secret and rotate credentials after use (removal unconfirmed). Offline access and desktop Administration Centre deferred. External beta is genuine production soft launch with invited adults, not fictional data; junior activation separately gated. Owner privacy #21 19/19 already closed.
+
+
+## Controlled admission candidate · 13 December 2026
+
+- Closed the two owner privacy checks. Drafted invitation-only real-data rollout and restricted age bands. Added diagnostics, admission and moderation controls, private media candidate and transaction-only coverage. Junior access remains off. No rollout.
+
+## 13 December 2026 · release documentation only
+
+- Recorded owner verification scope, isolated Advisor triage, refreshed guidance and proposed 13–17 safeguards. No runtime, package, policy or production changes.
+
+## Isolated beta preparation · 12 December 2026
+
+- Restricted blocked Marketplace contact and conversations in Phase 3. Cleared affected mobile details on block. Withheld account identifiers from public officer cards.
+- Added [security evidence, privacy and safeguarding procedures, listing drafts, beta and recovery plans](release/README.md). No package upgrades, website edits, external delivery or production changes.
+
+## Feature freeze and beta preparation · 12 December 2026
+
+- Recorded [107/107 final iPhone passes](OWNER_SIGNOFF_2026-12-12.md) on #19 and retained 235/235 active checks on #18. Reconciled the QA matrix and archived prior checklists.
+- Prioritised release gates, consolidated owner decisions and deferred the desktop Administration Centre. Documentation only. No application or backend changes.
+
+## Round 3 final remediation (12 December 2026)
+
+- Retired mobile championship management and four isolated grants. Added audited operator access, linked schedule protection, public draw display and organiser contact.
+- Normalised ordinary links across reports and Featured. Retained secure provider and document checks. [Evidence and rollback](ROUND_3_CLOSURE.md).
+
+## Round 2 remediation (12 December 2026)
+
+- Added focused club, regional, league and championship administration. Separated memberships from applications, added Featured readiness checks and limited scoring setup and regulation edits to central operators.
+- Updated SDK 58 packages, assigned four Phase 3 Australian logos and verified a synthetic guest PDF. [Evidence, rollback and QA matrix](ROUND_2_REMEDIATION.md). Device acceptance pending.
+
+
+## Owner acceptance remediation (11 December 2026)
+
+- Fixed the conflicting fixture detail keys and moved official scoring into a keyboard-aware editor. Added Marketplace search and date-grouped championship cards and prioritised live fixture status.
+- Added role-aware administration and Club Hub panels, a six-step championship editor, reusable native date controls, and clearer editorial and discussion actions.
+- Added isolated migrations for profile name cooldown and correction, PDF regulations and versioning, optional Featured image descriptions and guarded league removal. Added fictional Stage-only acceptance records. [QA and owner retest](OWNER_ACCEPTANCE_REMEDIATION.md)
+
+## International mobile development (10 December 2026)
+
+- Added attributed fixture report links, versioned regulation documents, and a championship data model and Match Centre views. Separate permissions use the administrator grant table.
+- Added timezone-aware championship schedule display, official result revisions, qualification previews, private entry rosters, follow preferences, and iOS/Android export candidates. Specific integration and device checks are recorded in [MOBILE_CHAMPIONSHIPS.md](MOBILE_CHAMPIONSHIPS.md).
+
 Archived from `STATUS.md` on 3 December 2026. See [current status](STATUS.md) for the live rollout and active checks.
+
+## 9 December 2026 · Fixture timezones
+
+- Added track timezone defaults and overrides, an editor conversion preview, start-time validation at DST changes, track-local archive grouping, and UTC calendar export. Linked the separate Sites source branch and verified the isolated migration. [Timezone handover](FIXTURE_TIMEZONES.md)
 
 ## Current position
 - **Phase 3 source promotion is approved.** The pre-Phase 3 source baseline is `267738f`. The latest candidate adds shared-link and moderation improvements to the membership privacy, private club photos, push reliability and standings changes. The isolated project confirmed hosted signup and recovery email delivery. Live backend rollout and signed-device checks are tracked in [OWNER_TODO.md](OWNER_TODO.md).

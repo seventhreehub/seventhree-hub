@@ -1,6 +1,49 @@
 # SevenThree Hub status
 
-Updated 3 December 2026. See the [development changelog](CHANGELOG.md) for earlier changes and evidence.
+## Android acceptance update · 13 December 2026
+
+Android emulator acceptance (13 Dec 2026): 35/35 on application baseline `0cf2fb7` (#21), QA commit `a0ce1030beca8baf0d27179bc98006980aa89d96`; [Android CI](https://github.com/seventhreehub/seventhree-hub/actions/runs/49163090004) and [Checks](https://github.com/seventhreehub/seventhree-hub/actions/runs/49163090041) both independently confirmed successful. Owner handover reports 11 guest, 6 sign-in, 6 sign-out, 7 member and 5 role checks; 72 regression, 20 Expo Doctor, 6 deletion checks. Emulator is not physical-device acceptance. #23 matching schema rollback rehearsal reported passed, not persistently applied; native #23 acceptance remains open. Investigate private image removal latency; physical YouTube signed-out playback, Instagram close overlap, fullscreen/audio, camera/picker, signed builds and approved push remain open. Retain QA infrastructure after review, monitor free quota, remove temporary QA secret and rotate credentials after use (removal unconfirmed). Offline access and desktop Administration Centre deferred. External beta is genuine production soft launch with invited adults, not fictional data; junior activation separately gated. Owner privacy #21 19/19 already closed.
+
+
+## Controlled adult soft launch · 13 December 2026
+
+**Hold distribution.** #21 [owner privacy checks](release/PRIVACY_SPOT_CHECK.md) passed 19/19. Eleven decisions supersede the earlier pilot and junior proposals. [Candidate and sequence](release/CONTROLLED_BETA.md) · [Verification limits](release/CONTROLLED_EVIDENCE.md) · [Safeguarding gates](release/CONTROLLED_SAFETY.md). No production change. Earlier entries are historical.
+
+## Safeguarding review · 13 December 2026
+
+#19 remains frozen and accepted. #21 approved for [two owner checks](release/PRIVACY_SPOT_CHECK.md), both pending. [Isolated database review](release/ADVISOR_REVIEW.md) and [junior proposal](release/JUNIOR_PROPOSAL.md) ready for review. Verified 18+ only with fictional data for any future private pilot. No distribution or implementation approval.
+
+## Isolated beta safety candidate · 12 December 2026
+
+[Preparation and evidence](release/README.md). No external release. Separate candidate for bilateral Marketplace protection, immediate cache clearing and restricted public officer fields. Two isolated migrations applied. 72 Node tests passed. Native checks, policy review and [owner gates](OWNER_TODO.md) remain. The following acceptance evidence applies to the frozen parent.
+
+## Feature freeze · 12 December 2026
+
+[Final owner acceptance](OWNER_SIGNOFF_2026-12-12.md) complete on a708b0dd, draft #19. Physical iPhone checks passed 107/107 after 235/235 active Round 3 checks. Three superseded or deferred championship groups remain separate. All applicable [mobile QA items](ROUND_3_CLOSURE.md) reconciled.
+
+**External beta on hold.** Follow the [prioritised release plan](RELEASE_READINESS.md) and [owner decisions](OWNER_TODO.md). Central championship administration stays backend-only. The [desktop proposal](POST_LAUNCH_ROADMAP.md) is deferred. No new features, broad retest or release authority.
+
+## Historical context
+
+The sections below describe earlier milestones. Old prompts for acceptance or rollout are superseded by the current release plan.
+
+## Round 2 · 12 December 2026
+
+Draft testing branch only. [Remediation and QA matrix](ROUND_2_REMEDIATION.md) · [Round 3 checks](ROUND_3.md). Phase 3 only, production unchanged.
+
+Updated 12 December 2026. See the [development changelog](CHANGELOG.md) for earlier changes and evidence.
+
+## Owner acceptance remediation · 11 December 2026
+
+The remediation branch is based on the 11 December isolated owner build. Database changes and synthetic data were applied only to Phase 3. The two official results workflows passed server-side rollback tests. The iPhone editor, native PDF viewing, signed builds and remote push remain device acceptance items. See the [role-by-role retest and QA matrix](OWNER_ACCEPTANCE_REMEDIATION.md).
+
+## Fixture timezones
+
+The app and separate SevenThree Hub website source use the same fixture time module. The migration is applied in Phase 3. The read-only live audit verified 37 of 39 scheduled or historical rows against their UK wall-time labels and identified two for review. Native acceptance and browser QA in the Sites preview remain pending. [Timezone handover](FIXTURE_TIMEZONES.md)
+
+## International mobile work
+
+External fixture reports, Rules & Regulations, championship management, scoped international permissions and sharing tools are under review in focused development PRs. Development writes and synthetic tests use the isolated Phase 3 project. See [mobile architecture, rollout dependencies and device checklist](MOBILE_CHAMPIONSHIPS.md), and [international sources](INTERNATIONAL_COMPETITION_SOURCES.md).
 
 ## Source and live backend
 
