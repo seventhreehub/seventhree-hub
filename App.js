@@ -1,3 +1,6 @@
+import GrantHistory from './src/clubs/GrantHistory';
+import MembershipPanel, {ClubAdminButton} from './src/clubs/MembershipPanel';
+import {filterClubEvents,membershipError,membershipRoleOptions,toggleClubRole} from './src/clubs/administration.mjs';
 import {randomUUID} from 'expo-crypto';
 import {boundedMatchRequest,captureMatchRevisions,matchHasScore} from './matchEdits.mjs';
 import {MatchScoreEditor} from './src/scoring/MatchScoreEditor';
@@ -139,7 +142,7 @@ const GRANT_OPTIONS = [
   {id:'post_news',label:'Post news',scopes:['global']},
   {id:'manage_featured_content',label:'Manage Featured Content',scopes:['global']},
   {id:'moderate_content',label:'Moderate content',scopes:['global']},
-  {id:'manage_members',label:'Manage membership requests and roles',scopes:['club','region','global']},
+  {id:'manage_members',label:'Review membership requests and basic roles',scopes:['club','region','global']},
   {id:'manage_clubs',label:'Manage club contact details',scopes:['club','region','global']},
   {id:'send_notifications',label:'Send club notifications',scopes:['club','region','global']},
 ];
@@ -281,6 +284,7 @@ function MainApp({ sharedContent,access }) {
   const [logoBusy,setLogoBusy]=useState(false);
   const logoBusyRef=useRef(false);
   const logoRequest=useRef(0);
+  const rosterReadSequence=useRef(0);
   const {glassEnabled,hapticsEnabled,reduceTransparency,setGlassEnabled,setHapticsEnabled}=useGlassPreferences();
   useEffect(()=>{
     let mounted=true;
@@ -304,8 +308,13 @@ function MainApp({ sharedContent,access }) {
   const [matchCentreTab, setMatchCentreTab] = useState('upcoming');
   const [expandedMonths, setExpandedMonths] = useState({});
   const [editingFixtureDetails, setEditingFixtureDetails] = useState(null);
-  const [removingMemberId, setRemovingMemberId] = useState(null);
-  const memberRemovalBusy = useRef(false);
+  const [membershipBusyId, setMembershipBusyId] = useState(null);
+  const [membershipRefresh,setMembershipRefresh]=useState(0);
+  const [clubEventPeriod,setClubEventPeriod]=useState('upcoming');
+  const [clubEventSearch,setClubEventSearch]=useState('');
+  const availabilityWrites=useRef(new Set());
+  const [savingAvailability,setSavingAvailability]=useState([]);
+  const membershipWriteBusy = useRef(false);
   const [leagueCategoryFilter, setLeagueCategoryFilter] = useState('All');
   const [selectedArchiveYear, setSelectedArchiveYear] = useState(new Date().getFullYear());
   const [viewingMatchId, setViewingMatchId] = useState(null);
@@ -455,6 +464,7 @@ function MainApp({ sharedContent,access }) {
   const [grantScope,setGrantScope]=useState('club');
   const [grantValue,setGrantValue]=useState('');
   const [savingGrant,setSavingGrant]=useState(false);
+  const grantWriteBusy=useRef(false);
   const [adminAssignClubId, setAdminAssignClubId] = useState(null);
 
   // Core Data
@@ -772,7 +782,8 @@ function MainApp({ sharedContent,access }) {
         setOnlyMyClubs(false);
         setExpandedMonths({});
         setEditingFixtureDetails(null);
-        setRemovingMemberId(null);
+        setMembershipBusyId(null);
+        setSavingAvailability([]);
         setCreatingLeague(false);
         setLeagueNameDraft('');
         setAddingStandingRow(false);setStandingEditId(null);setStTeamName('');setStPlayed('0');setStPoints('0');
@@ -863,7 +874,7 @@ function MainApp({ sharedContent,access }) {
     try {
       const {data,error}=await supabase.functions.invoke('send-push-acceptance',{body:payload});
       if(error||!data?.ok)return {ok:false};
-      return {...data,ok:true,partial:Number(data.sent)<Number(data.recipients)};
+      return {...data,ok:true,partial:!data.simulated&&Number(data.sent)<Number(data.recipients)};
     }catch(_err){return {ok:false};}
   }
 
@@ -882,13 +893,14 @@ function MainApp({ sharedContent,access }) {
     const revision = authIdentity.current.revision;
     const signedIn = !!authIdentity.current.userId;
     const logoRead = ++logoRequest.current;
+    const rosterRead=++rosterReadSequence.current;
     const [clubsResult, logosResult, channelsResult, leadersResult, profilesResult, rolesResult] = await Promise.all([
       supabase.from('clubs').select('*').order('name'),
       supabase.from('club_logos').select('club_id,object_path'),
       supabase.from('discussion_channels').select('*').order('scope').order('title'),
       supabase.from('club_leaders_public').select('club_id,full_name,roles'),
       signedIn ? supabase.rpc('app_list_profiles') : null,
-      signedIn ? supabase.from('user_roles').select('id,user_id,club_id,roles,status') : null,
+      signedIn ? supabase.from('user_roles').select('id,user_id,club_id,roles,status,membership_revision') : null,
     ]);
 
     if (authIdentity.current.revision !== revision) return;
@@ -901,11 +913,12 @@ function MainApp({ sharedContent,access }) {
     }
     if (channelsResult.data) setChannels(channelsResult.data);
     if (leadersResult.data) setPublicClubLeaders(leadersResult.data);
+    if (rosterReadSequence.current!==rosterRead)return;
     if (profilesResult?.data) setAllProfiles(profilesResult.data);
     if (rolesResult?.data) setAllUserRoles(rolesResult.data);
     if(signedIn){
       const {data}=await supabase.rpc('junior_memberships');
-      if(authIdentity.current.revision===revision)setJuniorRows(data||[]);
+      if(authIdentity.current.revision===revision&&rosterReadSequence.current===rosterRead)setJuniorRows(data||[]);
     }
   }
 
@@ -985,6 +998,14 @@ function MainApp({ sharedContent,access }) {
     if (data) setStandingsRows(data);
   }
 
+  function grantScopeLabel(grant){
+    const {scope_type:type,scope_value:value}=grant;
+    if(type==='global')return 'All scopes';
+    if(type==='club')return clubs.find(club=>club.id===value)?.name||'Club unavailable';
+    if(type==='league')return leagueCatalog.find(league=>league.id===value)?.name||'League unavailable';
+    return value||'Region unavailable';
+  }
+
   async function fetchAdminGrants(){
     const revision=authIdentity.current.revision;
     if(!authIdentity.current.userId)return;
@@ -992,34 +1013,39 @@ function MainApp({ sharedContent,access }) {
     if(authIdentity.current.revision===revision)setAdminGrants(error?[]:data||[]);
   }
   async function saveAdminGrant(){
-    if(!isGlobalAdmin||!session?.user?.id||!selectedAdminUser||savingGrant)return;
+    if(!isGlobalAdmin||!session?.user?.id||!selectedAdminUser||grantWriteBusy.current)return;
     const option=GRANT_OPTIONS.find(p=>p.id===grantPermission);
     if(!option?.scopes.includes(grantScope)||(grantScope!=='global'&&!grantValue))return Alert.alert('Choose scope','Select a valid scope.');
     if(adminGrants.some(g=>g.user_id===selectedAdminUser.id&&g.permission===grantPermission&&g.scope_type===grantScope&&(g.scope_value||'')===(grantScope==='global'?'':grantValue)))return Alert.alert('Already granted','This permission already exists.');
     const revision=authIdentity.current.revision;
+    grantWriteBusy.current=true;
     setSavingGrant(true);
     try{
       const {data,error}=await supabase.from('admin_grants').insert({user_id:selectedAdminUser.id,permission:grantPermission,scope_type:grantScope,scope_value:grantScope==='global'?null:grantValue,granted_by:session.user.id}).select('id').single();
       if(authIdentity.current.revision!==revision)return;
-      if(error||!data)return Alert.alert('Could not grant',error?.message||'Please try again.');
-      await recordAuditLog('grant_local_admin','admin_grant',data.id,grantPermission+' / '+grantScope);
+      if(error||!data){
+        await fetchAdminGrants();
+        return Alert.alert(error?.code==='23505'?'Permission already granted':'Could not grant',
+          'Check the current permissions and scope before retrying.');
+      }
       await fetchAdminGrants();
       Alert.alert('Granted','The member should refresh or sign in again.');
-    }catch(error){if(authIdentity.current.revision===revision)Alert.alert('Could not grant',error.message);}finally{setSavingGrant(false);}
+    }catch(error){if(authIdentity.current.revision===revision)Alert.alert('Could not grant',error.message);}finally{grantWriteBusy.current=false;setSavingGrant(false);}
   }
   function revokeAdminGrant(g){
-    if(!isGlobalAdmin||!session?.user?.id||savingGrant)return;
+    if(!isGlobalAdmin||!session?.user?.id||grantWriteBusy.current)return;
     const revision=authIdentity.current.revision;
     Alert.alert('Revoke permission?','Other permissions remain.',[{text:'Cancel',style:'cancel'},{text:'Revoke',style:'destructive',onPress:async()=>{
-      if(authIdentity.current.revision!==revision)return;
+      if(authIdentity.current.revision!==revision||grantWriteBusy.current)return;
+      grantWriteBusy.current=true;
       setSavingGrant(true);
       try{
         const {data,error}=await supabase.from('admin_grants').update({revoked_at:new Date().toISOString()}).eq('id',g.id).is('revoked_at',null).select('id').maybeSingle();
         if(authIdentity.current.revision!==revision)return;
-        if(error||!data)return Alert.alert('Could not revoke',error?.message||'Already revoked.');
-        await recordAuditLog('revoke_local_admin','admin_grant',g.id,g.permission);
         await fetchAdminGrants();
-      }catch(error){if(authIdentity.current.revision===revision)Alert.alert('Could not revoke',error.message);}finally{setSavingGrant(false);}
+        if(error||!data)return Alert.alert('Revocation unconfirmed','Check the refreshed permissions before retrying.');
+        if(authIdentity.current.revision===revision)Alert.alert('Permission revoked',grantScopeLabel(g));
+      }catch(error){if(authIdentity.current.revision===revision)Alert.alert('Could not revoke',error.message);}finally{grantWriteBusy.current=false;setSavingGrant(false);}
     }}]);
   }
   async function fetchAdminSuggestions(tab = 'open', page = 0) {
@@ -1380,7 +1406,7 @@ function MainApp({ sharedContent,access }) {
     }
     const { data: rolesData } = await supabase
       .from('user_roles')
-      .select('id, club_id, roles, status')
+      .select('id, club_id, roles, status, membership_revision')
       .eq('user_id', userId);
     if (authIdentity.current.revision === revision && rolesData) setUserClubMemberships(rolesData);
     if (authIdentity.current.revision === revision) await fetchAdminGrants();
@@ -1444,6 +1470,10 @@ function MainApp({ sharedContent,access }) {
     );
   }
 
+  function canReadClubAttendance(id){
+    return adult&&userClubMemberships.some(row=>row.club_id===id&&row.status==='approved'&&
+      row.roles?.some(role=>role==='club_secretary'||role==='manager'));
+  }
   function canOpenClubAdmin(id){return canManageClub(id)||['manage_members','manage_clubs','send_notifications','manage_fixtures'].some(p=>hasGrant(p,id));}
   function canManageMemberships(id){return canManageClub(id)||hasGrant('manage_members',id);}
   function canSendClubNotifications(id){return canManageClub(id)||hasGrant('send_notifications',id);}
@@ -1476,7 +1506,7 @@ function MainApp({ sharedContent,access }) {
     setFixtureZoneOverride(match.event_timezone || '');
     setFixtureFold(wall&&match.event_timezone?String(Math.trunc(new Date(match.event_timestamp).getTime()/60000)*60000):'');
     setEditingMatchReport(false);
-    setNewEventType('match');
+    setNewEventType(match.event_type);
     setNewEventTitle(match.title || '');
     setSelectedCompetition(match.competition || SORTED_COMPETITIONS[0]);
     setCustomCompetition('');
@@ -1596,6 +1626,9 @@ function MainApp({ sharedContent,access }) {
   function openManageClubPanel(clubObj) {
     if(!canOpenClubAdmin(clubObj.id))return;
     setClubTask('');
+    setClubEventPeriod('upcoming');
+    setClubEventSearch('');
+    setEditingFixtureDetails(null);
     setManagingClub(clubObj);
     setFixtureClubIds([]);
     resetFixtureTime();
@@ -1670,14 +1703,12 @@ function MainApp({ sharedContent,access }) {
       setAnnBody('');
       const push = await requestServerPush({ kind: 'announcement', club_id: clubId, announcement_id: data.id });
       if (authIdentity.current.revision !== revision) return;
-      await Promise.all([
-        recordAuditLog('create_announcement', 'club_announcement', clubId, annTitle.trim()),
-        fetchClubEventsAndAvailability(),
-      ]);
+      await fetchClubEventsAndAvailability();
       if (authIdentity.current.revision !== revision) return;
       const status = !push.ok || push.partial
         ? 'Some or all phone alerts could not be submitted. Do not repost just to retry.'
         : push.duplicate ? 'The alert was already processed.'
+        : push.simulated ? 'The notice is visible to its audience. Phone alerts are simulated in Phase 3.'
         : push.recipients === 0 ? 'No eligible push tokens were found.'
         : 'Phone alerts were submitted to the notification service.';
       Alert.alert('Announcement published', status);
@@ -1718,7 +1749,7 @@ function MainApp({ sharedContent,access }) {
     }
 
     Alert.alert(
-      'Delete Announcement?',
+      'Delete announcement?',
       `Remove "${ann.title}" for all club members?`,
       [
         { text: 'Cancel', style: 'cancel' },
@@ -1726,18 +1757,14 @@ function MainApp({ sharedContent,access }) {
           text: 'Delete for Everyone',
           style: 'destructive',
           onPress: async () => {
-            const { error } = await supabase
-              .from('club_announcements')
-              .delete()
-              .eq('id', ann.id);
-
-            if (error) {
-              Alert.alert('Delete Failed', error.message);
-              return;
+            const revision=authIdentity.current.revision;
+            const {data,error}=await supabase.from('club_announcements').delete().eq('id',ann.id).select('id').maybeSingle();
+            if(authIdentity.current.revision!==revision)return;
+            if(error||!data) {
+              await fetchClubEventsAndAvailability();
+              return Alert.alert('Removal unconfirmed','Check the refreshed list. The notice may already be gone or your access may have changed.');
             }
-
-            await recordAuditLog('delete_announcement', 'club_announcement', ann.id, ann.title);
-            setClubAnnouncements((prev) => prev.filter((a) => a.id !== ann.id));
+            setClubAnnouncements(previous=>previous.filter(item=>item.id!==ann.id));
           },
         },
       ]
@@ -1821,25 +1848,26 @@ function MainApp({ sharedContent,access }) {
       fixtureWriteBusy.current=true;
       setCreatingEvent(true);
       try {
+        const training=current.event_type==='training';
         const { data, error } = await boundedMatchRequest(signal=>supabase.from('club_events').update({
           fixture_revision:base.expected_fixture+1,
-          club_id: primaryClubId, participating_club_ids: linkedClubs, competition: compName,
+          ...(!training&&{club_id:primaryClubId,participating_club_ids:linkedClubs,competition:compName}),
           title: newEventTitle.trim(), ...timing,
           venue: newEventVenue.trim(), venue_lat: selectedVenueCoords?.lat ?? null, venue_lng: selectedVenueCoords?.lng ?? null,
-        }).eq('id', current.id).eq('event_type', 'match').eq('fixture_revision',base.expected_fixture)
+        }).eq('id', current.id).eq('event_type', current.event_type).eq('fixture_revision',base.expected_fixture)
           .select('id').maybeSingle().abortSignal(signal));
         if (authIdentity.current.revision !== revision) return;
         if (error || !data) {
           await fetchClubEventsAndAvailability();
           return Alert.alert('Fixture save not confirmed','Your draft is still open. Refresh the fixture before retrying.');
         }
-        await recordAuditLog('edit_fixture', 'club_event', current.id, 'Updated fixture details');
+        if(!training)await recordAuditLog('edit_fixture', 'club_event', current.id, 'Updated fixture details');
         if (authIdentity.current.revision !== revision) return;
         setEditingFixtureDetails(null);
         setShowDatePicker(false);
         setShowTimePicker(false);
         await fetchClubEventsAndAvailability();
-        Alert.alert('Fixture updated', 'Your changes have been saved. Existing scores and reports have been retained.');
+        Alert.alert(training?'Training updated':'Fixture updated',training?'Existing rider replies were kept.':'Existing scores and reports were kept.');
       } catch (error) {
         if (authIdentity.current.revision === revision) Alert.alert('Could not save fixture', error?.message || 'Please try again.');
       } finally {
@@ -1888,7 +1916,7 @@ function MainApp({ sharedContent,access }) {
       if (error||!data) {
         Alert.alert('Fixture save not confirmed','Check the connection and retry this same fixture. Its save reference is kept while this form is open.');
       } else {
-        await recordAuditLog(
+        if(effectiveType==='match')await recordAuditLog(
           `create_${effectiveType}`,
           'club_event',
           createdRow?.id,
@@ -2099,6 +2127,7 @@ function MainApp({ sharedContent,access }) {
         return Alert.alert('Availability request unconfirmed', 'Check the fixture status before trying again.');
       }
       const status = push.duplicate ? 'An alert for this club was already processed recently.'
+        : push.simulated ? 'Riders can respond in the app. Phone alerts are simulated in Phase 3.'
         : push.partial ? 'Some or all phone alerts could not be submitted.'
         : push.recipients === 0 ? 'No eligible push tokens were found.'
         : 'Phone alerts were submitted to the notification service.';
@@ -2113,13 +2142,26 @@ function MainApp({ sharedContent,access }) {
   }
 
   async function setRiderAvailability(eventId, status) {
-    if (!session?.user) return;
-    const { error } = await supabase.from('event_availability').upsert(
-      { event_id: eventId, user_id: session.user.id, status, updated_at: new Date().toISOString() },
-      { onConflict: 'event_id,user_id' }
-    );
-    if (error) Alert.alert('Could not save availability', error.message);
-    else await fetchClubEventsAndAvailability();
+    const {userId,revision}=authIdentity.current;
+    const writeKey=userId+':'+eventId;
+    if (!userId || availabilityWrites.current.has(writeKey)) return;
+    availabilityWrites.current.add(writeKey);
+    setSavingAvailability(ids=>[...ids,eventId]);
+    try {
+      const {data,error}=await supabase.from('event_availability').upsert(
+        {event_id:eventId,user_id:userId,status,updated_at:new Date().toISOString()},
+        {onConflict:'event_id,user_id'}
+      ).select('event_id,user_id,status').maybeSingle();
+      if(authIdentity.current.revision!==revision)return;
+      if(error||!data)return Alert.alert('Could not save availability','Refresh the event and check your club membership.');
+      setEventAvailability(rows=>[...rows.filter(row=>row.event_id!==eventId||row.user_id!==userId),data]);
+      await fetchClubEventsAndAvailability();
+    } catch {
+      if(authIdentity.current.revision===revision)Alert.alert('Availability unconfirmed','Refresh before retrying.');
+    } finally {
+      availabilityWrites.current.delete(writeKey);
+      if(authIdentity.current.revision===revision)setSavingAvailability(ids=>ids.filter(id=>id!==eventId));
+    }
   }
 
   // --- LEAGUE STANDINGS ADMIN HANDLERS (P & Pts + Season) ---
@@ -2306,35 +2348,27 @@ function MainApp({ sharedContent,access }) {
   }
 
   async function adminToggleUserClubRole(targetUserId, clubId, roleToToggle) {
-    const existingRow = allUserRoles.find(
-      (ur) => ur.user_id === targetUserId && ur.club_id === clubId
-    );
-
-    if (!existingRow) {
-      await supabase.from('user_roles').insert({
-        user_id: targetUserId,
-        club_id: clubId,
-        roles: [roleToToggle],
-        status: 'approved',
-      });
-    } else {
-      const currentRoles = existingRow.roles || [];
-      const updatedRoles = currentRoles.includes(roleToToggle)
-        ? currentRoles.filter((r) => r !== roleToToggle)
-        : [...currentRoles, roleToToggle];
-
-      if (updatedRoles.length === 0) {
-        await supabase.from('user_roles').delete().eq('id', existingRow.id);
-      } else {
-        await supabase
-          .from('user_roles')
-          .update({ roles: updatedRoles, status: 'approved' })
-          .eq('id', existingRow.id);
-      }
+    if (!isGlobalAdmin || targetUserId===activeUserId || membershipWriteBusy.current) return;
+    const existing=allUserRoles.find(row=>row.user_id===targetUserId&&row.club_id===clubId);
+    if (existing?.status==='pending') {
+      return Alert.alert('Pending membership request','Review the request in the club before changing the member’s roles.');
     }
-
-    await fetchPublicData();
-    if (session && targetUserId === session.user.id) await fetchUserProfile(session.user.id);
+    if (existing) {
+      const current=existing.roles||[];
+      if(current.length===1&&current.includes(roleToToggle))return editClubMembership(existing,'remove');
+      return runMembershipAction(existing,'roles',toggleClubRole(current,roleToToggle));
+    }
+    const revision=authIdentity.current.revision;
+    membershipWriteBusy.current=true;
+    try {
+      const {data,error}=await supabase.from('user_roles').insert({
+        user_id:targetUserId,club_id:clubId,roles:[roleToToggle],status:'approved',
+      }).select('id').maybeSingle();
+      if(authIdentity.current.revision!==revision)return;
+      if(error||!data)Alert.alert('Could not assign membership',membershipError(error));
+      setMembershipRefresh(value=>value+1);
+      await fetchPublicData();
+    } finally { membershipWriteBusy.current=false; }
   }
 
   function resetListingForm() {
@@ -2923,48 +2957,63 @@ function MainApp({ sharedContent,access }) {
     }
   }
 
+  function optionsForMembership(row) {
+    if (!adult || !canManageMemberships(row.club_id)) return [];
+    return membershipRoleOptions(row, activeUserId, {globalAdmin:isGlobalAdmin,secretary:isClubSecretary(row.club_id)});
+  }
+
   function canRemoveClubMember(row) {
-    if (!session?.user?.id || isGuest || !row?.club_id || row.status !== 'approved' || row.user_id === session.user.id) return false;
-    if (isGlobalAdmin) return true;
-    if (!isClubSecretary(row.club_id)) return false;
-    return !(row.roles || []).some(r => ['club_secretary','admin','regional_admin'].includes(r));
+    return row.status==='approved' && isClubSecretary(row.club_id) && optionsForMembership(row).length>0;
   }
 
-  function confirmRemoveClubMember(row) {
-    if (!canRemoveClubMember(row) || memberRemovalBusy.current) return;
-    const revision = authIdentity.current.revision;
-    const name = getAuthorInfo(row.user_id).name;
-    const clubName = clubs.find(c => c.id === row.club_id)?.name || 'this club';
-    Alert.alert('Remove club member?', 'Remove ' + name + ' from ' + clubName + '? Their account will remain active and they can request to join again.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Remove', style: 'destructive', onPress: async () => {
-        if (revision !== authIdentity.current.revision || memberRemovalBusy.current) return;
-        memberRemovalBusy.current = true;
-        setRemovingMemberId(row.id);
-        try {
-          const { error } = await supabase.rpc('remove_club_member', { p_membership_id: row.id });
-          if (revision !== authIdentity.current.revision) return;
-          if (error) return Alert.alert('Could not remove member', error.message);
-          await fetchPublicData();
-          if (revision !== authIdentity.current.revision) return;
-          await fetchUserProfile(session.user.id);
-          Alert.alert('Member removed', name + ' can request to join again.');
-        } catch (error) {
-          if (revision === authIdentity.current.revision) Alert.alert('Could not remove member', error?.message || 'Please try again.');
-        } finally {
-          memberRemovalBusy.current = false;
-          if (revision === authIdentity.current.revision) setRemovingMemberId(null);
-        }
-      }},
-    ]);
+  async function runMembershipAction(row,action,roles=null) {
+    if (!activeUserId || membershipWriteBusy.current) return;
+    const revision=authIdentity.current.revision;
+    membershipWriteBusy.current=true;
+    setMembershipBusyId(row.id);
+    try {
+      const {error}=await supabase.rpc('change_club_membership',{
+        p_membership:row.id,p_revision:row.membership_revision,p_action:action,p_roles:roles,
+      });
+      if(authIdentity.current.revision!==revision)return;
+      setMembershipRefresh(value=>value+1);
+      await Promise.all([fetchPublicData(),fetchUserProfile(activeUserId),fetchClubEventsAndAvailability()]);
+      if(authIdentity.current.revision!==revision)return;
+      if(error)Alert.alert('Membership unchanged',membershipError(error));
+      else Alert.alert({
+        approve:'Member approved',decline:'Request declined',roles:'Roles updated',remove:'Member removed',
+        leave:row.status==='pending'?'Request withdrawn':'Club membership ended',
+      }[action]);
+    } catch {
+      if(authIdentity.current.revision===revision){
+        setMembershipRefresh(value=>value+1);
+        Alert.alert('Membership save unconfirmed','Refresh the club before trying again.');
+      }
+    } finally {
+      membershipWriteBusy.current=false;
+      if(authIdentity.current.revision===revision)setMembershipBusyId(null);
+    }
   }
 
-  async function approveMemberRequest(membershipId) {
-    if(juniorRows.includes(membershipId))return confirmGuardian(membershipId,true);
-    const {error}=await supabase.from('user_roles').update({status:'approved'}).eq('id',membershipId);
-    if(error)return Alert.alert('Approval unavailable','Refresh and check whether secretary confirmation is required.');
-    await fetchPublicData();
-    if(session)await fetchUserProfile(session.user.id);
+  function editClubMembership(row,action,role) {
+    const options=optionsForMembership(row);
+    if (!options.length || membershipWriteBusy.current) return;
+    if(action==='guardian'||(action==='approve'&&(row.is_junior||juniorRows.includes(row.id)))) {
+      return confirmGuardian(row.id,action==='approve');
+    }
+    if(action==='roles'&&options.includes(role))return runMembershipAction(row,action,toggleClubRole(row.roles||[],role));
+    if(action==='approve')return runMembershipAction(row,action);
+    if(action==='decline'||(action==='remove'&&canRemoveClubMember(row))){
+      const revision=authIdentity.current.revision;
+      const decline=action==='decline';
+      Alert.alert(decline?'Decline this request?':'Remove this member?',
+        'Their account will remain active and they can request to join the club again.',[
+          {text:'Cancel',style:'cancel'},
+          {text:decline?'Decline':'Remove',style:'destructive',onPress:()=>{
+            if(authIdentity.current.revision===revision)void runMembershipAction(row,action);
+          }},
+        ]);
+    }
   }
 
   function confirmGuardian(id,confirmed){
@@ -2973,32 +3022,9 @@ function MainApp({ sharedContent,access }) {
        {text:'Cancel',style:'cancel'},{text:confirmed?'I confirm permission':'Withdraw',onPress:async()=>{
         const {error}=await supabase.rpc('junior_membership',{request_id:id,consent_confirmed:confirmed});
         if(error)return Alert.alert('Check secretary authority and membership status');
+        setMembershipRefresh(value=>value+1);
         await fetchPublicData();
        }}]);
-  }
-
-  async function declineMemberRequest(membershipId) {
-    await supabase.from('user_roles').delete().eq('id', membershipId);
-    await fetchPublicData();
-    if (session) await fetchUserProfile(session.user.id);
-  }
-
-  async function toggleMemberRoleTag(membership, roleToToggle) {
-    if (!canManageMemberships(membership.club_id)) return;
-    if (roleToToggle === 'manager' && !isClubSecretary(membership.club_id) && !hasGrant('manage_members',membership.club_id)) {
-      Alert.alert('Club Secretary Required', 'Only a Club Secretary can assign or remove the Manager tag.');
-      return;
-    }
-    const currentRoles = membership.roles || [];
-    if(!isGlobalAdmin&&currentRoles.some(r=>['admin','regional_admin','club_secretary'].includes(r)))return Alert.alert('Protected role','Only a global administrator may edit this membership.');
-    let updatedRoles = currentRoles.includes(roleToToggle)
-      ? currentRoles.filter((r) => r !== roleToToggle)
-      : [...currentRoles, roleToToggle];
-    if (updatedRoles.length === 0) updatedRoles = ['spectator'];
-
-    await supabase.from('user_roles').update({ roles: updatedRoles }).eq('id', membership.id);
-    await fetchPublicData();
-    if (session) await fetchUserProfile(session.user.id);
   }
 
   function getAuthorInfo(authorId) {
@@ -3018,13 +3044,12 @@ function MainApp({ sharedContent,access }) {
     const existing = userClubMemberships.find((m) => m.club_id === clubId);
     if (existing) {
       if (existing.roles?.includes('club_secretary') || existing.roles?.includes('manager')) return;
-      const {error}=await supabase.from('user_roles').delete().eq('id', existing.id);
-      if (error) return Alert.alert('Membership unchanged',error.message);
+      return runMembershipAction(existing,'leave');
     } else {
       const clubName = clubs.find((c) => c.id === clubId)?.name || 'this club';
       const {data,error}=await supabase.from('user_roles').insert({
         user_id: session.user.id, club_id:clubId, roles:['spectator'],status:isGlobalAdmin?'approved':'pending',
-      }).select('id,club_id,roles,status').single();
+      }).select('id,club_id,roles,status,membership_revision').single();
       if (error) return Alert.alert('Could not join this club',error.message);
       if (authIdentity.current.userId!==session.user.id) return;
       setUserClubMemberships(rows=>[...rows.filter(row=>row.club_id!==clubId),data]);
@@ -3605,7 +3630,8 @@ function MainApp({ sharedContent,access }) {
   function renderScheduleForm({ defaultHostClubId, allowClubPick, allowTrainingToggle }) {
     const dateLabel=dateTimeLabel(eventDateTime,'UTC')||'Choose date';
     const timeLabel=fixtureTime||'Choose time';
-    const effectiveType = allowTrainingToggle ? newEventType : 'match';
+    const currentEvent=clubEvents.find(event=>event.id===editingFixtureDetails);
+    const effectiveType=currentEvent?.event_type||(allowTrainingToggle?newEventType:'match');
     const primaryClubObj =
       fixtureClubIds.length > 0
         ? clubs.find((c) => c.id === fixtureClubIds[0])
@@ -3623,7 +3649,7 @@ function MainApp({ sharedContent,access }) {
     return (
       <View style={[styles.card, allowClubPick && styles.cardHighlight]}>
         <Text style={styles.cardTag}>
-          {editingFixtureDetails ? 'EDIT FIXTURE DETAILS' : effectiveType === 'match' ? 'CREATE FIXTURE / MATCH' : 'SCHEDULE TRAINING OR FIXTURE'}
+          {editingFixtureDetails ? (effectiveType==='training'?'EDIT TRAINING SESSION':'EDIT FIXTURE DETAILS') : effectiveType === 'match' ? 'CREATE FIXTURE / MATCH' : 'SCHEDULE TRAINING OR FIXTURE'}
         </Text>
 
         {allowTrainingToggle && (
@@ -4040,6 +4066,7 @@ function MainApp({ sharedContent,access }) {
           accessibilityRole="button" style={styles.card} onPress={()=>{
             if (name==='Club discussions') {navigateToSection('forums');void openChannel(clubDiscussion);}
             else if (name==='Club management') openManageClubPanel(viewingClub);
+            else if (name==='Membership requests') {openManageClubPanel(viewingClub);setClubTask('Membership requests');}
             else {setClubPanel(name);mainScroll.current?.scrollTo({y:0,animated:false});}
           }}>
           <Text style={styles.cardTitle}>{name}{count>0 && <Text style={{color:BRAND.red}}> · {count} pending</Text>}</Text>
@@ -4055,17 +4082,6 @@ function MainApp({ sharedContent,access }) {
           key={event.id} viewerZone={clock.zone} match={event} names={getParticipatingClubNames(event)} logos={getParticipatingClubLogos(event)}
           onOpen={()=>{navigateToSection('hub');openMatchDetail(event);}}
           onShare={()=>handleShareLink(event.title,fixtureShareTime(event),`match/${event.id}`)}/>)}
-        {clubPanel==='Membership requests' && canManageMemberships(viewingClub.id) && (requests.length ? requests.map(request=><View key={request.id} style={styles.card}>
-          <Text style={styles.cardTitle}>{allProfiles.find(profile=>profile.id===request.user_id)?.full_name || 'Member'}</Text>
-          <View style={styles.rolePickRow}>
-            <TouchableOpacity accessibilityRole="button" style={styles.chip} onPress={()=>approveMemberRequest(request.id)}>
-              <Text style={styles.chipText}>Approve</Text>
-            </TouchableOpacity>
-            <TouchableOpacity accessibilityRole="button" style={styles.chip} onPress={()=>declineMemberRequest(request.id)}>
-              <Text style={styles.chipText}>Decline</Text>
-            </TouchableOpacity>
-          </View>
-        </View>) : <Text style={styles.cardSub}>No pending membership requests.</Text>)}
         {clubPanel==='Club information' && <View style={styles.card}>
           {isGlobalAdmin&&!isGuest&&<View style={{marginBottom:15}}><Text style={styles.cardTag}>CLUB BRANDING</Text><Text style={styles.cardSub}>Approved public club logo (PNG, JPEG or WebP, up to 512 KB).</Text><View style={{flexDirection:'row',flexWrap:'wrap',gap:8,marginTop:10}}><TouchableOpacity disabled={logoBusy} style={styles.smallOrangeBtn} onPress={()=>confirmClubLogo(viewingClub)}><Text style={styles.smallOrangeBtnText}>{logoBusy?'Working…':clubLogoPaths[viewingClub.id]?'Replace logo':'Upload logo'}</Text></TouchableOpacity>{!!clubLogoPaths[viewingClub.id]&&<TouchableOpacity disabled={logoBusy} style={styles.chip} onPress={()=>confirmClubLogo(viewingClub,true)}><Text style={styles.chipText}>Remove logo</Text></TouchableOpacity>}</View></View>}
           <Text style={styles.cardTag}>{viewingClub.region.toUpperCase()} • TRACK VENUE</Text>
@@ -4169,12 +4185,14 @@ function MainApp({ sharedContent,access }) {
                     <View style={[styles.rolePickRow, { marginTop: 12 }]}>
                       <TouchableOpacity
                         style={[styles.availChoiceBtn, myResp === 'going' && styles.availGoingActive]}
+                        disabled={savingAvailability.includes(ev.id)}
                         onPress={() => setRiderAvailability(ev.id, 'going')}
                       >
                         <Text style={styles.chipText}>{myResp === 'going' ? '✓ GOING' : 'GOING'}</Text>
                       </TouchableOpacity>
                       <TouchableOpacity
                         style={[styles.availChoiceBtn, myResp === 'not_going' && styles.availNotGoingActive]}
+                        disabled={savingAvailability.includes(ev.id)}
                         onPress={() => setRiderAvailability(ev.id, 'not_going')}
                       >
                         <Text style={styles.chipText}>
@@ -4183,7 +4201,7 @@ function MainApp({ sharedContent,access }) {
                       </TouchableOpacity>
                     </View>
 
-                    {canManageClub(viewingClub.id)&&<View style={[styles.adminMemberBox, { marginTop: 12, marginBottom: 0 }]}>
+                    {canReadClubAttendance(viewingClub.id)&&<View style={[styles.adminMemberBox, { marginTop: 12, marginBottom: 0 }]}>
                       <Text style={{ color: BRAND.green, fontSize: 12, fontWeight: '700' }}>
                         Teammates Going ({goingList.length}): {goingNames || 'None yet'}
                       </Text>
@@ -4253,9 +4271,10 @@ function MainApp({ sharedContent,access }) {
 
   function renderManageClubView() {
     if(!canOpenClubAdmin(managingClub.id))return <View style={styles.card}><Text style={styles.cardSub}>You no longer have access to this club admin screen.</Text><TouchableOpacity onPress={()=>setManagingClub(null)}><Text style={styles.backBtnText}>Back to club</Text></TouchableOpacity></View>;
-    const linkedClubEvents = clubEvents.filter(ev=>eventInvolvesClub(ev,managingClub.id) &&
-      ev.event_type===(clubTask==='Training and availability'?'training':'match'));
+    const linkedClubEvents = filterClubEvents(clubEvents.filter(ev=>eventInvolvesClub(ev,managingClub.id) &&
+      ev.event_type===(clubTask==='Training and availability'?'training':'match')),clubEventPeriod,clubEventSearch,nowMs);
     const sentClubAnnouncements = clubAnnouncements.filter((a) => a.club_id === managingClub.id);
+    const clubMembers=new Set(allUserRoles.filter(row=>row.club_id===managingClub.id&&row.status==='approved').map(row=>row.user_id));
 
     const id=managingClub.id;
     const members=canManageMemberships(id);
@@ -4264,13 +4283,14 @@ function MainApp({ sharedContent,access }) {
     const tasks=[
       ['Club information','Contact details, branding and track timezone',canManageClub(id)||hasGrant('manage_clubs',id)],
       ['Membership requests',(pendingJoinRequestsByClub.get(id)||0)+' pending',members],
-      ['Members and roles','Review members and change roles',members],
+      ['Members and roles','Search members and change roles',members],
+      ['Membership history','Review recorded membership changes',members],
       ['Schedule','Create a training session or fixture',schedule],
       ['Fixtures and scorekeepers','Edit matches and review availability',schedule||alerts],
       ['Training and availability','Review responses and send availability alerts',schedule||alerts],
       ['Announcements','Send targeted notices and review sent messages',alerts],
     ].filter(task=>task[2]);
-    const chooseTask=task=>{setClubTask(task);mainScroll.current?.scrollTo({y:0,animated:false});};
+    const chooseTask=task=>{setClubTask(task);setClubEventSearch('');setEditingFixtureDetails(null);mainScroll.current?.scrollTo({y:0,animated:false});};
     if(!tasks.some(([name])=>name===clubTask)) return <View>
       <TouchableOpacity accessibilityRole="button" style={styles.backBtn} onPress={()=>setManagingClub(null)}><Text style={styles.backBtnText}>← Back to club</Text></TouchableOpacity>
       <Text accessibilityRole="header" style={styles.sectionTitle}>Manage {managingClub.name}</Text>
@@ -4401,11 +4421,18 @@ function MainApp({ sharedContent,access }) {
 
         {['Training and availability','Fixtures and scorekeepers'].includes(clubTask)&&<View style={styles.card}>
           <Text style={styles.cardTag}>AVAILABILITY</Text>
+          <TextInput accessibilityLabel="Search club events" value={clubEventSearch} onChangeText={setClubEventSearch}
+            style={styles.input} placeholder="Search title, venue or competition" placeholderTextColor={BRAND.muted}/>
+          <View style={styles.rolePickRow}>
+            {[['upcoming','Upcoming'],['past','Past'],['all','All dates']].map(([key,label])=>
+              <ClubAdminButton key={key} active={clubEventPeriod===key} onPress={()=>setClubEventPeriod(key)}>{label}</ClubAdminButton>)}
+            <ClubAdminButton onPress={fetchClubEventsAndAvailability}>Refresh events</ClubAdminButton>
+          </View>
           {linkedClubEvents.length === 0 ? (
-            <Text style={styles.cardSub}>No sessions or fixtures linked yet.</Text>
+            <Text style={styles.cardSub}>No sessions or fixtures match these filters.</Text>
           ) : (
             linkedClubEvents.map((ev) => {
-              const responses = eventAvailability.filter((a) => a.event_id === ev.id);
+              const responses = eventAvailability.filter(a=>a.event_id===ev.id&&clubMembers.has(a.user_id));
               const goingList = responses.filter((r) => r.status === 'going');
               const notGoingList = responses.filter((r) => r.status === 'not_going');
               const goingNames = goingList
@@ -4424,17 +4451,24 @@ function MainApp({ sharedContent,access }) {
                     {ev.notification_sent_at && <Text style={styles.statusText}>Availability open ✓</Text>}
                   </View>
                   <Text style={styles.membershipClub}>{ev.title}</Text>
-                  <Text style={{ color: BRAND.green, fontSize: 12, fontWeight: '700', marginTop: 6 }}>
-                    Going ({goingList.length}): {goingNames || 'None yet'}
-                  </Text>
-                  <Text style={{ color: BRAND.red, fontSize: 12, fontWeight: '700', marginTop: 2 }}>
-                    Not Going ({notGoingList.length}): {notGoingNames || 'None yet'}
-                  </Text>
-
+                  {canReadClubAttendance(id) ? <>
+                    <Text style={styles.cardSub}>Going ({goingList.length}) · {goingNames || 'None recorded'}</Text>
+                    <Text style={styles.cardSub}>Not going ({notGoingList.length}) · {notGoingNames || 'None recorded'}</Text>
+                    <Text style={styles.cardSub}>Current members of {managingClub.name}</Text>
+                  </> : <Text style={styles.cardSub}>Named replies are available to the club’s authorised roster leaders.</Text>}
+                  {ev.event_type==='training'&&ev.club_id===id&&canEditFixtureDetails(ev)&&<>
+                    <ClubAdminButton disabled={creatingEvent}
+                      onPress={()=>editingFixtureDetails===ev.id?setEditingFixtureDetails(null):beginEditFixture(ev)}>
+                      {editingFixtureDetails===ev.id?'Close training editor':'Edit training session'}
+                    </ClubAdminButton>
+                    {editingFixtureDetails===ev.id&&renderScheduleForm({
+                      defaultHostClubId:id,allowClubPick:false,allowTrainingToggle:false,
+                    })}
+                  </>}
                   {ev.event_type==='match' && canEditFixtureDetails(ev) && <TouchableOpacity accessibilityRole="button" style={styles.backBtn}
                     onPress={()=>{navigateToSection('hub');setViewingMatchId(ev.id);beginEditFixture(ev);}}>
                     <Text style={styles.backBtnText}>Edit fixture and scorekeepers →</Text></TouchableOpacity>}
-                  {canSendClubNotifications(managingClub.id)&&<TouchableOpacity
+                  {canSendClubNotifications(managingClub.id)&&Date.parse(ev.event_timestamp)>=nowMs&&<TouchableOpacity
                     style={[styles.manageClubBtn, { marginTop: 10 }]}
                     onPress={() => sendAvailabilityNotification(ev, managingClub.id)}
                   >
@@ -4448,71 +4482,11 @@ function MainApp({ sharedContent,access }) {
           )}
         </View>}
 
-        {['Members and roles','Membership requests'].includes(clubTask)&&canManageMemberships(managingClub.id)&&<View style={styles.card}>
-          <Text style={styles.cardTag}>{clubTask}</Text>
-          {clubTask==='Membership requests' && !pendingJoinRequestsByClub.get(id) && <Text style={styles.cardSub}>No pending requests.</Text>}
-          {allUserRoles
-            .filter(ur=>ur.club_id===id && ur.status===(clubTask==='Membership requests'?'pending':'approved'))
-            .map((memberRow) => {
-              const memberProf = allProfiles.find((p) => p.id === memberRow.user_id);
-              const memberRoles = memberRow.roles || [];
-              const availableTags = isClubSecretary(managingClub.id)||hasGrant('manage_members',managingClub.id)
-                ? ['rider', 'volunteer', 'spectator', 'manager']
-                : ['rider', 'volunteer', 'spectator'];
+        {['Members and roles','Membership requests','Membership history'].includes(clubTask)&&members&&
+          <MembershipPanel key={id+':'+clubTask+':'+activeUserId} club={id} task={clubTask} userId={activeUserId}
+            refreshToken={membershipRefresh} busyId={membershipBusyId} roleOptions={optionsForMembership}
+            canRemove={canRemoveClubMember} onChange={editClubMembership} zone={clock.zone}/>}
 
-              return (
-                <View key={memberRow.id} style={styles.adminMemberBox}>
-                  <View style={styles.rowBetween}>
-                    <Text style={styles.membershipClub}>{memberProf?.full_name || 'Member'}</Text>
-                    {memberRow.status === 'pending' ? (
-                      <View style={{ flexDirection: 'row', gap: 6 }}>
-                        <TouchableOpacity
-                          style={styles.smallOrangeBtn}
-                          onPress={() => approveMemberRequest(memberRow.id)}
-                        >
-                          <Text style={styles.smallOrangeBtnText}>Approve</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          style={[styles.smallOrangeBtn, { backgroundColor: BRAND.solidNeutral }]}
-                          onPress={() => declineMemberRequest(memberRow.id)}
-                        >
-                          <Text style={styles.smallOrangeBtnText}>Decline</Text>
-                        </TouchableOpacity>
-                      </View>
-                    ) : (
-                      <Text style={styles.statusText}>Approved ✓</Text>
-                    )}
-                  </View>
-
-                  {juniorRows.includes(memberRow.id)&&memberRow.status==='approved'&&isClubSecretary(id)&&
-                    <TouchableOpacity style={styles.manageClubBtn} onPress={()=>confirmGuardian(memberRow.id,false)}>
-                     <Text style={styles.manageClubBtnText}>Withdraw guardian permission</Text></TouchableOpacity>}
-                  {canRemoveClubMember(memberRow) && (
-                    <TouchableOpacity style={[styles.manageClubBtn, { borderColor: BRAND.red, marginTop: 8 }]}
-                      disabled={!!removingMemberId} onPress={() => confirmRemoveClubMember(memberRow)}>
-                      <Text style={[styles.manageClubBtnText, { color: BRAND.red }]}>{removingMemberId === memberRow.id ? 'Removing...' : 'Remove Member'}</Text>
-                    </TouchableOpacity>
-                  )}
-                  <View style={[styles.rolePickRow, { marginTop: 8 }]}>
-                    {availableTags.map((tag) => {
-                      const active = memberRoles.includes(tag);
-                      return (
-                        <TouchableOpacity
-                          key={tag}
-                          style={[styles.chip, active && styles.chipSelected]}
-                          onPress={() => toggleMemberRoleTag(memberRow, tag)}
-                        >
-                          <Text style={styles.chipText}>
-                            {active ? `✓ ${tag.toUpperCase()}` : `+ ${tag.toUpperCase()}`}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
-                </View>
-              );
-            })}
-        </View>}
       </View>
     );
   }
@@ -4983,12 +4957,14 @@ function MainApp({ sharedContent,access }) {
                         <View style={[styles.rolePickRow, { marginTop: 12 }]}>
                           <TouchableOpacity
                             style={[styles.availChoiceBtn, myResp === 'going' && styles.availGoingActive]}
+                            disabled={savingAvailability.includes(ev.id)}
                             onPress={() => setRiderAvailability(ev.id, 'going')}
                           >
                             <Text style={styles.chipText}>{myResp === 'going' ? '✓ GOING' : 'GOING'}</Text>
                           </TouchableOpacity>
                           <TouchableOpacity
                             style={[styles.availChoiceBtn, myResp === 'not_going' && styles.availNotGoingActive]}
+                            disabled={savingAvailability.includes(ev.id)}
                             onPress={() => setRiderAvailability(ev.id, 'not_going')}
                           >
                             <Text style={styles.chipText}>
@@ -5553,39 +5529,15 @@ function MainApp({ sharedContent,access }) {
           {activeSection === 'my_clubs' && !viewingClub && !managingClub && (
             <View>
               <Text style={styles.sectionTitle}>My Clubs & Squads</Text>
-              {pendingJoinRequests.length > 0 && (
-                <View style={{ marginBottom: 14 }}>
-                  <Text accessibilityRole="header" style={styles.sectionTitle}>Join Requests ({pendingJoinRequests.length})</Text>
-                  {pendingJoinRequests.map((req) => {
-                    const reqUser = allProfiles.find((p) => p.id === req.user_id);
-                    const reqClub = clubs.find((c) => c.id === req.club_id);
-                    return (
-                      <View key={req.id} style={[styles.card, styles.cardHighlight]}>
-                        <Text style={styles.cardTag}>
-                          🔔 APPROVAL NEEDED • {(reqClub?.name || 'CLUB').toUpperCase()}
-                        </Text>
-                        <Text style={styles.cardTitle}>
-                          {reqUser?.full_name || 'New Member'} wants to join {reqClub?.name}
-                        </Text>
-                        <View style={[styles.rolePickRow, { marginTop: 12 }]}>
-                          <TouchableOpacity
-                            style={[styles.availChoiceBtn, styles.availGoingActive]}
-                            onPress={() => approveMemberRequest(req.id)}
-                          >
-                            <Text style={styles.chipText}>✓ Approve</Text>
-                          </TouchableOpacity>
-                          <TouchableOpacity
-                            style={[styles.availChoiceBtn, styles.availNotGoingActive]}
-                            onPress={() => declineMemberRequest(req.id)}
-                          >
-                            <Text style={styles.chipText}>✕ Decline</Text>
-                          </TouchableOpacity>
-                        </View>
-                      </View>
-                    );
-                  })}
-                </View>
-              )}
+              {pendingJoinRequestsByClub.size > 0 && <View style={{marginBottom:14}}>
+                <Text accessibilityRole="header" style={styles.sectionTitle}>Join requests</Text>
+                {clubs.filter(club=>pendingJoinRequestsByClub.has(club.id)).map(club=>
+                  <TouchableOpacity accessibilityRole="button" key={club.id} style={[styles.card,styles.cardHighlight]}
+                    onPress={()=>{openManageClubPanel(club);setClubTask('Membership requests');}}>
+                    <Text style={styles.cardTitle}>{club.name}</Text>
+                    <Text style={styles.cardSub}>{pendingJoinRequestsByClub.get(club.id)} pending · Review requests</Text>
+                  </TouchableOpacity>)}
+              </View>}
               {isGuest ? (
                 <View style={styles.card}>
                   <Text style={styles.cardTitle}>Browsing as Guest</Text>
@@ -6860,7 +6812,8 @@ function MainApp({ sharedContent,access }) {
           {activeSection==='moderation'&&canModerate&&!isGuest&&(<View><Text style={styles.sectionTitle}>Moderation</Text><CaseReview reports={adminReports} refresh={fetchAdminReports} platform={hasGrant('moderate_content')}/></View>)}
           {activeSection==='delegated_admin' && !isGuest && <View>
             <Text accessibilityRole="header" style={styles.sectionTitle}>My admin tools</Text>
-            {!ownGrants.length && <Text style={styles.cardSub}>You currently have no delegated permissions.</Text>}
+            <ClubAdminButton onPress={fetchAdminGrants}>Refresh permissions</ClubAdminButton>
+            {!ownGrants.length && <Text style={styles.cardSub}>You currently have no active delegated permissions.</Text>}
             {tool && <TouchableOpacity accessibilityRole="button" style={styles.backBtn} onPress={returnToTools}>
               <Text style={styles.backBtnText}>← My admin tools</Text></TouchableOpacity>}
             {ownGrants.filter(g=>!tool || g.id===tool.id).map(grant=>{
@@ -7187,14 +7140,16 @@ function MainApp({ sharedContent,access }) {
 
               <View style={styles.card}>
                 <Text style={styles.cardTag}>LOCAL ADMIN PERMISSIONS</Text>
-                <Text style={styles.cardSub}>Grants do not include member email access.</Text>
+                <Text style={styles.cardSub}>Membership grants cover requests and basic role tags. Club secretaries and Global Admins retain manager assignments and member removals.</Text>
                 {adminGrants.filter(g=>g.user_id===selectedAdminUser.id&&!g.revoked_at).map(g=>(
                   <View key={g.id} style={styles.adminMemberBox}>
                     <Text style={styles.membershipClub}>{GRANT_OPTIONS.find(p=>p.id===g.permission)?.label||g.permission}</Text>
-                    <Text style={styles.cardSub}>{g.scope_type==='global'?'All scopes':g.scope_type+': '+(g.scope_type==='club'?clubs.find(c=>c.id===g.scope_value)?.name||g.scope_value:g.scope_type==='league'?leagueCatalog.find(l=>l.id===g.scope_value)?.name||g.scope_value:g.scope_value)}</Text>
+                    <Text style={styles.cardSub}>{grantScopeLabel(g)}</Text>
                     <TouchableOpacity style={styles.manageClubBtn} disabled={savingGrant} onPress={()=>revokeAdminGrant(g)}><Text style={[styles.manageClubBtnText,{color:BRAND.red}]}>Revoke</Text></TouchableOpacity>
                   </View>
                 ))}
+                <GrantHistory key={selectedAdminUser.id} userId={selectedAdminUser.id} activeGrants={adminGrants} zone={clock.zone}
+                  describe={grant=>(GRANT_OPTIONS.find(p=>p.id===grant.permission)?.label||grant.permission)+' · '+grantScopeLabel(grant)}/>
                 <SearchPicker label="Permission" selected={grantPermission} options={GRANT_OPTIONS} onSelect={id=>{setGrantPermission(id);setGrantScope(GRANT_OPTIONS.find(p=>p.id===id)?.scopes[0]||'global');setGrantValue('');}} />
                 <SearchPicker label="Scope" selected={grantScope} options={(GRANT_OPTIONS.find(p=>p.id===grantPermission)?.scopes||[]).map(s=>({id:s,label:s==='global'?'All scopes':s}))} onSelect={s=>{setGrantScope(s);setGrantValue('');}} />
                 {grantScope!=='global'&&<SearchPicker label={grantScope} selected={grantValue}
