@@ -21,11 +21,4 @@ Reverting the client commit removes the offline UI without changing server score
 
 ## Signed-device acceptance
 
-Run on signed iOS and Android using synthetic Phase 3 fixtures, two eligible adult scorekeepers, a fixture manager and an unrelated member. Reuse the same test match on both phones.
-
-1. Open **Match Centre**, select the synthetic match and tap **Update Score / Report** while online. Enter a provisional score, an incomplete rider entry and a short report. Wait for the local saved indicator. Turn on aeroplane mode. After the offline view appears, select the same match and add another heat. Confirm the other device still shows only the last server score.
-2. While still offline, force-quit and reopen the app. Open the match from **Offline scoring**. Confirm the score, incomplete rider row and report are intact. Exercise both a still-valid Auth token and a token that has expired while offline. Reconnect, reopen the fixture in Match Centre, review the draft and save it. Confirm a single server update.
-3. Publish a synthetic final with a deliberately interrupted response. After restarting, retry the pending submission with connectivity restored. Confirm the server reports one result and that the official result remains in the existing history.
-4. Leave a draft unsent, then use the second device to change the score. Repeat with a fixture detail change. Reopen the draft and confirm the conflict prevents either overwrite. Discard the draft and confirm the server version remains intact.
-5. Leave a prepared fixture on the first device. On the second device remove its scorer or revoke its session. The first device must lose protected access when it can check the server and must be unable to send or replay the draft. Sign in as the unrelated member and confirm the first account's draft does not appear. Sign back in as the original account after restoring permissions to verify its own draft remains recoverable.
-6. Exercise **Close score editor**, **Discard local draft** and **Retry connection**. Check screen-reader labels and focus, app-switcher visibility, device locking, and that a device-bound key works after an ordinary restart. Confirm official automatic standings and championship publication still require a connected, authorised session.
+Use the [ordered signed-device plan](SIGNED_DEVICE_ACCEPTANCE.md), especially steps 4, 5 and 8.

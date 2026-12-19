@@ -1,6 +1,28 @@
 -- Isolated Phase 3 only. Synthetic scenarios in a transaction.
 begin;
-insert into auth.users(id) values ('66200000-0000-4000-8000-000000000001'),('66200000-0000-4000-8000-000000000002');
+-- Use the same adult session gate as the app when admission is installed.
+do $$
+declare i uuid;
+begin
+  if to_regclass('app_private.admission') is not null then
+    update app_private.admission set mode='invited' where not juniors;
+    assert found, 'Junior registration must be disabled for this rehearsal';
+  end if;
+  foreach i in array array['66200000-0000-4000-8000-000000000001'::uuid,'66200000-0000-4000-8000-000000000002'::uuid] loop
+    if to_regclass('app_private.admission') is not null then
+      insert into app_private.invites values(sha256(convert_to(i::text||'@example.invalid','UTF8')),now()+interval '10 minutes',null);
+    end if;
+    insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data)
+    values(i,i::text||'@example.invalid',now(),'{"age_band":"adult","terms_accepted":true}');
+    insert into auth.sessions(id,user_id) values(i,i);
+  end loop;
+end $$;
+create function pg_temp.championship_test_user(id uuid) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claim.sub',coalesce(id::text,''),true);
+  perform set_config('request.jwt.claims',case when id is null then '{}'::jsonb
+    else jsonb_build_object('sub',id,'session_id',id) end::text,true);
+end $$;
 insert into public.profiles(id,full_name,base_roles) values
  ('66200000-0000-4000-8000-000000000001','Synthetic championship director',array['admin']::public.user_role[]),
  ('66200000-0000-4000-8000-000000000002','Synthetic Australian administrator',array['rider']::public.user_role[])
@@ -23,9 +45,20 @@ from (values
  ('66200000-0000-4000-8000-000000000014'::uuid,'Synthetic unrelated old fixture','2026-01-02 10:00+00'::timestamptz,'Europe/London')
 ) f(id,title,stamp,zone);
 
+do $$
+begin
+  if to_regclass('app_private.admission') is not null then
+    delete from auth.sessions where id='66200000-0000-4000-8000-000000000001';
+    begin
+      perform competition_private.begin_championship_work('66200000-0000-4000-8000-000000000001','Synthetic signed-out operator');
+      raise exception 'A signed-out central operator was authorised';
+    exception when insufficient_privilege then null; end;
+    insert into auth.sessions(id,user_id) values ('66200000-0000-4000-8000-000000000001','66200000-0000-4000-8000-000000000001');
+  end if;
+end $$;
 select competition_private.begin_championship_work('66200000-0000-4000-8000-000000000001','Synthetic operator checks');
 set local role authenticated;
-select set_config('request.jwt.claim.sub','66200000-0000-4000-8000-000000000001',true);
+select pg_temp.championship_test_user('66200000-0000-4000-8000-000000000001');
 do $$
 declare au uuid; uk uuid; cat uuid; qual uuid; final uuid; a uuid; b uuid; c uuid;
         ea uuid; eb uuid; ec uuid; route uuid; report jsonb; revision_id uuid; again uuid; run uuid;
@@ -146,7 +179,7 @@ begin
   exception when insufficient_privilege then null; end;
 end;
 $$;
-select set_config('request.jwt.claim.sub','66200000-0000-4000-8000-000000000002',true);
+select pg_temp.championship_test_user('66200000-0000-4000-8000-000000000002');
 do $$
 declare au uuid:=current_setting('test.championship_au')::uuid;
         uk uuid:=current_setting('test.championship_uk')::uuid;
@@ -161,7 +194,7 @@ begin
 end;
 $$;
 set local role anon;
-select set_config('request.jwt.claim.sub','',true);
+select pg_temp.championship_test_user(null);
 do $$
 begin
   if (select count(*) from public.championship_editions where organiser='Fixture QA')<>1 then raise exception 'A championship draft escaped RLS'; end if;

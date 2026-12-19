@@ -23,10 +23,4 @@ Northern Fours and North & Scotland retain their existing calculators and publis
 
 ## Evidence and device acceptance
 
-The isolated rehearsal used synthetic fixtures, genuine test Auth accounts and simultaneous HTTP requests from separate clients. Resuming a device, switching networks and closing the app still require acceptance on signed iOS and Android.
-
-1. Open the same synthetic live fixture on two devices as different authorised scorekeepers. Save a different score on each. Check one succeeds and the other keeps its draft and shows a conflict. Compare the score on a third viewing session.
-2. While a draft is open, go into aeroplane mode and try to save. Restore connectivity and retry the same save. Check that an uncertain response never produces a second revision or a duplicate result. Confirm what happens when the app is backgrounded, forcibly closed or signed out.
-3. Revoke the scorer's session during a match. Check that the old session cannot submit or retry. Sign in with an eligible account and reload the match. Verify a fixture edit or scorekeeper assignment from another device also makes an older draft stale.
-4. Submit a synthetic manual final, then correct and reopen it as a fixture manager with a reason. Confirm the scorekeeper cannot amend or reopen that final. Verify the old result, fixture, report and attachments remain in the appropriate history or fixture view.
-5. For a synthetic automatic round, enter live scores and check totals remain unchanged. Then publish through the structured result editor, retry the publication, amend it and reverse it through that same workflow. Check the fixture display and the league totals after each action. Check an ordinary championship meeting follows its own official workflow.
+The isolated rehearsal used synthetic fixtures, genuine Auth accounts and simultaneous HTTP requests from separate clients. Use the [ordered signed-device plan](SIGNED_DEVICE_ACCEPTANCE.md), especially steps 3 to 5, for network switching, background recovery and official results on iOS and Android.

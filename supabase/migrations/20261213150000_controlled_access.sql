@@ -120,6 +120,35 @@ begin
  end loop;
 end $$;
 
+-- The restricted database operator runs with the named admin's live Auth
+-- session. Supplying only a subject no longer satisfies the shared gate.
+create or replace function competition_private.begin_championship_work(p_actor uuid,p_reason text)
+returns void language plpgsql security invoker set search_path='' as $$
+declare active_session uuid;
+begin
+  if session_user <> 'postgres' or current_user <> 'postgres' or p_actor is null
+     or coalesce(length(btrim(p_reason)),0) not between 8 and 300 then
+    raise exception using errcode='42501',message='A named central operator and work reference are required';
+  end if;
+  select id into active_session from auth.sessions
+  where user_id=p_actor and (not_after is null or not_after>now())
+  order by created_at desc nulls last,id limit 1;
+  if active_session is null then
+    raise exception using errcode='42501',message='The named central operator must have an active app session';
+  end if;
+  perform set_config('request.jwt.claim.sub',p_actor::text,true);
+  perform set_config('request.jwt.claims',jsonb_build_object('sub',p_actor,'session_id',active_session)::text,true);
+  if public.is_app_admin() is not true then
+    raise exception using errcode='42501',message='Invalid central operator';
+  end if;
+  perform set_config('sth.championship_operator',p_actor::text,true);
+  insert into public.audit_logs(actor_id,actor_name,action,entity_type,entity_id,details)
+    values(p_actor,'Central operator','begin_championship_work','championship_session',txid_current()::text,btrim(p_reason));
+end;
+$$;
+revoke all on function competition_private.begin_championship_work(uuid,text)
+  from public,anon,authenticated,service_role;
+
 create function app_private.can_see_member(who uuid, club uuid) returns boolean
  language sql stable security definer set search_path='' as $$
  select who=auth.uid() or (app_private.my_band()='adult' and app_private.marketplace_interaction_allowed(who)

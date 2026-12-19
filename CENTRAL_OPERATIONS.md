@@ -4,7 +4,7 @@ Use only project `djinsuxoqmbuxorfiqzd`. Organisers can use Matches → Submit c
 
 ## Operator session
 
-The runnable [transaction example](supabase/audits/championship-management.sql) is a synthetic exercise. Keep its rollback. For actual isolated work, use a private, access-controlled postgres session with the authorised operator's own verified Global Admin profile ID and non-sensitive work reference. Never share the database login. The database operator is trusted to supply their own ID. This is attribution by the operator, without independent person-to-profile attestation. Reconcile references against access logs. Never put database credentials or operator functions in a client.
+The runnable [transaction example](supabase/audits/championship-management.sql) is a synthetic exercise. Keep its rollback. For actual isolated work, use a private, access-controlled postgres session with the authorised operator's own verified Global Admin profile ID and non-sensitive work reference. Never share the database login. The named Global Admin must have an active Auth session and eligible adult access before opening the transaction. Sign in to the isolated app first. The private operator function binds the current session internally, so the operator supplies the ID and work reference only. The database operator is trusted to supply their own ID. This is attribution by the operator, without independent person-to-profile attestation. Reconcile references against access logs. Never put database credentials or operator functions in a client.
 
 ```sql
 begin;
