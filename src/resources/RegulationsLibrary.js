@@ -17,7 +17,7 @@ async function openDocument(item) {
   catch { Alert.alert('Could not open this source', 'Check your connection or try the official source later.'); }
 }
 
-export default function RegulationsLibrary({ leagues, styles, brand, SearchPicker }) {
+export default function RegulationsLibrary({ leagues, styles, brand, SearchPicker, refreshToken }) {
   const [documents,setDocuments] = useState([]);
   const [associations,setAssociations] = useState([]);
   const [search,setSearch] = useState('');
@@ -41,7 +41,7 @@ export default function RegulationsLibrary({ leagues, styles, brand, SearchPicke
       setLoading(false);
     });
     return () => { active = false; };
-  }, [revision]);
+  }, [revision,refreshToken]);
   const regionOptions = [...new Set(documents.filter(d => !country || d.country_code === country).map(d=>d.region).filter(Boolean))];
   const countryOptions = [...new Set(documents.map(d=>d.country_code).filter(Boolean))];
   const leagueOptions = leagues.map(item=>({id:item.id,label:item.name}));
