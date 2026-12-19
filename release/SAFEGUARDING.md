@@ -1,5 +1,7 @@
 # Safeguarding and moderation · working procedure
 
+**Current direction, 13 December** · [Controlled production beta](CONTROLLED_BETA.md) and [safety drafts](CONTROLLED_SAFETY.md) supersede conflicting earlier instructions below. [Evidence and open gates](CONTROLLED_EVIDENCE.md). No distribution.
+
 [13 December proposal and adult admission gates](JUNIOR_PROPOSAL.md). The signed-device exercise below is deferred to release engineering. The only owner checks now requested are [these two](PRIVACY_SPOT_CHECK.md).
 
 ## Admission decision

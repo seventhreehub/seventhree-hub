@@ -11,7 +11,7 @@ function fixture() {
   const calls: string[] = [];
   const files: Record<string, { id: string | null; name: string }[]> = {
     [pub]: Array.from({ length: LIST_LIMIT + 1 }, (_, i) => entry(`image-${i}.jpg`)),
-    [priv]: [entry('club.photo.jpg')],
+    [priv]: [entry('club.photo.jpg')], 'reviewed-photos': [entry('review.jpg')],
   };
   const io = {
     protectedFixture: async () => false,
@@ -40,11 +40,11 @@ test('protected fixture prevents all storage and account mutations', async () =>
   assert.deepEqual(calls, []);
 });
 
-test('all batches in both buckets are verified empty before data scrub and login deletion', async () => {
+test('all batches in all three buckets are verified empty before data scrub and login deletion', async () => {
   const { io, calls, files } = fixture();
   assert.equal(await completeDeletion(uid, io), 'deleted');
-  assert.deepEqual(calls, [`remove:${pub}:100`, `remove:${pub}:1`, `remove:${priv}:1`, 'scrub', 'deleteLogin']);
-  assert.deepEqual(files, { [pub]: [], [priv]: [] });
+  assert.deepEqual(calls, [`remove:${pub}:100`, `remove:${pub}:1`, `remove:${priv}:1`, 'remove:reviewed-photos:1', 'scrub', 'deleteLogin']);
+  assert.deepEqual(files, { [pub]: [], [priv]: [], 'reviewed-photos': [] });
 });
 
 test('list error stops deletion and preserves login', async () => {
@@ -65,7 +65,7 @@ test('remove error preserves login and later retry resumes remaining cleanup', a
   assert.deepEqual(calls, [`remove:${pub}:100`, `remove:${pub}:1`]);
   io.remove = remove;
   assert.equal(await completeDeletion(uid, io), 'deleted');
-  assert.deepEqual(calls.slice(2), [`remove:${priv}:1`, 'scrub', 'deleteLogin']);
+  assert.deepEqual(calls.slice(2), [`remove:${priv}:1`, 'remove:reviewed-photos:1', 'scrub', 'deleteLogin']);
 });
 
 test('silent no-op, unsafe folder and scrub failure do not delete login', async () => {
@@ -81,4 +81,23 @@ test('silent no-op, unsafe folder and scrub failure do not delete login', async 
   scrub.io.scrub = async () => { throw new Error('scrub failed'); };
   await assert.rejects(completeDeletion(uid, scrub.io), /scrub failed/);
   assert.ok(!scrub.calls.includes('deleteLogin'));
+});
+
+test('an in-flight upload stops deletion before Storage changes and a retry is safe', async () => {
+  const { calls, io } = fixture();
+  let pending = true;
+  const protectedFixture = io.protectedFixture;
+  const guarded = {
+    ...io, protectedFixture,
+    freezeMedia: async () => {
+      calls.push('freeze');
+      if (pending) throw new Error('upload still finishing');
+    },
+  };
+  await assert.rejects(completeDeletion(uid, guarded), /upload still finishing/);
+  assert.deepEqual(calls, ['freeze']);
+  pending = false;
+  assert.equal(await completeDeletion(uid, guarded), 'deleted');
+  assert.deepEqual(calls, ['freeze', 'freeze', `remove:${pub}:100`, `remove:${pub}:1`,
+    `remove:${priv}:1`, 'remove:reviewed-photos:1', 'scrub', 'deleteLogin']);
 });

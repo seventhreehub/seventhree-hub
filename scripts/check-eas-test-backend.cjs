@@ -1,6 +1,7 @@
 const { Buffer } = require('node:buffer');
 const { statSync } = require('node:fs');
 
+const PHASE3_PROJECT_REF = 'djinsuxoqmbuxorfiqzd';
 const PRODUCTION_PROJECT_REF = 'iluasrnckksqpabfhgyg';
 const PRODUCTION_PROJECT_URL = `https://${PRODUCTION_PROJECT_REF}.supabase.co`;
 
@@ -46,14 +47,14 @@ if ((buildProfile === 'production' || isLiveBuild) && process.env.SEVENTHREE_PHA
   if (!isolatedBuild) {
     console.error('Enable the isolated app configuration for this Phase 3 build.');
     process.exitCode = 1;
-  } else if (!/^[a-z0-9]{20}$/.test(ref) || ref === PRODUCTION_PROJECT_REF) {
-    console.error('Set SEVENTHREE_TEST_SUPABASE_REF to the isolated Supabase project reference.');
+  } else if (ref !== PHASE3_PROJECT_REF) {
+    console.error('Use the SevenThree Hub Phase 3 Test project reference.');
     process.exitCode = 1;
   } else if (url !== `https://${ref}.supabase.co`) {
     console.error('Set EXPO_PUBLIC_PHASE3_SUPABASE_URL to the HTTPS base URL of the isolated project.');
     process.exitCode = 1;
-  } else if (!isPublicKey(key, ref)) {
-    console.error('Use the isolated project’s publishable or legacy anon key.');
+  } else if (!/^sb_publishable_[A-Za-z0-9_-]+$/.test(key)) {
+    console.error('Use the isolated project’s publishable key.');
     process.exitCode = 1;
   } else if (androidSmokeBuild && platform !== 'android') {
     console.error('The Phase 3 smoke build is only for Android.');

@@ -1,4 +1,4 @@
-const BUCKETS = ['discussion-photos', 'club-discussion-photos'];
+const BUCKETS = ['discussion-photos', 'club-discussion-photos', 'reviewed-photos'];
 export const LIST_LIMIT = 100;
 const MAX_BATCHES = 20;
 type FileEntry = { id: string | null; name: string };
@@ -7,6 +7,7 @@ type Cleanup = {
   list: (bucket: string) => Promise<FileEntry[]>;
   remove: (bucket: string, paths: string[]) => Promise<void>;
   protectedFixture: () => Promise<boolean>;
+  freezeMedia?: () => Promise<void>;
   scrub: () => Promise<void>;
   deleteLogin: () => Promise<void>;
 };
@@ -34,6 +35,7 @@ function filePaths(files: FileEntry[], uid: string): string[] {
 
 export async function completeDeletion(uid: string, io: Cleanup): Promise<'deleted' | 'protected-fixture'> {
   if (await io.protectedFixture()) return 'protected-fixture';
+  await io.freezeMedia?.();
 
   for (const bucket of BUCKETS) {
     let previous = new Set<string>();
@@ -49,7 +51,7 @@ export async function completeDeletion(uid: string, io: Cleanup): Promise<'delet
     }
   }
 
-  // Don't scrub database data or remove the login until both buckets verify
+  // Don't scrub database data or remove the login until all buckets verify
   // empty. A partially completed Storage deletion can safely be retried.
   for (const bucket of BUCKETS) {
     if ((await io.list(bucket)).length) throw new Error('Account photos remain.');

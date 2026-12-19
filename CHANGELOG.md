@@ -1,5 +1,14 @@
 # SevenThree Hub development changelog
 
+## Android acceptance update · 13 December 2026
+
+Android emulator acceptance (13 Dec 2026): 35/35 on application baseline `0cf2fb7` (#21), QA commit `a0ce1030beca8baf0d27179bc98006980aa89d96`; [Android CI](https://github.com/seventhreehub/seventhree-hub/actions/runs/49163090004) and [Checks](https://github.com/seventhreehub/seventhree-hub/actions/runs/49163090041) both independently confirmed successful. Owner handover reports 11 guest, 6 sign-in, 6 sign-out, 7 member and 5 role checks; 72 regression, 20 Expo Doctor, 6 deletion checks. Emulator is not physical-device acceptance. #23 matching schema rollback rehearsal reported passed, not persistently applied; native #23 acceptance remains open. Investigate private image removal latency; physical YouTube signed-out playback, Instagram close overlap, fullscreen/audio, camera/picker, signed builds and approved push remain open. Retain QA infrastructure after review, monitor free quota, remove temporary QA secret and rotate credentials after use (removal unconfirmed). Offline access and desktop Administration Centre deferred. External beta is genuine production soft launch with invited adults, not fictional data; junior activation separately gated. Owner privacy #21 19/19 already closed.
+
+
+## Controlled admission candidate · 13 December 2026
+
+- Closed the two owner privacy checks. Drafted invitation-only real-data rollout and restricted age bands. Added diagnostics, admission and moderation controls, private media candidate and transaction-only coverage. Junior access remains off. No rollout.
+
 ## 13 December 2026 · release documentation only
 
 - Recorded owner verification scope, isolated Advisor triage, refreshed guidance and proposed 13–17 safeguards. No runtime, package, policy or production changes.

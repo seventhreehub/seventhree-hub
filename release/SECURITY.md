@@ -1,5 +1,7 @@
 # Isolated security review · 12 December 2026
 
+**Current direction, 13 December** · [Controlled production beta](CONTROLLED_BETA.md) and [safety drafts](CONTROLLED_SAFETY.md) supersede conflicting earlier instructions below. [Evidence and open gates](CONTROLLED_EVIDENCE.md). No distribution.
+
 [13 December follow-up](ADVISOR_REVIEW.md) supersedes the scan counts below. Owner rights remain under review.
 
 Scope is the mobile client, its package lock and Phase 3 project djinsuxoqmbuxorfiqzd. No production inspection or changes. The accepted a708b0dd client remains on #19. This candidate changes only blocking behaviour in the client and database. Prior acceptance does not cover the patch.

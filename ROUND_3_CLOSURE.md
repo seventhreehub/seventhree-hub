@@ -1,5 +1,10 @@
 # Round 3 closure · 12 December 2026
 
+## Android acceptance update · 13 December 2026
+
+Android emulator acceptance (13 Dec 2026): 35/35 on application baseline `0cf2fb7` (#21), QA commit `a0ce1030beca8baf0d27179bc98006980aa89d96`; [Android CI](https://github.com/seventhreehub/seventhree-hub/actions/runs/49163090004) and [Checks](https://github.com/seventhreehub/seventhree-hub/actions/runs/49163090041) both independently confirmed successful. Owner handover reports 11 guest, 6 sign-in, 6 sign-out, 7 member and 5 role checks; 72 regression, 20 Expo Doctor, 6 deletion checks. Emulator is not physical-device acceptance. #23 matching schema rollback rehearsal reported passed, not persistently applied; native #23 acceptance remains open. Investigate private image removal latency; physical YouTube signed-out playback, Instagram close overlap, fullscreen/audio, camera/picker, signed builds and approved push remain open. Retain QA infrastructure after review, monitor free quota, remove temporary QA secret and rotate credentials after use (removal unconfirmed). Offline access and desktop Administration Centre deferred. External beta is genuine production soft launch with invited adults, not fictional data; junior activation separately gated. Owner privacy #21 19/19 already closed.
+
+
 Draft `fix/round-3-final-remediation` stacked on [#18](https://github.com/seventhreehub/seventhree-hub/pull/18). Owner-tested parent `e81896c49dc65c97cc929536127587a819de8599`. Phase 3 only. The previous championship editor instructions and contingency are retired. [Archived iPhone check](FINAL_IPHONE_CHECK.md) · [Central procedures](CENTRAL_OPERATIONS.md) · [Separate release gates](RELEASE_READINESS.md).
 
 ## Acceptance matrix

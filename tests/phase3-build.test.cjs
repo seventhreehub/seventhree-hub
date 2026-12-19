@@ -35,12 +35,16 @@ test('Phase 3 internal builds accept only the configured test backend', () => {
   assert.equal(profile.environment, 'preview');
   assert.equal(build[profile.extends].distribution, 'internal');
   assert.equal(preflight().status, 0);
-  assert.equal(preflight({ EXPO_PUBLIC_PHASE3_SUPABASE_ANON_KEY: fixtureJwt('anon', stageRef) }).status, 0);
+  assert.equal(preflight({ EXPO_PUBLIC_PHASE3_SUPABASE_ANON_KEY: fixtureJwt('anon', stageRef) }).status, 1);
 
   for (const [label, overrides] of [
     ['missing isolation switch', { EXPO_PUBLIC_PHASE3_TEST: '' }],
     ['missing test URL', { EXPO_PUBLIC_PHASE3_SUPABASE_URL: '' }],
     ['live URL', { EXPO_PUBLIC_PHASE3_SUPABASE_URL: `https://${liveRef}.supabase.co` }],
+    ['different isolated project', {
+      SEVENTHREE_TEST_SUPABASE_REF: 'aaaaaaaaaaaaaaaaaaaa',
+      EXPO_PUBLIC_PHASE3_SUPABASE_URL: 'https://aaaaaaaaaaaaaaaaaaaa.supabase.co',
+    }],
     ['live reference', {
       SEVENTHREE_TEST_SUPABASE_REF: liveRef,
       EXPO_PUBLIC_PHASE3_SUPABASE_URL: `https://${liveRef}.supabase.co`,

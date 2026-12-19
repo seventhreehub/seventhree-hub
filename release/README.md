@@ -1,5 +1,7 @@
 # External beta preparation · 12 December 2026
 
+**Current direction, 13 December** · [Controlled production beta](CONTROLLED_BETA.md) and [safety drafts](CONTROLLED_SAFETY.md) supersede conflicting earlier instructions below. [Evidence and open gates](CONTROLLED_EVIDENCE.md). No distribution.
+
 ## 13 December update · distribution held
 
 [Two iPhone checks](PRIVACY_SPOT_CHECK.md) · [Safeguarding decision](JUNIOR_PROPOSAL.md) · [Advisor review](ADVISOR_REVIEW.md) · [Regulatory evidence](SOURCES.md). These supersede earlier admission, scan and source availability notes. Use only the two checks for owner verification.
