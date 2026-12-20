@@ -25,3 +25,14 @@ This combined round supersedes the mobile checklists in CLUB_ADMINISTRATION and 
 10. **Close the round.** Record evidence against the release matrix. Reconcile any pending local submissions before rolling back the candidate client or removing it. Remove only the synthetic roster, test content and device bindings by exact ID. Re-run preflight counts and retain the sanitized results.
 
 [Integrated release matrix and deployment procedure](INTEGRATED_RELEASE_CANDIDATE.md)
+
+## Visual checks during the ordered round (1.0.0)
+
+Use the same synthetic records throughout. Capture Home, Match Centre, live details, standings, championships, Club Hub, Marketplace, Featured, sign-in and settings in dark and light modes. Compare with equivalent 8ff4d59 captures where available. Record unavailable comparisons explicitly. Use only authorised media. Keep OS overlays, personal data and credentials out of evidence.
+
+- [ ] During sign-in and recovery, enlarge text and show the keyboard. Reach every field, error, submit and dismiss action. Change System appearance in settings and check the dock, More menu, dialogs and glass with transparency reduced.
+- [ ] On a narrow phone and at large text, read Home shortcuts, announcements, long international club names, crests and track/local dates. Check dock wrapping, selected labels, focus order and independent actions with VoiceOver and TalkBack.
+- [ ] Open individual, two-team and multi-team matches. Distinguish live provisional, offline draft, pending, conflict and final states. Observe one remote score change with and without Reduce Motion. Check sharing, availability, photos, reports and scoring fields without losing keyboard focus.
+- [ ] Switch competition and season. Compare fractional points, tied positions, played and race points to approved data. Follow championship routes, provisional qualifiers and final results without relying on colour.
+- [ ] Check Club Hub membership queues, roles, sessions and notices. Inspect News, Featured, original posts, replies, photos and moderation controls at the appropriate access level.
+- [ ] Exercise loading, empty, stale and failed reads, then reconnect. Scroll a long Marketplace page, open a gallery and check separate open, share and sold targets. Check session changes clear restricted views. Record visible stalls, clipped text, extra image loads, repeated haptics or persistent motion as defects.

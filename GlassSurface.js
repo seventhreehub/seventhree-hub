@@ -43,7 +43,7 @@ export function GlassBackdrop({enabled,blurTarget,radius=28}){
   const fill=[StyleSheet.absoluteFillObject,{borderRadius:radius,overflow:'hidden'}];
   return <View pointerEvents="none" style={fill}>
     <View style={[StyleSheet.absoluteFillObject,{backgroundColor:enabled&&(native||blur)?BRAND.dockBase:BRAND.dockFill}]}/>
-    {native?<GlassView colorScheme={mode} glassEffectStyle="regular" style={fill}/>:blur?<BlurView tint={mode} intensity={65} blurTarget={blurTarget} blurMethod="dimezisBlurViewSdk31Plus" style={fill}/>:null}
+    {native?<GlassView colorScheme={mode} glassEffectStyle="regular" style={fill}/>:blur?<BlurView tint={mode} intensity={72} blurTarget={blurTarget} blurMethod="dimezisBlurViewSdk31Plus" style={fill}/>:null}
     {enabled&&(native||blur)&&<View style={[StyleSheet.absoluteFillObject,{backgroundColor:BRAND.dockOverlay}]}/>}
   </View>;
 }

@@ -50,7 +50,7 @@ export function ChampionshipCard({ edition, meetings, events, open, styles }) {
   const dates = edition.starts_on===edition.ends_on ? dateLabel(edition.starts_on) :
     dateLabel(edition.starts_on)+' to '+dateLabel(edition.ends_on);
   const status = fixtures.some(event=>event.is_live) ? 'Live' : 'Championship';
-  return <TouchableOpacity accessibilityRole="button" style={styles.card} onPress={()=>open(edition.id)}>
+  return <TouchableOpacity accessibilityRole="button" style={[styles.card,styles.featureCard,{gap:6}]} onPress={()=>open(edition.id)}>
     <Text style={styles.cardTag}>{status}</Text>
     <Text style={styles.cardTitle}>{edition.name}</Text>
     <Text style={styles.cardSub}>{[dates,venues.join(', ')].filter(Boolean).join(' · ')}</Text>
@@ -123,7 +123,7 @@ export default function ChampionshipHub({ id, userId, nowMs, close, openFixture,
   function meetingLink(m) {
     if (!m?.fixture) return null;
     const time = fixtureDisplay(m.fixture);
-    return <TouchableOpacity key={m.id} accessibilityRole="button" style={styles.adminMemberBox} onPress={()=>openFixture(m.fixture)}>
+    return <TouchableOpacity key={m.id} accessibilityRole="button" style={styles.sectionRow} onPress={()=>openFixture(m.fixture)}>
       <Text style={styles.cardTitle}>{m.fixture.title}</Text>
       <Text style={styles.cardSub}>{[m.group_name,m.fixture.venue,scheduleStatus(m,m.fixture,versions.has(m.id),nowMs)].filter(Boolean).join(' · ')}</Text>
       <Text style={styles.cardSub}>{time.track ? 'Track time · '+time.track : time.compact}</Text>
@@ -142,7 +142,7 @@ export default function ChampionshipHub({ id, userId, nowMs, close, openFixture,
       <Text style={styles.backBtnText}>{error} Tap to retry.</Text>
     </TouchableOpacity>}
     {edition && <>
-      <View style={styles.card}>
+      <View style={[styles.card,styles.featureCard]}>
         <Text accessibilityRole="header" style={styles.sectionTitle}>{edition.name}</Text>
         <Text style={styles.cardSub}>{edition.season} · {edition.organiser} · {edition.status}</Text>
         <Text style={styles.cardSub}>{edition.starts_on}{edition.ends_on!==edition.starts_on?' to '+edition.ends_on:''}</Text>
@@ -189,16 +189,17 @@ export default function ChampionshipHub({ id, userId, nowMs, close, openFixture,
         footer:'Confirmed draw',
       }}/>}
       {view==='Progression' && stages.map(stage=><View key={stage.id} style={styles.card}>
-        <Text accessibilityRole="header" style={styles.cardTitle}>{stage.stage_no}. {stage.title}</Text>
+        <Text style={styles.cardTag}>STAGE {stage.stage_no}</Text>
+        <Text accessibilityRole="header" style={styles.cardTitle}>{stage.title}</Text>
         {matches.filter(m=>m.stage_id===stage.id).map(meetingLink)}
         {(data.routes || []).filter(r=>r.target_stage_id===stage.id).map(r=>{
           const sources = (data.route_sources || []).filter(s=>s.route_id===r.id).map(s=>matches.find(m=>m.id===s.source_meeting_id)?.fixture?.title).filter(Boolean);
           const confirmed = (data.qualifiers || []).filter(q=>q.route_id===r.id);
-          return <View key={r.id} style={styles.adminMemberBox}>
+          return <View key={r.id} style={[styles.sectionRow,{paddingLeft:12,borderLeftWidth:3,borderLeftColor:brand.accent}]}>
             <Text style={styles.cardTitle}>{r.title}</Text>
             <Text style={styles.cardSub}>{routeMethods[r.method]} · {r.places} {r.places===1?'place':'places'}</Text>
             {!!sources.length && <Text style={styles.cardSub}>From {sources.join(', ')}</Text>}
-            <Text style={styles.cardSub}>{confirmed.length ? 'Confirmed · '+confirmed.map(q=>entries.get(q.entry_id)).join(', ') : 'Qualification awaiting confirmation'}</Text>
+            <Text style={styles.byline}>{confirmed.length ? 'Confirmed · '+confirmed.map(q=>entries.get(q.entry_id)).join(', ') : 'Qualification awaiting confirmation'}</Text>
           </View>;
         })}
       </View>)}
@@ -221,10 +222,12 @@ export default function ChampionshipHub({ id, userId, nowMs, close, openFixture,
           .sort((a,b)=>(a.finishing_position ?? 1000)-(b.finishing_position ?? 1000));
         return <View key={m.id} style={styles.card}>
           <Text accessibilityRole="header" style={styles.cardTitle}>{m.fixture?.title || m.group_name || 'Meeting'}</Text>
-          <Text style={styles.cardSub}>{scheduleStatus(m,m.fixture,!!official,nowMs)}</Text>
-          {rows.map(r=><Text key={r.entry_id} style={styles.postBody}>
-            {[r.finishing_position,entries.get(r.entry_id),r.points==null?r.outcome:r.points+' pts'].filter(x=>x!==null).join(' · ')}
-          </Text>)}
+          <Text style={styles.byline}>{scheduleStatus(m,m.fixture,!!official,nowMs)}</Text>
+          {rows.map(r=><View key={r.entry_id} accessible style={[styles.sectionRow,styles.rowBetween,{flexWrap:'wrap'}]}>
+            {r.finishing_position!=null && <Text style={styles.tableNumber}>{r.finishing_position}.</Text>}
+            <Text style={[styles.membershipClub,{flexGrow:1,flexBasis:140}]}>{entries.get(r.entry_id)}</Text>
+            <Text style={[styles.tablePoints,{flexShrink:1}]}>{r.points==null?r.outcome:r.points+' pts'}</Text>
+          </View>)}
           {official && <ResultsExports styles={styles} brand={brand} report={{
             title:m.fixture?.title || edition.name,subtitle:'Official championship result · '+(category?.title || edition.season),
             columns:['Position','Entry','Points','Outcome'],rows:rows.map(r=>[r.finishing_position,entries.get(r.entry_id),r.points,r.outcome]),

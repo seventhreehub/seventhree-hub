@@ -30,8 +30,8 @@ function Photo({asset,review,reason,refresh,report,official=false,caseTicket}){
   if(error)return Alert.alert('Decision refused','Check the reason and current permissions.');
   refresh();
  }
- return <View style={styles.card}>
-  {source?<Image source={{uri:source}} resizeMode="contain" style={{height:240}} accessibilityLabel="Club sport photograph"/>:
+ return <View style={styles.sectionRow}>
+  {source?<Image source={{uri:source}} resizeMode="contain" style={{height:240,borderRadius:10}} accessibilityLabel={official?'Fixture photograph or scoresheet':'Community photograph'}/>:
    <Text style={styles.cardSub}>Photo unavailable or expired. Reopen to refresh.</Text>}
   {official&&source&&<>
    <TouchableOpacity accessibilityRole="button" style={styles.backBtn} onPress={()=>setZoom(1)}>

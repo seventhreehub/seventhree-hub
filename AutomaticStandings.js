@@ -1,3 +1,4 @@
+import {StandingsHeader, StandingsLine, useStandingsLayout} from './StandingsTable';
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Modal, Platform, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { supabase } from './supabase';
@@ -84,8 +85,9 @@ function requestId() {
   });
 }
 
-export function AutomaticSeason({ styles, season, league, year, canManage }) {
+export function AutomaticSeason({ logoForRow, styles, season, league, year, canManage }) {
   const [rows, setRows] = useState([]);
+  const layout = useStandingsLayout(rows);
   const [loadError, setLoadError] = useState('');
   const [loading, setLoading] = useState(!!season?.automatic);
   const [adjustment, setAdjustment] = useState(null);
@@ -154,12 +156,13 @@ export function AutomaticSeason({ styles, season, league, year, canManage }) {
       ))}
     </View>}
     {season?.automatic && <View style={styles.card}>
-      <Text style={styles.cardTag}>{year} SEASON · {league.name.toUpperCase()}</Text>
-      <Text style={styles.cardSub}>{loading ? 'Loading standings…' : loadError || 'Played · Race points · League points'}</Text>
+      <Text style={styles.cardTag}>{year} SEASON</Text>
+      <Text accessibilityRole="header" style={styles.cardTitle}>{league.name}</Text>
+      {(loading || loadError) && <Text accessibilityLiveRegion="polite" style={styles.cardSub}>{loading ? 'Loading standings…' : loadError}</Text>}
+      {rows.length > 0 && <StandingsHeader layout={layout}/>}
       {rows.map(row => (
-        <View key={row.id} style={{ paddingVertical: 8 }}>
-          <Text style={styles.membershipClub}>{row.position}. {row.team_name}</Text>
-          <Text style={styles.cardSub}>{row.played} played · {row.race_points} race · {row.league_points} league</Text>
+        <View key={row.id} style={styles.sectionRow}>
+          <StandingsLine row={row} position={row.position} layout={layout} logoUrl={logoForRow(row)}/>
           <Text style={styles.cardSub}>
             {row.calculated_points} calculated{row.adjustment_points ? ` · ${row.adjustment_points} adjustment` : ''}
           </Text>

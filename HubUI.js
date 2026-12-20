@@ -1,3 +1,4 @@
+import {compactSportsLayout, scoreCaption} from './src/sportsPresentation.mjs';
 import {dockColumns,minimumTouchTarget} from './src/mobileQuality.mjs';
 import { fixtureDisplay } from './fixtureTimes.mjs';
 import React,{useEffect,useState} from 'react';
@@ -66,9 +67,9 @@ function DockTab({item,wrap,active,onPress,reduceMotion,showClubRequests=false})
   useEffect(()=>()=>scale.stopAnimation(),[scale]);
   return <Pressable accessibilityRole="tab" accessibilityLabel={showClubRequests?'Clubs, join requests awaiting review':item.label} accessibilityState={{selected:active}} onPress={onPress} onPressIn={()=>press(0.92)} onPressOut={()=>press(1)} style={({pressed})=>[s.tab,wrap&&{flexBasis:'33.333%'},wrap&&active&&{backgroundColor:BRAND.selected,borderRadius:19},{opacity:pressed?0.76:1}]}>
     <Animated.View style={{alignItems:'center',gap:4,transform:[{scale}]}}>
-      <HubIcon name={item.icon} color={active?BRAND.accent:BRAND.muted} size={22}/>
+      <HubIcon name={item.icon} color={active?BRAND.white:BRAND.muted} size={22}/>
       {showClubRequests&&<ClubNotificationDot inDock/>}
-      <Text style={[s.tabLabel,active&&{color:BRAND.accent}]}>{item.label}</Text>
+      <Text style={[s.tabLabel,active&&{color:BRAND.white,fontWeight:'900',textDecorationLine:'underline'}]}>{item.label}</Text>
     </Animated.View>
   </Pressable>;
 }
@@ -76,42 +77,84 @@ export function ClubNotificationDot({inDock=false}){
   const {mode}=useTheme();const {s}=HUB_STYLES[mode];
   return <View accessible={false} pointerEvents="none" style={[s.clubNotificationDot,inDock&&s.dockNotificationDot]}/>;
 }
-const SHORTCUTS=[{key:'standings',icon:'trophy',label:'Standings',sub:'League tables'},{key:'hub',icon:'calendar',label:'Fixtures',sub:'Upcoming racing'},{key:'my_clubs',icon:'clubs',label:'My Clubs',sub:'Your club hub'},{key:'marketplace',icon:'market',label:'Marketplace',sub:'Buy and sell'}];
+const SHORTCUTS=[{key:'standings',icon:'trophy',label:'Standings'},{key:'hub',icon:'calendar',label:'Fixtures'},{key:'my_clubs',icon:'clubs',label:'My Clubs'},{key:'marketplace',icon:'market',label:'Marketplace'}];
 export function ClubBadge({name,logoUrl,size=52,alternate=false}){
   const {BRAND}=useTheme();
   const [failedUri,setFailedUri]=useState(null);
   const initials=(name||'Club').split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase();
   const showLogo=!!logoUrl&&failedUri!==logoUrl;
   return <View accessible={false} style={{width:size,height:size,borderRadius:Math.round(size*0.31),backgroundColor:showLogo?'#FFFFFF':alternate?BRAND.coolBadge:BRAND.warmBadge,borderWidth:1,borderColor:alternate?BRAND.coolBadgeBorder:BRAND.warmBadgeBorder,alignItems:'center',justifyContent:'center',overflow:'hidden'}}>
-    {showLogo?<Image accessibilityIgnoresInvertColors source={{uri:logoUrl}} onError={()=>setFailedUri(logoUrl)} resizeMode="contain" style={{width:size-8,height:size-8}}/>:<Text style={{color:BRAND.white,fontSize:Math.max(11,Math.round(size*0.37)),fontWeight:'900'}}>{initials}</Text>}
+    {showLogo?<Image accessible={false} accessibilityIgnoresInvertColors source={{uri:logoUrl}} onError={()=>setFailedUri(logoUrl)} resizeMode="contain" style={{width:size-8,height:size-8}}/>:<Text accessible={false} maxFontSizeMultiplier={1.2} style={{color:BRAND.white,fontSize:Math.max(11,Math.round(size*0.37)),fontWeight:'900'}}>{initials}</Text>}
   </View>;
 }
-function ClubMark({name,index,logoUrl}){
+function ClubMark({name,index,logoUrl,stacked}){
   const {mode}=useTheme();const {s}=HUB_STYLES[mode];
-  return <View style={s.team}><ClubBadge name={name} logoUrl={logoUrl} alternate={index%2===1}/><Text style={s.teamName} numberOfLines={2}>{name}</Text></View>;
+  return <View style={stacked?s.teamRow:s.team}><ClubBadge name={name} logoUrl={logoUrl} size={stacked?38:56} alternate={index%2===1}/><Text style={[s.teamName,stacked&&{flex:1,textAlign:'left'}]}>{name}</Text></View>;
 }
+function MatchLine({names,logos,stacked,children}) {
+  const {mode}=useTheme();
+  const {s}=HUB_STYLES[mode];
+  const team=index=><ClubMark name={names[index]} index={index} logoUrl={logos[index]} stacked={stacked}/>;
+  return <View style={stacked?s.stackedMatch:s.matchLine}>
+    {stacked && children}
+    {team(0)}
+    {!stacked && children}
+    {team(1)}
+  </View>;
+}
+
+export function ScorePanel({match,reduceMotion=true}) {
+  const {mode,BRAND}=useTheme();
+  const {extra}=HUB_STYLES[mode];
+  return <View style={extra.score}>
+    <Text style={[extra.fixtureComp,match.is_live&&{color:BRAND.green}]}>{scoreCaption(match.is_live,match.result_summary)}</Text>
+    {reduceMotion ? <Text accessibilityLiveRegion="polite" style={extra.scoreText}>{match.result_summary}</Text>
+      : <UpdatedScore match={match} style={extra.scoreText}/>}
+  </View>;
+}
+
+function UpdatedScore({match,style}) {
+  const [opacity]=useState(()=>new Animated.Value(1));
+  const previous=React.useRef({id:match.id,score:match.result_summary});
+  useEffect(()=>{
+    const changed=previous.current.id===match.id && previous.current.score!==match.result_summary;
+    previous.current={id:match.id,score:match.result_summary};
+    if(!changed)return;
+    opacity.setValue(0.72);
+    const animation=Animated.timing(opacity,{toValue:1,duration:200,useNativeDriver:true});
+    animation.start();
+    return ()=>animation.stop();
+  },[match.id,match.result_summary,opacity]);
+  return <Animated.Text accessibilityLiveRegion="polite" style={[style,{opacity}]}>{match.result_summary}</Animated.Text>;
+}
+
 export function HomeDashboard({viewerZone,guest,name,match,matchNames,matchLogos=[],hasInterests,latestNews,newsState,announcements,availabilityCount=0,navigate,openMatch,hapticsEnabled}){
   const {BRAND,mode}=useTheme();const {s}=HUB_STYLES[mode];
   const display=fixtureDisplay(match,viewerZone);
+  const {width,fontScale}=useWindowDimensions();
+  const stacked=compactSportsLayout(width,fontScale);
   const time=display.time||'TBC';
   const day=display.shortDate||display.compact;
   return <View style={s.dashboard}>
     <View style={s.intro}>
-      <Text style={s.eyebrow}>YOUR CYCLE SPEEDWAY COMMUNITY</Text>
       <Text accessibilityRole="header" style={s.heroTitle}>{guest?'Welcome to the Hub.':name?'Welcome back, '+name.trim().split(/\s+/)[0]+'.':'Welcome back.'}</Text>
-      <Text style={s.body}>Here’s what’s happening in the sport.</Text>
     </View>
     {announcements}
     {availabilityCount>0&&<Pressable accessibilityRole="button" onPress={()=>navigate('hub')} style={({pressed})=>[s.attention,{opacity:pressed?0.7:1}]}><HubIcon name="alert" color={BRAND.accent}/><Text style={[s.shortTitle,{flex:1}]}>{availabilityCount} availability alert{availabilityCount===1?'':'s'}</Text><HubIcon name="arrow" color={BRAND.accent}/></Pressable>}
-    <Pressable accessibilityRole="button" accessibilityLabel={match?'Open next fixture: '+match.title:!guest&&!hasInterests?'Find clubs to follow':'Browse fixtures'} onPress={()=>{selectHaptic(hapticsEnabled);if(match)openMatch();else navigate(!guest&&!hasInterests?'directory':'hub');}} style={({pressed})=>[s.feature,{opacity:pressed?0.78:1}]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={match?['Open fixture',match.title,match.competition,display.compact,match.venue,match.is_live&&'Live provisional',match.is_live&&match.result_summary].filter(Boolean).join(', '):!guest&&!hasInterests?'Find clubs to follow':'Browse fixtures'} onPress={()=>{selectHaptic(hapticsEnabled);if(match)openMatch();else navigate(!guest&&!hasInterests?'directory':'hub');}} style={({pressed})=>[s.feature,{opacity:pressed?0.78:1}]}>
       <View pointerEvents="none" style={s.featureGlow}/>
-      <View style={s.between}><Text style={s.eyebrow}>{guest?'NEXT FIXTURE':'YOUR NEXT FIXTURE'}</Text><HubIcon name="arrow" color={BRAND.accent}/></View>
+      <View style={s.between}><Text style={s.eyebrow}>{match?.is_live?'LIVE · PROVISIONAL':guest?'NEXT FIXTURE':'YOUR NEXT FIXTURE'}</Text><HubIcon name="arrow" color={BRAND.accent}/></View>
       {match?<><Text style={s.caption}>{match.competition||'Cycle Speedway fixture'}</Text>
-      {matchNames.length===2?<View style={s.matchLine}><ClubMark name={matchNames[0]} index={0} logoUrl={matchLogos[0]}/><View style={s.matchClock}><Text style={s.time}>{time}</Text><Text style={s.caption}>{day}</Text></View><ClubMark name={matchNames[1]} index={1} logoUrl={matchLogos[1]}/></View>:<View style={{paddingVertical:15}}><Text style={s.headline}>{match.title||'Upcoming fixture'}</Text><Text style={s.body}>{display.compact}</Text>{matchNames.length>0&&<Text style={s.caption}>{matchNames.join(' / ')}</Text>}</View>}
+      {matchNames.length===2?<MatchLine stacked={stacked} names={matchNames} logos={matchLogos}>
+        <View style={stacked?s.teamRow:s.matchClock}>
+          <Text style={s.time}>{time}</Text><Text style={[s.caption,{flexShrink:1,textAlign:'center'}]}>{day}</Text>
+        </View>
+      </MatchLine>:<View style={{paddingVertical:15}}><Text style={s.headline}>{match.title||'Upcoming fixture'}</Text><Text style={s.body}>{display.compact}</Text>{matchNames.length>0&&<Text style={s.caption}>{matchNames.join(' / ')}</Text>}</View>}
+      {match.is_live&&!!match.result_summary&&<Text style={HUB_STYLES[mode].extra.scoreText}>{match.result_summary}</Text>}
       {match.venue&&<View style={[s.between,{justifyContent:'flex-start',gap:8,borderTopWidth:1,borderTopColor:BRAND.featureBorder,paddingTop:12}]}><HubIcon name="pin" color={BRAND.accent} size={18}/><Text style={[s.caption,{flex:1}]}>{match.venue}</Text></View>}</>:<View style={{paddingVertical:14}}><Text style={s.headline}>{guest?'The next race is on its way.':hasInterests?'No upcoming fixtures for you yet.':'Make the Hub yours.'}</Text><Text style={s.body}>{guest?'Browse the Match Centre for fixtures and results.':hasInterests?'Fixtures for your clubs and followed matches will appear here. Browse the Match Centre for all racing.':'Join a club, follow a club or follow an individual match to see your next fixture here.'}</Text></View>}
     </Pressable>
-    <View style={s.shortcuts}>{SHORTCUTS.map(item=><Pressable accessibilityRole="button" key={item.key} onPress={()=>{selectHaptic(hapticsEnabled);navigate(item.key);}} style={({pressed})=>[s.shortcut,{opacity:pressed?0.75:1}]}>
-      <View style={s.shortIcon}><HubIcon name={item.icon} color={BRAND.accent} size={24}/></View><Text style={s.shortTitle}>{item.label}</Text><Text style={s.caption}>{item.sub}</Text>
+    <View style={s.shortcuts}>{SHORTCUTS.map(item=><Pressable accessibilityRole="button" key={item.key} onPress={()=>{selectHaptic(hapticsEnabled);navigate(item.key);}} style={({pressed})=>[s.shortcut,stacked&&{flexBasis:'100%'},{opacity:pressed?0.75:1}]}>
+      <View style={s.shortIcon}><HubIcon name={item.icon} color={BRAND.accent} size={24}/></View><Text style={s.shortTitle}>{item.label}</Text>
     </Pressable>)}</View>
     <View style={s.between}><Text accessibilityRole="header" style={s.sectionHeading}>Latest news</Text><Pressable accessibilityRole="button" accessibilityLabel="View all news" onPress={()=>navigate('news')} style={{minHeight:minimumTouchTarget,justifyContent:'center',paddingHorizontal:6}}><Text style={s.action}>View all →</Text></Pressable></View>
     {latestNews.length?latestNews.map(post=><Pressable key={post.id} accessibilityRole="button" onPress={()=>navigate('news')} style={({pressed})=>[s.news,{opacity:pressed?0.75:1}]}><View style={s.shortIcon}><HubIcon name="news" color={BRAND.accent}/></View><View style={{flex:1}}><Text style={s.eyebrow}>{(post.category||'News').toUpperCase()}</Text><Text style={s.shortTitle}>{post.title}</Text><Text style={s.caption}>{post.created_at?new Date(post.created_at).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}):''}</Text></View><HubIcon name="arrow" color={BRAND.muted} size={18}/></Pressable>):<View style={s.empty}><Text style={s.shortTitle}>{newsState==='error'?'News unavailable':newsState==='ready'?"You're up to date.":'Loading news…'}</Text><Text style={s.caption}>{newsState==='error'?'Open News to try again.':'New notices for your audience will appear here.'}</Text></View>}
@@ -120,29 +163,30 @@ export function HomeDashboard({viewerZone,guest,name,match,matchNames,matchLogos
 }
 function dashboardStyles(BRAND){return StyleSheet.create({
   dashboard:{gap:14,paddingBottom:12},
-  intro:{paddingTop:8,paddingBottom:8,gap:7},
-  eyebrow:{fontSize:11,fontWeight:'800',letterSpacing:1,color:BRAND.accent},
+  intro:{paddingVertical:4},
+  eyebrow:{flexShrink:1,fontSize:11,fontWeight:'800',letterSpacing:1,color:BRAND.accent},
   heroTitle:{fontSize:31,fontWeight:'800',letterSpacing:-1.2,color:BRAND.white},
   body:{color:BRAND.muted,fontSize:14,lineHeight:20},
-  caption:{color:BRAND.muted,fontSize:12,lineHeight:17},
+  caption:{color:BRAND.muted,fontSize:14,lineHeight:20},
   headline:{color:BRAND.white,fontWeight:'800',fontSize:22,letterSpacing:-0.5},
-  feature:{backgroundColor:BRAND.feature,borderRadius:27,borderWidth:1,borderColor:BRAND.featureBorder,padding:19,gap:8,overflow:'hidden'},
+  feature:{backgroundColor:BRAND.feature,borderRadius:18,borderWidth:1,borderColor:BRAND.featureBorder,padding:19,gap:8,overflow:'hidden'},
   featureGlow:{position:'absolute',top:-85,right:-65,width:210,height:210,borderRadius:105,backgroundColor:'rgba(255,110,50,0.09)'},
-  between:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
+  between:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',justifyContent:'space-between'},
   matchLine:{flexDirection:'row',alignItems:'center',paddingVertical:16,gap:7},
+  teamRow:{flexDirection:'row',alignItems:'center',gap:12},
+  stackedMatch:{paddingVertical:12,gap:10},
+  versus:{color:BRAND.muted,fontSize:16,fontWeight:'600',paddingHorizontal:8},
   team:{flex:1,alignItems:'center',gap:8,minWidth:0},
-  clubMark:{height:52,width:52,borderRadius:18,backgroundColor:BRAND.warmBadge,borderWidth:1,borderColor:BRAND.warmBadgeBorder,alignItems:'center',justifyContent:'center'},
-  clubInitials:{color:BRAND.white,fontSize:20,fontWeight:'900'},
-  teamName:{color:BRAND.white,textAlign:'center',fontSize:13,fontWeight:'700'},
+  teamName:{color:BRAND.white,textAlign:'center',fontSize:15,fontWeight:'700'},
   matchClock:{flex:1,alignItems:'center',gap:4},
   time:{color:BRAND.white,fontSize:25,fontWeight:'800',fontVariant:['tabular-nums']},
   shortcuts:{flexDirection:'row',flexWrap:'wrap',gap:10},
-  shortcut:{flexBasis:'47%',flexGrow:1,minWidth:0,borderRadius:23,backgroundColor:BRAND.surface,borderWidth:1,borderColor:BRAND.border,padding:15,gap:6},
-  shortIcon:{width:43,height:43,borderRadius:15,backgroundColor:BRAND.orangeSoft,alignItems:'center',justifyContent:'center',marginBottom:3},
+  shortcut:{alignItems:'flex-start',flexBasis:'47%',flexGrow:1,minWidth:0,borderRadius:14,backgroundColor:BRAND.surface,borderWidth:1,borderColor:BRAND.border,padding:15,gap:6},
+  shortIcon:{width:36,height:36,borderRadius:10,backgroundColor:BRAND.orangeSoft,alignItems:'center',justifyContent:'center',marginBottom:3},
   shortTitle:{color:BRAND.white,fontSize:16,fontWeight:'700',letterSpacing:-0.2},
-  sectionHeading:{color:BRAND.white,fontSize:22,fontWeight:'800',letterSpacing:-0.5},
+  sectionHeading:{flexShrink:1,color:BRAND.white,fontSize:22,fontWeight:'800',letterSpacing:-0.5},
   action:{color:BRAND.accent,fontWeight:'700',fontSize:14},
-  news:{flexDirection:'row',alignItems:'center',gap:12,backgroundColor:BRAND.surface,borderWidth:1,borderColor:BRAND.border,borderRadius:22,padding:14},
+  news:{flexDirection:'row',alignItems:'center',gap:12,backgroundColor:BRAND.surface,borderWidth:1,borderColor:BRAND.border,borderRadius:14,padding:14},
   empty:{borderRadius:22,backgroundColor:BRAND.surface,borderWidth:1,borderColor:BRAND.border,padding:18,gap:5},
   attention:{flexDirection:'row',alignItems:'center',gap:10,borderRadius:20,padding:15,backgroundColor:BRAND.orangeSoft,borderWidth:1,borderColor:BRAND.featureBorder},
   dockOuter:{position:'absolute',left:12,right:12,paddingBottom:7,paddingTop:4,zIndex:10},
@@ -150,7 +194,7 @@ function dashboardStyles(BRAND){return StyleSheet.create({
   dockRow:{flexDirection:'row',alignItems:'stretch',position:'relative'},
   tab:{flex:1,minHeight:56,minWidth:0,alignItems:'center',justifyContent:'center',paddingHorizontal:1,paddingVertical:5},
   tabActive:{position:'absolute',left:0,top:0,bottom:0,borderRadius:24,backgroundColor:BRAND.dockSelection,borderWidth:1,borderColor:BRAND.dockSelectionBorder},
-  tabLabel:{fontSize:10,fontWeight:'700',color:BRAND.muted,textAlign:'center'},
+  tabLabel:{fontSize:11,fontWeight:'700',color:BRAND.muted,textAlign:'center'},
   clubNotificationDot:{width:8,height:8,borderRadius:4,backgroundColor:BRAND.red},
   dockNotificationDot:{position:'absolute',top:0,left:'50%',marginLeft:9},
 });}
@@ -161,7 +205,6 @@ export function AuthBrand(){
     <View style={extra.authGlow} pointerEvents="none"/>
     <View style={extra.authBadge}><Image source={require('./assets/icon.png')} style={{width:84,height:84,borderRadius:23}} resizeMode="contain" accessibilityLabel="SevenThree Hub logo" accessibilityIgnoresInvertColors/></View>
     <Text accessibilityRole="header" style={extra.authTitle}>SevenThree <Text style={{color:BRAND.accent}}>HUB</Text></Text>
-    <Text style={extra.authTag}>ONE SPORT. ONE COMMUNITY. ONE HUB.</Text>
     <Text style={extra.authSub}>Your home for Cycle Speedway.</Text>
   </View>;
 }
@@ -179,47 +222,53 @@ export function FixtureCard({viewerZone,match,names,logos=[],past=false,onOpen,o
   const {BRAND,mode}=useTheme();const {s,extra}=HUB_STYLES[mode];
   const timing=fixtureDisplay(match,viewerZone);
   const score=match.result_summary;
-  const report=!!match.match_report||!!match.scoresheet_urls?.length;
+  const {width,fontScale}=useWindowDimensions();
+  const stacked=compactSportsLayout(width,fontScale);
   return <View style={[extra.fixture,match.is_live&&{borderColor:BRAND.green}]}>
     <View style={extra.fixtureTop}>
       <View style={{flex:1,gap:4}}>
-        {match.is_live&&<Text style={extra.live}>● LIVE SCORE</Text>}
+        {match.is_live&&!score&&<Text style={extra.live}>Live · provisional</Text>}
         <Text style={extra.fixtureComp}>{(match.competition||'Cycle Speedway').toUpperCase()}</Text>
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel={'Share '+match.title} onPress={onShare} style={({pressed})=>[extra.share,{opacity:pressed?0.6:1}]}><Text style={{color:BRAND.accent,fontWeight:'700',fontSize:12}}>Share</Text></Pressable>
     </View>
-    <Pressable accessibilityRole="button" accessibilityLabel={[match.title,match.is_live?'Live score':past?'Result':null,score,timing.compact,match.venue].filter(Boolean).join(', ')} accessibilityHint="Opens match details" onPress={onOpen} style={({pressed})=>({opacity:pressed?0.7:1})}>
+    <Pressable accessibilityRole="button" accessibilityLabel={[match.title,scoreCaption(match.is_live,score),score,timing.compact,match.venue].filter(Boolean).join(', ')} accessibilityHint="Opens match details" onPress={onOpen} style={({pressed})=>({opacity:pressed?0.7:1})}>
       <Text style={extra.fixtureTitle}>{match.title}</Text>
-      {names.length===2?<View style={[s.matchLine,{paddingVertical:13}]}><ClubMark name={names[0]} index={0} logoUrl={logos[0]}/><View style={s.matchClock}><Text style={[s.time,{fontSize:19}]}>{score?'Result':past?'Past':timing.time||'TBC'}</Text><Text style={[s.caption,{textAlign:'center'}]}>{timing.shortDate||'Date TBC'}</Text></View><ClubMark name={names[1]} index={1} logoUrl={logos[1]}/></View>:names.length>0?<Text style={extra.meta}>{names.join(' / ')}</Text>:null}
-      {score&&<View style={extra.score}><Text style={extra.meta}>RESULT</Text><Text style={extra.scoreText}>{score}</Text></View>}
+      {names.length===2 ? <MatchLine stacked={stacked} names={names} logos={logos}>
+        {!stacked && <Text style={s.versus}>v</Text>}
+      </MatchLine> : names.length>0 ? <Text style={extra.meta}>{names.join(' / ')}</Text> : null}
+      {!!score && <ScorePanel match={match}/>}
       <View style={{marginTop:8,gap:5}}>
-        <Text style={extra.meta}>{(timing.local?'Your local time · ':'')+timing.compact}</Text>
+        <Text style={[s.teamName,{textAlign:'left'}]}>{(timing.local?'Your local time · ':'')+timing.compact}</Text>
         {match.venue&&<View style={{flexDirection:'row',alignItems:'center',gap:5}}><HubIcon name="pin" size={16} color={BRAND.muted}/><Text style={[extra.meta,{flex:1}]}>{match.venue}</Text></View>}
       </View>
-      <View style={[extra.fixtureTop,{borderTopWidth:1,borderTopColor:BRAND.border,marginTop:12,paddingTop:10}]}><Text style={extra.meta}>{match.match_report?'Match report':match.scoresheet_urls?.length?'Scoresheets':past?'Match details':'Fixture details'}</Text><Text style={{color:BRAND.accent,fontWeight:'700',fontSize:13}}>{report?'Open report':'View match'} →</Text></View>
+      <View style={extra.fixtureFooter}>
+        <Text style={[extra.meta,{flex:1}]}>{[match.match_report && 'Report',match.scoresheet_urls?.length>0 && 'Photos / scoresheets'].filter(Boolean).join(' · ')}</Text>
+        <Text style={[s.action,{flexShrink:1}]}>View match →</Text>
+      </View>
     </Pressable>
   </View>;
 }
 function detailStyles(BRAND){return StyleSheet.create({
-  auth:{alignItems:'center',paddingVertical:26,marginBottom:22,gap:10,overflow:'hidden',borderRadius:30,backgroundColor:BRAND.surface,borderWidth:1,borderColor:BRAND.border},
+  auth:{alignItems:'center',paddingHorizontal:12,paddingVertical:18,marginBottom:16,gap:10,overflow:'hidden',borderRadius:18,backgroundColor:BRAND.surface,borderWidth:1,borderColor:BRAND.border},
   authGlow:{position:'absolute',width:190,height:190,borderRadius:95,top:-90,right:-60,backgroundColor:'rgba(255,110,55,0.12)'},
   authBadge:{width:88,height:88,borderRadius:25,backgroundColor:'#191919',alignItems:'center',justifyContent:'center',marginBottom:4,overflow:'hidden'},
   authNumber:{fontSize:35,fontWeight:'900',fontStyle:'italic',color:BRAND.white,letterSpacing:-2},
   authTitle:{fontSize:27,fontWeight:'900',fontStyle:'italic',color:BRAND.white,letterSpacing:-0.7,textAlign:'center'},
-  authTag:{color:BRAND.accent,fontSize:10,fontWeight:'800',letterSpacing:0.8,textAlign:'center'},
   authSub:{color:BRAND.muted,fontSize:14,textAlign:'center'},
-  month:{flexDirection:'row',alignItems:'center',gap:12,borderRadius:21,padding:14,backgroundColor:BRAND.surfaceElevated,borderWidth:1,borderColor:BRAND.border,marginBottom:8},
+  month:{flexDirection:'row',alignItems:'center',gap:12,borderRadius:14,padding:12,backgroundColor:BRAND.surfaceElevated,borderWidth:1,borderColor:BRAND.border,marginBottom:8},
   monthIcon:{width:42,height:42,borderRadius:15,backgroundColor:BRAND.orangeSoft,alignItems:'center',justifyContent:'center'},
   monthTitle:{color:BRAND.white,fontSize:18,fontWeight:'800',letterSpacing:-0.3},
-  meta:{color:BRAND.muted,fontSize:12,lineHeight:18},
-  fixture:{backgroundColor:BRAND.surface,borderRadius:23,borderWidth:1,borderColor:BRAND.border,padding:16,marginBottom:10},
+  meta:{color:BRAND.muted,fontSize:13,lineHeight:19},
+  fixture:{backgroundColor:BRAND.surface,borderRadius:16,borderWidth:1,borderColor:BRAND.border,padding:16,marginBottom:10},
+  fixtureFooter:{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:10,borderTopWidth:1,borderTopColor:BRAND.border,marginTop:12,paddingTop:12},
   fixtureTop:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:10},
   fixtureComp:{color:BRAND.accent,fontSize:11,fontWeight:'800',letterSpacing:0.6},
   share:{minHeight:minimumTouchTarget,minWidth:minimumTouchTarget,paddingHorizontal:11,alignItems:'center',justifyContent:'center',backgroundColor:BRAND.surfaceElevated,borderRadius:12},
-  fixtureTitle:{color:BRAND.white,fontWeight:'800',fontSize:18,marginTop:8,letterSpacing:-0.3},
+  fixtureTitle:{color:BRAND.white,fontWeight:'800',fontSize:20,marginTop:8,letterSpacing:-0.3},
   live:{color:BRAND.green,fontSize:11,fontWeight:'800'},
   score:{backgroundColor:BRAND.bg,borderRadius:15,padding:12,alignItems:'center',gap:4,marginTop:6},
-  scoreText:{color:BRAND.white,fontSize:21,fontWeight:'800',textAlign:'center'},
+  scoreText:{color:BRAND.white,fontSize:26,fontVariant:['tabular-nums'],letterSpacing:-0.6,fontWeight:'800',textAlign:'center'},
 });}
 const HUB_STYLES={dark:{s:dashboardStyles(DARK),extra:detailStyles(DARK)},light:{s:dashboardStyles(LIGHT),extra:detailStyles(LIGHT)}};
 
@@ -228,7 +277,7 @@ export function DashboardSkeleton({reduceMotion}){
   const [pulse]=useState(()=>new Animated.Value(0.62));
   useEffect(()=>{
     if(reduceMotion){pulse.setValue(0.72);return;}
-    const a=Animated.loop(Animated.sequence([Animated.timing(pulse,{toValue:1,duration:760,useNativeDriver:true}),Animated.timing(pulse,{toValue:0.55,duration:760,useNativeDriver:true})]));
+    const a=Animated.loop(Animated.sequence([Animated.timing(pulse,{toValue:1,duration:760,useNativeDriver:true}),Animated.timing(pulse,{toValue:0.55,duration:760,useNativeDriver:true})]),{iterations:2});
     a.start();return()=>a.stop();
   },[reduceMotion,pulse]);
   const bar=(width,height=14)=><View style={{width,height,borderRadius:height/2,backgroundColor:BRAND.skeleton}}/>;
@@ -248,7 +297,7 @@ export function AppearancePicker(){
   return <View style={{gap:8}}>
     <Text style={{color:BRAND.muted,fontSize:12,fontWeight:'700'}}>Appearance</Text>
     <View style={{flexDirection:'row',gap:6,backgroundColor:BRAND.bg,borderRadius:18,padding:5,borderWidth:1,borderColor:BRAND.border}}>
-      {[['light','Light'],['dark','Dark'],['system','System']].map(([key,label])=><Pressable key={key} accessibilityRole="button" accessibilityState={{selected:appearance===key}} onPress={()=>setAppearance(key)} style={({pressed})=>({flex:1,minHeight:minimumTouchTarget,justifyContent:'center',alignItems:'center',backgroundColor:appearance===key?BRAND.selected:'transparent',borderRadius:14,opacity:pressed?0.7:1,paddingHorizontal:3})}><Text style={{fontSize:13,fontWeight:'800',color:appearance===key?BRAND.accent:BRAND.muted}}>{label}</Text></Pressable>)}
+      {[['light','Light'],['dark','Dark'],['system','System']].map(([key,label])=><Pressable key={key} accessibilityRole="button" accessibilityState={{selected:appearance===key}} onPress={()=>setAppearance(key)} style={({pressed})=>({flex:1,minHeight:minimumTouchTarget,justifyContent:'center',alignItems:'center',backgroundColor:appearance===key?BRAND.selected:'transparent',borderRadius:14,opacity:pressed?0.7:1,paddingHorizontal:3})}><Text style={{fontSize:13,fontWeight:'800',color:appearance===key?BRAND.white:BRAND.muted,textDecorationLine:appearance===key?'underline':'none'}}>{label}</Text></Pressable>)}
     </View>
   </View>;
 }
@@ -257,7 +306,7 @@ export function SectionSkeleton({title,reduceMotion}){
   const [pulse]=useState(()=>new Animated.Value(0.75));
   useEffect(()=>{
     if(reduceMotion){pulse.setValue(0.8);return;}
-    const anim=Animated.loop(Animated.sequence([Animated.timing(pulse,{toValue:1,duration:760,useNativeDriver:true}),Animated.timing(pulse,{toValue:0.58,duration:760,useNativeDriver:true})]));
+    const anim=Animated.loop(Animated.sequence([Animated.timing(pulse,{toValue:1,duration:760,useNativeDriver:true}),Animated.timing(pulse,{toValue:0.58,duration:760,useNativeDriver:true})]),{iterations:2});
     anim.start();return()=>anim.stop();
   },[reduceMotion,pulse]);
   const bar=(width,height)=> <View style={{width,height,borderRadius:height/2,backgroundColor:BRAND.skeleton}}/>;
