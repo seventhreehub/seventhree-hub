@@ -11,6 +11,8 @@ struct ScoreAttributes: ActivityAttributes {
         let first, second, score: String
         let revision, deadline: Int
         let official: Bool
+        var firstCode: String { String(first.prefix(3)).uppercased() }
+        var secondCode: String { String(second.prefix(3)).uppercased() }
         var status: String { official ? "Official" : "Live · provisional" }
         var expiry: Date { Date(timeIntervalSince1970: TimeInterval(deadline)) }
     }
@@ -26,8 +28,14 @@ struct ScoreWidget: Widget {
                 Text(c.isStale ? "Update expired" : c.state.status)
                     .font(.caption).foregroundStyle(.orange)
                 if !c.isStale {
-                    Text(c.state.first + "  ·  " + c.state.second)
-                    Text(c.state.score).font(.title.bold().monospacedDigit())
+                    HStack {
+                        Text(c.state.firstCode).bold().accessibilityLabel(Text(c.state.first))
+                        Spacer()
+                        Text(c.state.score).font(.largeTitle.bold().monospacedDigit())
+                        Spacer()
+                        Text(c.state.secondCode).bold().accessibilityLabel(Text(c.state.second))
+                    }
+                    Text(c.state.first + "  ·  " + c.state.second).font(.caption)
                 }
             }.padding().widgetURL(c.attributes.url)
         } dynamicIsland: { c in
@@ -35,7 +43,10 @@ struct ScoreWidget: Widget {
                 DynamicIslandExpandedRegion(.leading) { Text(c.isStale ? "" : c.state.first) }
                 DynamicIslandExpandedRegion(.trailing) { Text(c.isStale ? "" : c.state.second) }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Text(c.isStale ? "Update expired" : c.state.status + "   " + c.state.score)
+                    VStack {
+                        if !c.isStale { Text(c.state.score).font(.title.bold().monospacedDigit()) }
+                        Text(c.isStale ? "Update expired" : c.state.status).font(.caption)
+                    }
                 }
             } compactLeading: {
                 Text(c.isStale ? "—" : c.state.official ? "FT" : "Live")
@@ -53,17 +64,28 @@ struct ScoreWidget: Widget {
 final class ScoreSession {
     private var activity: Activity<ScoreAttributes>?
     // Caller serialises events, rechecks access and validates the portable contract.
+    // Use a new instance for each explicit start. Retired instances reject late callbacks.
+    private var retired = false
     func start(_ id: UUID, _ value: ScoreAttributes.ContentState) throws {
-        guard activity == nil, ActivityAuthorizationInfo().areActivitiesEnabled,
+        guard !retired, activity == nil, ActivityAuthorizationInfo().areActivitiesEnabled,
               !value.official, value.expiry > Date() else { return }
         activity = try Activity.request(attributes: ScoreAttributes(fixture: id),
             content: ActivityContent(state: value, staleDate: value.expiry), pushType: nil)
     }
     func update(_ id: UUID, _ value: ScoreAttributes.ContentState) async {
         guard let current = activity, current.attributes.fixture == id,
-              value.revision >= current.content.state.revision, value.expiry > Date() else { return }
+              !retired else { return }
+        let previous = current.content.state
+        guard value.revision >= previous.revision else { return }
+        guard value.expiry > Date(), previous.expiry > Date(),
+              previous.first == value.first, previous.second == value.second,
+              value.revision != previous.revision ||
+              (previous.score == value.score && previous.official == value.official)
+        else { await stop(); return }
+        if previous == value { return }
         let content = ActivityContent(state: value, staleDate: value.expiry)
         if value.official {
+            retired = true
             activity = nil
             await current.end(content, dismissalPolicy: .after(value.expiry))
         } else {
@@ -71,6 +93,7 @@ final class ScoreSession {
         }
     }
     func stop() async {
+        retired = true
         let previous = activity
         activity = nil
         await previous?.end(nil, dismissalPolicy: .immediate)

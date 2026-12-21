@@ -14,10 +14,30 @@ class ScoreNotification(private val context: Context, private val icon: Int) {
     private val channel = "followed_score_silent"
     private val id = 73
 
-    fun clear(fixture: String) = manager.cancel(fixture, id)
+    // One instance per explicit subscription. Commands serialised by the bridge.
+    private var active: String? = null
+    private var retired = false
+    private var lastRevision = -1L
+    private var lastDeadline = 0L
+    private var lastScore = ""
+    private var labels: Pair<String, String>? = null
+
+    fun clear(fixture: String) {
+        if (active != null && active != fixture) return
+        retired = true
+        manager.cancel(fixture, id)
+    }
 
     fun update(fixture: String, first: String, second: String, score: String, official: Boolean,
-               deadline: Long, open: PendingIntent, unpin: PendingIntent) {
+               revision: Long, deadline: Long, open: PendingIntent, unpin: PendingIntent) {
+        if (retired || (active != null && active != fixture) || revision < lastRevision) return
+        if (active != null && (labels != (first to second) ||
+            lastDeadline * 1000L <= System.currentTimeMillis() ||
+            (revision == lastRevision && (score != lastScore || official)))) {
+            clear(fixture)
+            return
+        }
+        if (revision == lastRevision && lastDeadline == deadline) return
         val remaining = deadline * 1000L - System.currentTimeMillis()
         if (remaining <= 0 || !manager.areNotificationsEnabled() ||
             (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(
@@ -31,8 +51,9 @@ class ScoreNotification(private val context: Context, private val icon: Int) {
         config.setShowBadge(false)
         manager.createNotificationChannel(config)
         val builder = Notification.Builder(context, channel)
-            .setSmallIcon(icon).setContentTitle("$first  $score  $second")
-            .setContentText(if (official) "Official result" else "Live · provisional")
+            .setSmallIcon(icon).setContentTitle("${first.take(3).uppercase()}  $score  ${second.take(3).uppercase()}")
+            .setContentText("$first v $second")
+            .setSubText(if (official) "Official result" else "Live · provisional")
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(open).setDeleteIntent(unpin).setOnlyAlertOnce(true)
             .setOngoing(!official).setTimeoutAfter(remaining)
@@ -44,5 +65,11 @@ class ScoreNotification(private val context: Context, private val icon: Int) {
             }
         }
         manager.notify(fixture, id, builder.build())
+        active = fixture
+        retired = official
+        labels = first to second
+        lastRevision = revision
+        lastDeadline = deadline
+        lastScore = score
     }
 }
