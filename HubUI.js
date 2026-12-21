@@ -16,6 +16,7 @@ export function HubIcon({name,color:iconColor,size=23}){
   const dot=(x,y,d,key='d')=><View key={key} style={{position:'absolute',left:x,top:y,width:d,height:d,borderWidth:1.6,borderColor:color,borderRadius:d/2}}/>;
   let parts;
   switch(name){
+    case 'person':parts=[dot(8,2,8),rect(4,13,16,9,5)];break;
     case 'home':parts=[line(1,7,12,-43),line(11,7,12,43),rect(5,10,14,12,2),rect(10,15,5,7,1,'door')];break;
     case 'calendar':parts=[rect(3,5,18,17),line(6,10,12),line(6,3,5,90),line(13,3,5,90),line(7,15,3),line(14,15,3)];break;
     case 'news':parts=[rect(3,3,18,19),rect(6,7,5,5,1,'photo'),line(14,7,4),line(14,11,4),line(6,16,12),line(6,19,8)];break;
@@ -34,18 +35,19 @@ export function HubIcon({name,color:iconColor,size=23}){
   return <View accessible={false} style={{width:size,height:size,alignItems:'center',justifyContent:'center'}}><View style={{width:24,height:24,transform:[{scale:size/24}]}}>{parts}</View></View>;
 }
 
-const TABS=[{key:'home',label:'Home',icon:'home'},{key:'hub',label:'Matches',icon:'calendar'},{key:'news',label:'News',icon:'news'},{key:'my_clubs',label:'Clubs',icon:'clubs'},{key:'more',label:'More',icon:'menu'}];
-export function BottomDock({active,clubRequestsPending=false,navigate,openMore,reduceMotion,glassEnabled,blurTarget,hapticsEnabled,bottomInset,onHeight}){
+const TABS=[{key:'home',label:'Home',icon:'home'},{key:'hub',label:'Matches',icon:'calendar'},{key:'news',label:'News',icon:'news'},{key:'my_clubs',label:'Clubs',icon:'clubs'},{key:'personal',label:'My Hub',icon:'person'}];
+export function BottomDock({active,clubRequestsPending=false,navigate,reduceMotion,glassEnabled,blurTarget,hapticsEnabled,bottomInset,onHeight}){
   const {mode}=useTheme();const {s}=HUB_STYLES[mode];
   const {width,fontScale}=useWindowDimensions();
   const wrap=dockColumns(width,fontScale)===3;
-  const current=TABS.some(t=>t.key===active)?active:'more';
+  const current=TABS.some(t=>t.key===active)?active:null;
   const index=TABS.findIndex(t=>t.key===current);
   const [rowWidth,setRowWidth]=useState(0);
-  const [indicator]=useState(()=>new Animated.Value(index));
+  const [indicator]=useState(()=>new Animated.Value(Math.max(index,0)));
   const tabWidth=rowWidth/TABS.length;
   useEffect(()=>{
     indicator.stopAnimation();
+    if(index<0)return;
     if(reduceMotion){indicator.setValue(index);return;}
     const a=Animated.spring(indicator,{toValue:index,stiffness:270,damping:27,mass:0.85,useNativeDriver:true});
     a.start();return()=>a.stop();
@@ -54,8 +56,8 @@ export function BottomDock({active,clubRequestsPending=false,navigate,openMore,r
     <View style={s.dock}>
       <GlassBackdrop enabled={glassEnabled} blurTarget={blurTarget} radius={28}/>
       <View style={[s.dockRow,wrap&&{flexWrap:'wrap'}]} onLayout={e=>setRowWidth(e.nativeEvent.layout.width)}>
-        {!wrap&&rowWidth>0&&<Animated.View pointerEvents="none" style={[s.tabActive,{width:tabWidth,transform:[{translateX:Animated.multiply(indicator,tabWidth)}]}]}/>}
-        {TABS.map(t=><DockTab key={t.key} item={t} wrap={wrap} active={current===t.key} showClubRequests={t.key==='my_clubs'&&clubRequestsPending} reduceMotion={reduceMotion} onPress={()=>{selectHaptic(hapticsEnabled);if(t.key==='more')openMore();else navigate(t.key);}}/>)}
+        {index>=0&&!wrap&&rowWidth>0&&<Animated.View pointerEvents="none" style={[s.tabActive,{width:tabWidth,transform:[{translateX:Animated.multiply(indicator,tabWidth)}]}]}/>}
+        {TABS.map(t=><DockTab key={t.key} item={t} wrap={wrap} active={current===t.key} showClubRequests={t.key==='my_clubs'&&clubRequestsPending} reduceMotion={reduceMotion} onPress={()=>{selectHaptic(hapticsEnabled);navigate(t.key);}}/>)}
       </View>
     </View>
   </View>;

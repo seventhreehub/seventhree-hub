@@ -3,6 +3,7 @@ export const marketplacePageSize = 16;
 
 const sectionReads = {
   home: ['directory', 'events', 'news', 'followedClubs', 'matchFollows'],
+  personal: ['directory','events','followedClubs','matchFollows'],
   hub: ['directory', 'events', 'catalog', 'matchFollows', 'openMatch', 'championships'],
   standings: ['standings', 'automaticStandings'],
   my_clubs: ['directory', 'events', 'followedClubs', 'membership'],

@@ -75,6 +75,7 @@ import { clockLabel, defaultFixtureZone, deviceZone, fixtureDisplay, legacyTrack
   trackYear, wallCandidates, wallFromInstant, wallInput, zoneOptions , trackDateKey } from './fixtureTimes.mjs';
 import { shareFixtureCalendar } from './fixtureCalendar';
 import { resolveDiscussionPhotos } from './discussionPhotos';
+import MyHub from './src/myHub/MyHub';
 import {StandingsHeader, StandingsLine} from './StandingsTable';
 import {standingsLayout} from './src/sportsPresentation.mjs';
 import { ScorePanel, HomeDashboard, BottomDock, HubIcon, FixtureCard, MonthHeader, AuthBrand, DashboardSkeleton, SectionSkeleton, AppearancePicker, ClubBadge, ClubNotificationDot } from './HubUI';
@@ -472,6 +473,7 @@ function MainApp({ sharedContent,access }) {
   const [sendingListingComment, setSendingListingComment] = useState(false);
 
   // Settings, Suggestions & Admin
+  const [personalRefresh,refreshPersonal]=useState(0);
   const [settingsSubPage, setSettingsSubPage] = useState('menu');
   const [editFullName, setEditFullName] = useState('');
   const [savingSettings, setSavingSettings] = useState(false);
@@ -3443,6 +3445,7 @@ function MainApp({ sharedContent,access }) {
     setRefreshing(true);
     setRefreshNotice(null);
     try {
+      if(section==='personal')refreshPersonal(n=>n+1);
       const results=await Promise.all(refreshReads(section,!!userId).map(key=>readScreenData(key,userId)));
       if(current()&&results.includes(false))setRefreshNotice({section,message:'Some information could not refresh. Pull down to try again.'});
     } catch {
@@ -3687,6 +3690,7 @@ function MainApp({ sharedContent,access }) {
     { key: 'regulations', label: 'Rules & Regulations', icon: 'news' },
     { key: 'marketplace', label: 'CS Marketplace', icon: 'market', count: listings.filter((l) => !l.is_sold).length },
     { key: 'forums', label: 'Discussions', icon: 'chat' },
+    { key:'personal',label:'My Hub',icon:'person' },
     { key: 'settings', label: 'Settings & Help', icon: 'settings' },
   ];
   if (isGlobalAdmin && !isGuest) {
@@ -3740,7 +3744,7 @@ function MainApp({ sharedContent,access }) {
   const homeMatch=selectHomeFixture(clubEvents,homeClubIds,homeInterestedMatchIds,isGuest,nowMs);
   const homeHasInterests=homeClubIds.some(Boolean)||homeInterestedMatchIds.length>0;
   const homeMatchNames=homeMatch?getParticipatingClubNames(homeMatch):[];
-  const dockSection=activeSection==='directory'?'my_clubs':activeSection;
+  const dockSection=activeSection==='directory'?'my_clubs':activeSection==='settings'?'personal':activeSection;
   const sectionLoadingTitle={hub:'Matches',news:'News',standings:'Standings',directory:'Club Directory',my_clubs:'My Clubs',marketplace:'Marketplace',forums:'Discussions'}[activeSection];
   const sectionLoading=homeDataLoading&&!!sectionLoadingTitle;
   function openHomeMatch(){
@@ -4940,6 +4944,17 @@ function MainApp({ sharedContent,access }) {
         >
           {refreshNotice?.section===activeSection&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{refreshNotice.message}</Text>}
           {sectionLoading?<SectionSkeleton title={sectionLoadingTitle} reduceMotion={reduceMotion}/>:<>
+          {activeSection==='personal'&&(isGuest||activeUserId&&activeUserId===access.id)&&(
+            <MyHub key={activeUserId||'guest'} guest={isGuest} owner={adult&&!isGuest?activeUserId:null}
+              profile={userProfile} photos={access.photos} clubs={clubs} events={allMatchEvents}
+              memberships={userClubMemberships.filter(m=>m.status==='approved')}
+              fixtures={allMatchEvents.filter(m=>isUpcomingFixture(m,nowMs)&&(followedMatchIds.has(m.id)||
+                myFixtureClubIds.some(id=>eventInvolvesClub(m,id)))).sort((a,b)=>Number(!!b.is_live)-Number(!!a.is_live)||
+                (Date.parse(a.event_timestamp)||Infinity)-(Date.parse(b.event_timestamp)||Infinity))}
+              zone={clock.zone} map={openExternalMapDirections} open={m=>{navigateToSection('hub');openMatchDetail(m);}}
+              settings={page=>{navigateToSection('settings');setSettingsSubPage(page);}} login={handleSignOut}
+              refresh={personalRefresh} top={()=>mainScroll.current?.scrollTo({y:0,animated:false})}/>
+          )}
           {activeSection === 'home' && (homeDataLoading ? <DashboardSkeleton reduceMotion={reduceMotion} /> : (
             <HomeDashboard viewerZone={clock.zone}
               guest={isGuest}
@@ -7295,7 +7310,7 @@ function MainApp({ sharedContent,access }) {
         </Animated.View>
         </BlurTargetView>
       </KeyboardAvoidingView>
-      {!keyboardVisible&&<BottomDock active={dockSection} clubRequestsPending={pendingJoinRequests.length > 0} navigate={navigateToSection} openMore={openDrawer} reduceMotion={reduceMotion} glassEnabled={glassEnabled&&!reduceTransparency} blurTarget={blurTarget} hapticsEnabled={hapticsEnabled} bottomInset={insets.bottom} onHeight={setDockHeight} />}
+      {!keyboardVisible&&<BottomDock active={dockSection} clubRequestsPending={pendingJoinRequests.length > 0} navigate={navigateToSection} reduceMotion={reduceMotion} glassEnabled={glassEnabled&&!reduceTransparency} blurTarget={blurTarget} hapticsEnabled={hapticsEnabled} bottomInset={insets.bottom} onHeight={setDockHeight} />}
 
       {/* SLIDE-OUT SIDEBAR */}
       <Modal visible={drawerOpen} transparent animationType={reduceMotion?'none':'fade'} onRequestClose={() => closeDrawer()}>
