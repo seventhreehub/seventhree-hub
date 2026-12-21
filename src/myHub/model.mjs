@@ -1,6 +1,13 @@
+/**
+ * @typedef {{id:string, country?:string, track_address?:string}} Club
+ * @typedef {{club_id:string,venue:string,venue_lat?:number,venue_lng?:number}} Venue
+ * @typedef {{track:string,day:string,kind:string,ms:number|null}} RecordRow
+ * @typedef {{season:string,competition:string,meeting:string,points:number|null,day:string|null,track:string|null}} Finish
+ */
 export const visits = { raced: 'Raced', trained: 'Trained', spectated: 'Spectated' };
 export const timings = { standing: 'Standing start', flying: 'Flying lap', four: 'Four laps' };
 
+/** @param {string} value */
 export function milliseconds(value) {
   const clean = value.trim().replace(',', '.');
   if (!/^\d{1,7}(\.\d{1,3})?$/.test(clean)) return null;
@@ -8,12 +15,14 @@ export function milliseconds(value) {
   return ms > 0 && ms <= 2147483647 ? ms : null;
 }
 
+/** @param {string} day */
 export function validDay(day) {
   if (!/^\d{4}-\d\d-\d\d$/.test(day)) return false;
   const time = Date.parse(day + 'T00:00:00Z');
   return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === day;
 }
 
+/** @param {Finish[]} results @param {string} season @param {string|null} [competition] */
 export function seasonStats(results, season, competition) {
   const rows = results.filter(
     (r) => r.season === season && (!competition || r.competition === competition),
@@ -24,7 +33,7 @@ export function seasonStats(results, season, competition) {
   const progression = [...rows]
     .sort((a, b) => (a.day || '').localeCompare(b.day || ''))
     .map((r) => {
-      if (complete) sum += Math.round(r.points * 1000);
+      if (complete && r.points != null) sum += Math.round(r.points * 1000);
       return { ...r, total: complete && dated ? sum / 1000 : null };
     });
   return {
@@ -35,13 +44,16 @@ export function seasonStats(results, season, competition) {
   };
 }
 
+/** @param {string|undefined} s */
 const clean = (s) => s?.trim().toLowerCase().replace(/\s+/g, ' ');
+/** @param {Club|undefined} club */
 export function trackKey(club) {
   return club?.track_address?.trim()
     ? [clean(club.country), clean(club.track_address)].join('|')
     : club?.id;
 }
 
+/** @param {Club[]} clubs @param {Venue[]} events */
 export function directory(clubs, events) {
   const places = new Map();
   for (const e of events) {
@@ -62,12 +74,15 @@ export function directory(clubs, events) {
     .map((c) => ({ ...c, coords: places.get(c.id + '|' + clean(c.track_address)) }));
 }
 
+/** @param {RecordRow[]} records @param {Finish[]} results @param {Club[]} tracks */
 export function passport(records, results, tracks) {
   const entries = [
     ...records.filter((r) => r.ms == null),
-    ...results
-      .filter((r) => r.track && r.day)
-      .map((r) => ({ track: r.track, day: r.day, kind: 'raced', verified: true, id: r.meeting })),
+    ...results.flatMap((r) =>
+      r.track && r.day
+        ? [{ track: r.track, day: r.day, kind: 'raced', verified: true, id: r.meeting }]
+        : [],
+    ),
   ];
   const places = new Map(),
     byId = new Map(tracks.map((t) => [t.id, t]));
@@ -82,11 +97,13 @@ export function passport(records, results, tracks) {
   return [...places.values()];
 }
 
+/** @param {RecordRow[]} records @param {Club[]} tracks */
 export function personalBests(records, tracks) {
   const groups = new Map();
   for (const row of records
     .filter((r) => r.ms != null)
-    .sort((a, b) => a.day.localeCompare(b.day) || a.ms - b.ms)) {
+    .sort((a, b) => a.day.localeCompare(b.day) || Number(a.ms) - Number(b.ms))) {
+    if (row.ms == null) continue;
     const club = tracks.find((t) => t.id === row.track);
     const key = (trackKey(club) || row.track) + '|' + row.kind;
     if (!groups.has(key)) groups.set(key, { club, kind: row.kind, best: row.ms, history: [] });

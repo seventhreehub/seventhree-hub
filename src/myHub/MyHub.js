@@ -402,9 +402,11 @@ export default function MyHub({
 }) {
   const { styles: s } = useTheme();
   const [page, go] = useState('');
-  const [snapshot, setData] = useState(null);
+  const [response, setData] = useState(null);
   const [counter, reload] = useState(0);
-  const [error, fail] = useState('');
+  const key = [owner, counter, refresh].join(':');
+  const snapshot = response?.key === key ? response.data : null;
+  const error = response?.key === key ? response.error : null;
   const [busy, pending] = useState(false);
   const [form, edit] = useState(null);
   const [year, season] = useState('');
@@ -420,22 +422,24 @@ export default function MyHub({
   useEffect(() => {
     if (!owner) return;
     let active = true;
-    setData(null);
-    fail('');
     async function read() {
       try {
         const { data, error } = await supabase.rpc('my_hub', { expected_user: owner });
         if (error || data?.owner !== owner) throw Error();
-        if (active) setData(data);
+        if (active) setData({ key, data });
       } catch {
-        if (active) fail('Private records unavailable. Check your connection and account access.');
+        if (active)
+          setData({
+            key,
+            error: 'Private records unavailable. Check your connection and account access.',
+          });
       }
     }
     void read();
     return () => {
       active = false;
     };
-  }, [owner, counter, refresh]);
+  }, [owner, key]);
   const tracks = useMemo(() => directory(clubs, events), [clubs, events]);
   const records = snapshot?.records || [],
     results = snapshot?.results || [];
@@ -490,8 +494,7 @@ export default function MyHub({
     } catch {
       if (mounted.current) {
         edit(null);
-        setData(null);
-        fail('Save could not be confirmed. Reload before trying again.');
+        setData({ key, error: 'Save could not be confirmed. Reload before trying again.' });
         top();
       }
     } finally {
