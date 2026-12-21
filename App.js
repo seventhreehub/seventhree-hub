@@ -75,6 +75,7 @@ import { clockLabel, defaultFixtureZone, deviceZone, fixtureDisplay, legacyTrack
   trackYear, wallCandidates, wallFromInstant, wallInput, zoneOptions , trackDateKey } from './fixtureTimes.mjs';
 import { shareFixtureCalendar } from './fixtureCalendar';
 import { resolveDiscussionPhotos } from './discussionPhotos';
+import LivePreview from './src/liveMatch/Preview';
 import MyHub from './src/myHub/MyHub';
 import {StandingsHeader, StandingsLine} from './StandingsTable';
 import {standingsLayout} from './src/sportsPresentation.mjs';
@@ -5365,6 +5366,11 @@ function MainApp({ sharedContent,access }) {
                       <View style={{flex:1,paddingRight:10}}><Text style={styles.membershipClub}>Result notifications</Text><Text style={styles.cardSub}>One alert when the result is published, not every live-score change.</Text></View>
                       <Switch value={activeMatchFollow.notify_results} disabled={savingMatchFollow} onValueChange={v=>saveMatchFollow(activeViewingMatch,'preference',v)} trackColor={{false:BRAND.switchOff,true:BRAND.orange}} thumbColor={BRAND.onSolid}/>
                     </View>}
+                    {process.env.EXPO_PUBLIC_PHASE3_TEST==='1'&&process.env.EXPO_PUBLIC_LIVE_PREVIEW==='1'&&
+                      adult&&activeMatchFollow?.notify_results&&activeUserId===access.id&&
+                      <LivePreview key={activeUserId+activeViewingMatch.id+':'+activeViewingMatch.fixture_revision}
+                        owner={activeUserId} fixture={activeViewingMatch.id} version={activeViewingMatch.fixture_revision}
+                        live={activeViewingMatch.is_live}/>}
                   </View>
                 )}
 

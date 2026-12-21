@@ -34,16 +34,16 @@ try {
  insert into app_private.accounts(uid,band) select id,'adult' from auth.users;
  create table clubs(id uuid primary key,track_address text,track_timezone text);
  insert into clubs values ('${track}','Demo Track','Australia/Adelaide');
- create table club_events(id int,club_id uuid,event_timestamp timestamptz,event_timezone text,is_live boolean,venue text);
- insert into club_events values(4,'${track}','2026-01-01T16:00Z','Australia/Adelaide',false,'Demo Track');
+ create table club_events(id uuid primary key,club_id uuid,event_timestamp timestamptz,event_timezone text,is_live boolean,venue text);
+ insert into club_events values('${uid(4)}','${track}','2026-01-01T16:00Z','Australia/Adelaide',false,'Demo Track');
  create table championship_editions(id int,name text,season text,status text);
  insert into championship_editions values(1,'Demo','2025/26','published');
  create table championship_categories(id int,format text);
  insert into championship_categories values(2,'individual');
  create table championship_entry_members(entry_id int,user_id uuid references auth.users on delete set null,category_id int,edition_id int);
  insert into championship_entry_members values(8,'${a}',2,1);
- create table championship_meetings(id int,category_id int,event_id int,status text);
- insert into championship_meetings values(3,2,4,'scheduled');
+ create table championship_meetings(id int,category_id int,event_id uuid,status text);
+ insert into championship_meetings values(3,2,'${uid(4)}','scheduled');
  create table championship_result_revisions(id int,meeting_id int,revision int);
  insert into championship_result_revisions values(5,3,1),(6,3,2);
  create table championship_result_rows(entry_id int,result_id int,outcome text,points numeric);
@@ -55,6 +55,52 @@ try {
   await db.exec('set role anon');
   await assert.rejects(read(), { code: '42501' });
   await login(a);
+  if (process.argv.includes('--live')) {
+    const live = migration('20261220171000_live_preview');
+    const check = async () =>
+      (await run('select public.live_score_preview($1,$2) data', [uid(4), a]))[0].data;
+    await db.exec(`reset role;
+    alter table club_events add column score_mode text default 'team',add column fixture_revision int default 1,
+    add column score_revision int default 2,add column result_summary text default '41-39',add column event_type text default 'match';
+    create table match_follows(user_id uuid,event_id uuid,notify_results boolean);
+    insert into match_follows values ('${a}','${uid(4)}',true);
+    create table app_private.match_result_history(event_id uuid,revision int,next_result jsonb);
+    `);
+    await db.exec(live.replace('commit;', 'rollback;'));
+    assert.equal((await run("select to_regclass('app_private.live_clearance') r"))[0].r, null);
+    await db.exec(live);
+    await login(a);
+    assert.equal(await check(), null);
+    const change = (q) => db.exec('reset role;' + q + ';set role authenticated');
+    await change(
+      `insert into app_private.live_clearance values('${uid(4)}',1,'East','West',now()+interval '1 hour');update club_events set is_live=true`,
+    );
+    assert.equal((await check()).state, 'provisional');
+    await assert.rejects(run('delete from app_private.live_clearance'), { code: '42501' });
+    await login(b);
+    assert.equal(await check(), null);
+    await login(a, b);
+    assert.equal(await check(), null);
+    await login(a);
+    for (const q of [
+      'update match_follows set notify_results=false',
+      "update match_follows set notify_results=true;update club_events set result_summary='private'",
+      "update club_events set result_summary='41-39',fixture_revision=2",
+      'update club_events set fixture_revision=1,is_live=false',
+    ]) {
+      await change(q);
+      assert.equal(await check(), null);
+    }
+    await change(
+      `insert into app_private.match_result_history values ('${uid(4)}',2,jsonb_build_object('summary','41-39'))`,
+    );
+    assert.equal((await check()).state, 'official');
+    await change('delete from app_private.live_clearance');
+    assert.equal(await check(), null);
+    console.log(
+      'PASS: optional migration rollback, explicit clearance, subscription, revoked sessions, provisional and official snapshots',
+    );
+  }
   const { results } = await read();
   assert.equal(results.length, 1);
   assert.equal(results[0].points, 0);
