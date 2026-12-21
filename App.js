@@ -717,7 +717,9 @@ function MainApp({ sharedContent,access }) {
   function navigateFromDrawer(sectionKey) {
     closeDrawer(()=>navigateToSection(sectionKey));
   }
+  const personalMatchOrigin=useRef(null);
   function navigateToSection(sectionKey) {
+      personalMatchOrigin.current=null;
       if (toolId) setEditingFixtureDetails(null);
       setToolId(null);
       Keyboard.dismiss();
@@ -4936,7 +4938,7 @@ function MainApp({ sharedContent,access }) {
           ref={mainScroll}
           onScroll={activeSection==='admin' ? event=>{adminScrollOffset.current=event.nativeEvent.contentOffset.y;} : undefined}
           scrollEventThrottle={32}
-          contentContainerStyle={{paddingBottom:keyboardVisible?20:dockHeight+20}}
+          contentContainerStyle={{paddingBottom:keyboardVisible?20:dockHeight+20+insets.bottom}}
           style={styles.content}
           keyboardShouldPersistTaps="handled"
           refreshControl={
@@ -4948,11 +4950,13 @@ function MainApp({ sharedContent,access }) {
           {activeSection==='personal'&&(isGuest||activeUserId&&activeUserId===access.id)&&(
             <MyHub key={activeUserId||'guest'} guest={isGuest} owner={adult&&!isGuest?activeUserId:null}
               profile={userProfile} photos={access.photos} clubs={clubs} events={allMatchEvents}
+              logo={clubLogoUrl} names={getParticipatingClubNames} logos={getParticipatingClubLogos} followed={followedClubIds} reduced={reduceMotion}
+              share={m=>handleShareLink(m.title,fixtureShareTime(m),'match/'+m.id)}
               memberships={userClubMemberships.filter(m=>m.status==='approved')}
               fixtures={allMatchEvents.filter(m=>isUpcomingFixture(m,nowMs)&&(followedMatchIds.has(m.id)||
                 myFixtureClubIds.some(id=>eventInvolvesClub(m,id)))).sort((a,b)=>Number(!!b.is_live)-Number(!!a.is_live)||
                 (Date.parse(a.event_timestamp)||Infinity)-(Date.parse(b.event_timestamp)||Infinity))}
-              zone={clock.zone} map={openExternalMapDirections} open={m=>{navigateToSection('hub');openMatchDetail(m);}}
+              zone={clock.zone} map={openExternalMapDirections} open={m=>{navigateToSection('hub');personalMatchOrigin.current=m.id;openMatchDetail(m);}}
               settings={page=>{navigateToSection('settings');setSettingsSubPage(page);}} login={handleSignOut}
               refresh={personalRefresh} top={()=>mainScroll.current?.scrollTo({y:0,animated:false})}/>
           )}
@@ -5270,9 +5274,11 @@ function MainApp({ sharedContent,access }) {
                     setViewingMatchId(null);
                     setEditingMatchReport(false);
                     setEditingFixtureDetails(null);
+                    if(personalMatchOrigin.current===activeViewingMatch.id)navigateToSection('personal');
                   }}
+                  accessibilityRole="button"
                 >
-                  <Text style={styles.backBtnText}>{viewingChampionshipId?'← Back to championship':'← Back to Match Centre'}</Text>
+                  <Text style={styles.backBtnText}>{personalMatchOrigin.current===activeViewingMatch.id?'← Back to My Hub':viewingChampionshipId?'← Back to championship':'← Back to Match Centre'}</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -5961,7 +5967,7 @@ function MainApp({ sharedContent,access }) {
                       {item.is_sold?<View style={styles.soldBadge}><Text style={styles.soldBadgeText}>SOLD</Text></View>:
                         <Text style={styles.cardTag}>{item.condition?.toUpperCase()}</Text>}
                     </View>
-                    <Text style={[styles.cardTitle,{marginTop:10,fontSize:20}]}>{item.title}</Text>
+                    <Text style={[styles.cardTitle,{marginTop:4,marginBottom:6,fontSize:19}]}>{item.title}</Text>
                     {photos.length>1&&<Text style={styles.cardSub}>{photos.length} photos in listing details</Text>}
                     <Text style={styles.cardSub} numberOfLines={fontScale>1.25?undefined:2}>{item.description}</Text>
                     <View style={[styles.rowBetween,{flexWrap:'wrap',gap:8,marginTop:8}]}>

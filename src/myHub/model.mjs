@@ -1,7 +1,7 @@
 /**
  * @typedef {{id:string, country?:string, track_address?:string}} Club
  * @typedef {{club_id:string,venue:string,venue_lat?:number,venue_lng?:number}} Venue
- * @typedef {{track:string,day:string,kind:string,ms:number|null}} RecordRow
+ * @typedef {{track:string,day:string,kind:string,ms:number|null,method?:string}} RecordRow
  * @typedef {{season:string,competition:string,meeting:string,points:number|null,day:string|null,track:string|null}} Finish
  */
 export const visits = { raced: 'Raced', trained: 'Trained', spectated: 'Spectated' };
@@ -24,9 +24,7 @@ export function validDay(day) {
 
 /** @param {Finish[]} results @param {string} season @param {string|null} [competition] */
 export function seasonStats(results, season, competition) {
-  const rows = results.filter(
-    (r) => r.season === season && (!competition || r.competition === competition),
-  );
+  const rows = results.filter((r) => r.season === season && (!competition || r.competition === competition));
   const complete = rows.length > 0 && rows.every((r) => Number.isFinite(r.points));
   const dated = rows.every((item) => item.day);
   let sum = 0;
@@ -48,9 +46,7 @@ export function seasonStats(results, season, competition) {
 const clean = (s) => s?.trim().toLowerCase().replace(/\s+/g, ' ');
 /** @param {Club|undefined} club */
 export function trackKey(club) {
-  return club?.track_address?.trim()
-    ? [clean(club.country), clean(club.track_address)].join('|')
-    : club?.id;
+  return club?.track_address?.trim() ? [clean(club.country), clean(club.track_address)].join('|') : club?.id;
 }
 
 /** @param {Club[]} clubs @param {Venue[]} events */
@@ -79,9 +75,7 @@ export function passport(records, results, tracks) {
   const entries = [
     ...records.filter((r) => r.ms == null),
     ...results.flatMap((r) =>
-      r.track && r.day
-        ? [{ track: r.track, day: r.day, kind: 'raced', verified: true, id: r.meeting }]
-        : [],
+      r.track && r.day ? [{ track: r.track, day: r.day, kind: 'raced', verified: true, id: r.meeting }] : [],
     ),
   ];
   const places = new Map(),
@@ -106,10 +100,51 @@ export function personalBests(records, tracks) {
     if (row.ms == null) continue;
     const club = tracks.find((t) => t.id === row.track);
     const key = (trackKey(club) || row.track) + '|' + row.kind;
-    if (!groups.has(key)) groups.set(key, { club, kind: row.kind, best: row.ms, history: [] });
+    if (!groups.has(key))
+      groups.set(key, { club, kind: row.kind, best: row.ms, history: [], methods: new Map() });
     const g = groups.get(key);
-    g.history.unshift({ ...row, gain: Math.max(0, g.best - row.ms) });
+    const comparison = g.methods.get(row.method) ?? row.ms;
+    g.history.unshift({ ...row, gain: Math.max(0, comparison - row.ms) });
+    g.methods.set(row.method, Math.min(comparison, row.ms));
     g.best = Math.min(row.ms, g.best);
   }
   return [...groups.values()];
+}
+
+// Round only at the point of presentation, using thousandths from the source rows.
+export function meanLabel(stats) {
+  if (stats.points == null || !stats.meetings) return '—';
+  return (Math.round(Math.round(stats.points * 1000) / (10 * stats.meetings)) / 100).toFixed(2);
+}
+
+export function friendlyDay(day) {
+  return validDay(day)
+    ? new Date(day + 'T12:00:00Z').toLocaleDateString('en-GB', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'UTC',
+      })
+    : 'Date unavailable';
+}
+
+// No route, venue, individual, date or timing fields in the shared payload.
+export function passportSummary(groups) {
+  const countries = new Set(groups.map((g) => g.club?.country?.trim().toLowerCase()).filter(Boolean));
+  return {
+    countries: countries.size,
+    message:
+      'My SevenThree Hub Track Passport • ' +
+      groups.length +
+      ' ' +
+      (groups.length === 1 ? 'track' : 'tracks') +
+      (countries.size
+        ? ' across ' + countries.size + ' ' + (countries.size === 1 ? 'country' : 'countries')
+        : ''),
+  };
+}
+
+export function viewport(coords, zoom) {
+  const centre = (v) => Math.max(0, Math.min(100 * (zoom - 1), v * zoom - 50));
+  return { zoom, x: centre(50 + (coords?.lon || 0) / 3.6), y: centre(50 - (coords?.lat || 0) / 1.8) };
 }

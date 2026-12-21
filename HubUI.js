@@ -98,9 +98,8 @@ function MatchLine({names,logos,stacked,children}) {
   const {s}=HUB_STYLES[mode];
   const team=index=><ClubMark name={names[index]} index={index} logoUrl={logos[index]} stacked={stacked}/>;
   return <View style={stacked?s.stackedMatch:s.matchLine}>
-    {stacked && children}
     {team(0)}
-    {!stacked && children}
+    {children}
     {team(1)}
   </View>;
 }
@@ -224,6 +223,9 @@ export function FixtureCard({viewerZone,match,names,logos=[],past=false,onOpen,o
   const {BRAND,mode}=useTheme();const {s,extra}=HUB_STYLES[mode];
   const timing=fixtureDisplay(match,viewerZone);
   const score=match.result_summary;
+  const paired=names.length===2;
+  const pairScore=paired&&/^\s*\d{1,4}\s*[-–:]\s*\d{1,4}\s*$/.test(score||'');
+  const readable=timing.compact.replace(/^(\d{2})-(\d{2})-(\d{4})/,(_,d,m,y)=>Number(d)+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(m)-1]+' '+y);
   const {width,fontScale}=useWindowDimensions();
   const stacked=compactSportsLayout(width,fontScale);
   return <View style={[extra.fixture,match.is_live&&{borderColor:BRAND.green}]}>
@@ -237,11 +239,14 @@ export function FixtureCard({viewerZone,match,names,logos=[],past=false,onOpen,o
     <Pressable accessibilityRole="button" accessibilityLabel={[match.title,scoreCaption(match.is_live,score),score,timing.compact,match.venue].filter(Boolean).join(', ')} accessibilityHint="Opens match details" onPress={onOpen} style={({pressed})=>({opacity:pressed?0.7:1})}>
       <Text style={extra.fixtureTitle}>{match.title}</Text>
       {names.length===2 ? <MatchLine stacked={stacked} names={names} logos={logos}>
-        {!stacked && <Text style={s.versus}>v</Text>}
+        <View style={{alignItems:'center',maxWidth:stacked?'100%':'40%',gap:4}}>
+          <Text style={{fontWeight:'900',fontSize:pairScore?24:20,color:match.is_live?BRAND.green:BRAND.white,fontVariant:['tabular-nums'],textAlign:'center'}}>{pairScore?score:!score&&timing.time?timing.time:'v'}</Text>
+          {pairScore&&<Text style={[extra.fixtureComp,{textAlign:'center'}]}>{scoreCaption(match.is_live,score)}</Text>}
+        </View>
       </MatchLine> : names.length>0 ? <Text style={extra.meta}>{names.join(' / ')}</Text> : null}
-      {!!score && <ScorePanel match={match}/>}
+      {!!score && !pairScore && <ScorePanel match={match}/>}
       <View style={{marginTop:8,gap:5}}>
-        <Text style={[s.teamName,{textAlign:'left'}]}>{(timing.local?'Your local time · ':'')+timing.compact}</Text>
+        <Text style={[s.teamName,{textAlign:'left'}]}>{(timing.local?'Your local time · ':'')+readable}</Text>
         {match.venue&&<View style={{flexDirection:'row',alignItems:'center',gap:5}}><HubIcon name="pin" size={16} color={BRAND.muted}/><Text style={[extra.meta,{flex:1}]}>{match.venue}</Text></View>}
       </View>
       <View style={extra.fixtureFooter}>

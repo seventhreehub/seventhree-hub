@@ -1,11 +1,16 @@
 import React, { useEffect, useMemo, useState, useRef } from 'react';
-import { Alert, Image, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, Share, Image, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useTheme } from '../../theme';
-import { HubIcon } from '../../HubUI';
+import { Tile, Plot, Numbers, Reveal } from './Performance';
+import { HubIcon, ClubBadge, FixtureCard } from '../../HubUI';
 import { supabase } from '../../supabase';
 import Media from '../safety/Media';
-import { fixtureDisplay } from '../../fixtureTimes.mjs';
+
 import {
+  meanLabel,
+  friendlyDay,
+  passportSummary,
+  viewport,
   directory,
   milliseconds,
   passport,
@@ -18,16 +23,20 @@ import {
 } from './model.mjs';
 import land from './land';
 
-const future = {
-  'Training Diary': 'Plan sessions and keep bike setup notes alongside them.',
-  Achievements: 'Mark milestones and look back at your season in an annual summary.',
-  'Advanced career statistics': 'Compare seasons when more historic records can be verified.',
-  'Club and track records': 'Club verification will need agreed timing standards and permission.',
-  Strava: 'Optional activity import, subject to API access and approval.',
-  'Apple HealthKit and Android Health Connect':
-    'Optional training summaries after platform and privacy review.',
-  'Apple Watch and Wear OS': 'Trackside timing on supported watches, subject to feasibility.',
-};
+const empty = [];
+const future = [
+  ['Training Diary', 'Plan sessions and reflect on training days.', 'calendar'],
+  ['Bike setup records', 'Keep gearing and tyre choices by track.', 'settings'],
+  ['Achievements and milestones', 'Celebrate new venues and personal milestones.', 'trophy'],
+  ['Advanced career statistics', 'Look across seasons with verified results.', 'matches'],
+  ['Verified club and track records', 'Subject to official timing standards and consent.', 'clubs'],
+  ['Annual season review', 'A personal look back at your racing year.', 'calendar'],
+  ['Strava', 'Optional activity imports if API access is approved.', 'pin'],
+  ['Apple HealthKit', 'Optional workouts after platform and privacy review.', 'person'],
+  ['Android Health Connect', 'Choose which training summaries to connect.', 'person'],
+  ['Apple Watch and Wear OS', 'Trackside timing on compatible watches.', 'settings'],
+  ['Match-day weather', 'An outlook for the track, subject to coverage.', 'pin'],
+];
 const human = (s) =>
   s === 'spectator' ? 'Supporter' : s.replaceAll('_', ' ').replace(/^./, (l) => l.toUpperCase());
 const seconds = (ms) => (ms / 1000).toFixed(3) + ' s';
@@ -84,20 +93,14 @@ function Options({ choices, value, onChange }) {
   );
 }
 function Summary({ stats }) {
-  const { styles: s } = useTheme();
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginVertical: 12 }}>
-      {[
+    <Numbers
+      items={[
         [stats.points, 'Points'],
         [stats.meetings, 'Meetings'],
-        [stats.average, 'Per meeting'],
-      ].map(([n, label]) => (
-        <View key={label} accessible accessibilityLabel={label + ', ' + (n ?? 'Unavailable')}>
-          <Text style={[s.sectionTitle, { marginBottom: 0 }]}>{n ?? '—'}</Text>
-          <Text style={s.cardSub}>{label}</Text>
-        </View>
-      ))}
-    </View>
+        [meanLabel(stats), 'Per meeting'],
+      ]}
+    />
   );
 }
 function Editor({ record, tracks, save, cancel, busy }) {
@@ -136,12 +139,7 @@ function Editor({ record, tracks, save, cancel, busy }) {
       </Text>
       <Text style={s.cardSub}>Private · self-reported</Text>
       {picked ? (
-        <Action
-          icon="pin"
-          title={picked.name}
-          hint="Change track"
-          onPress={() => change('track', null)}
-        />
+        <Action icon="pin" title={picked.name} hint="Change track" onPress={() => change('track', null)} />
       ) : (
         <>
           <TextInput
@@ -169,11 +167,7 @@ function Editor({ record, tracks, save, cancel, busy }) {
           </Text>
         </>
       )}
-      <Options
-        choices={timed ? timings : visits}
-        value={form.kind}
-        onChange={(v) => change('kind', v)}
-      />
+      <Options choices={timed ? timings : visits} value={form.kind} onChange={(v) => change('kind', v)} />
       <Text style={s.label}>Track date · YYYY-MM-DD</Text>
       <TextInput
         style={s.input}
@@ -236,16 +230,16 @@ function Editor({ record, tracks, save, cancel, busy }) {
   );
 }
 
-function Passport({ groups, tracks, edit, map }) {
+function Passport({ groups, tracks, edit, map, logo, rider }) {
   const { styles: s, BRAND: b } = useTheme();
   const [view, choose] = useState('list');
   const [term, filter] = useState('');
   const [focus, select] = useState(null);
-  const counts = new Map(),
-    countries = new Map();
+  const [preview, showPreview] = useState(false);
+  const [region, area] = useState('');
+  const summary = passportSummary(groups);
+  const counts = new Map();
   for (const { club } of groups) {
-    const country = club?.country || 'Unknown country';
-    countries.set(country, (countries.get(country) || 0) + 1);
     const label = [club?.country, club?.region].filter(Boolean).join(' · ') || 'Unknown region';
     counts.set(label, (counts.get(label) || 0) + 1);
   }
@@ -254,28 +248,71 @@ function Passport({ groups, tracks, edit, map }) {
       .join(' ')
       .toLowerCase()
       .includes(term.trim().toLowerCase());
-  const visible = groups.filter((g) => matches(g.club));
+  const visible = groups.filter(
+    (g) =>
+      matches(g.club) &&
+      (!region || [g.club?.country, g.club?.region].filter(Boolean).join(' · ') === region),
+  );
   const pins = visible.filter((g) => g.club?.coords);
-  const visit = (track) => edit({ kind: 'raced', track, day: '' });
+  const centre = pins.find((g) => g.club.id === focus)?.club || pins[0]?.club;
+  const { x, y, zoom } = viewport(centre?.coords, focus ? 12 : region ? 4 : 1);
+  const visit = (track) => edit({ kind: rider ? 'raced' : 'spectated', track, day: '' });
   return (
     <>
       <View style={[s.card, s.featureCard]}>
-        <Text style={s.cardTitle}>
-          {groups.length} distinct {groups.length === 1 ? 'track' : 'tracks'}
-        </Text>
-        {!!countries.size && (
-          <Text style={s.byline}>{[...countries].map(([c, n]) => c + ' (' + n + ')').join(' · ')}</Text>
-        )}
-        {[...counts].map(([label, n]) => (
-          <Text style={s.cardSub} key={label}>
-            {label} · {n}
-          </Text>
-        ))}
-        <Action icon="pin" title="Add a visit" onPress={() => visit()} />
+        <Numbers
+          items={[
+            [groups.length, 'Tracks'],
+            [summary.countries, 'Countries'],
+            [[...counts.keys()].filter((v) => v.includes(' · ')).length, 'Regions'],
+          ]}
+        />
+        {view !== 'map' && (
+          <>
+            {' '}
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+              {Object.entries(visits).map(([k, v]) => (
+                <Text key={k} style={s.byline}>
+                  {v} · {groups.filter((g) => g.entries.some((r) => r.kind === k)).length}
+                </Text>
+              ))}
+            </View>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+              <View style={{ flexGrow: 1, flexBasis: 130 }}>
+                <Action icon="pin" title="Add a visit" onPress={() => visit()} />
+              </View>
+              <View style={{ flexGrow: 1, flexBasis: 130 }}>
+                <Action
+                  title={preview ? 'Hide preview' : 'Share preview'}
+                  onPress={() => showPreview(!preview)}
+                />
+              </View>
+            </View>
+            {preview && (
+              <View style={s.card}>
+                <Text style={s.cardTag}>PRIVATE PREVIEW</Text>
+                <Text style={s.cardTitle}>{summary.message}</Text>
+                <Text style={s.cardSub}>Only totals will be shared. No clubs, names or visit dates.</Text>
+                <Action
+                  title="Share totals…"
+                  onPress={() =>
+                    Share.share({ message: summary.message }).catch(() => Alert.alert('Sharing unavailable'))
+                  }
+                />
+              </View>
+            )}
+          </>
+        )}{' '}
         <Options
           choices={{ list: 'List', map: 'Map', find: 'Directory' }}
           value={view}
-          onChange={choose}
+          onChange={(v) => {
+            choose(v);
+            filter('');
+            showPreview(false);
+            area('');
+            select(null);
+          }}
         />
         <TextInput
           style={s.input}
@@ -290,19 +327,52 @@ function Passport({ groups, tracks, edit, map }) {
       </View>
       {view === 'map' && (
         <View style={s.card}>
-          <Text style={s.cardTitle}>Visited tracks</Text>
-          <View style={{ aspectRatio: 2, width: '100%', marginVertical: 12 }}>
-            <Image source={{ uri: land }} accessible={false} style={{ width: '100%', height: '100%' }} />
+          <Text style={s.cardTitle}>{focus ? centre?.name : 'Visited tracks'}</Text>
+          <Options
+            choices={{
+              '': 'World',
+              ...Object.fromEntries(
+                [...counts].filter(([k]) => k !== 'Unknown region').map(([k, n]) => [k, k + ' · ' + n]),
+              ),
+            }}
+            value={region}
+            onChange={(v) => {
+              area(v);
+              select(null);
+            }}
+          />
+          <View
+            style={{
+              aspectRatio: 2,
+              width: '100%',
+              marginVertical: 12,
+              overflow: 'hidden',
+              backgroundColor: b.surfaceElevated,
+              borderRadius: 12,
+            }}
+          >
+            <Image
+              source={{ uri: land }}
+              accessible={false}
+              resizeMode="stretch"
+              style={{
+                position: 'absolute',
+                width: zoom * 100 + '%',
+                height: zoom * 100 + '%',
+                left: -x + '%',
+                top: -y + '%',
+              }}
+            />
             {pins.map(({ club: c }) => (
               <TouchableOpacity
                 key={c.id}
                 accessibilityRole="button"
                 accessibilityLabel={'Select ' + c.name}
-                onPress={() => select(c.id)}
+                onPress={() => select(focus === c.id ? null : c.id)}
                 style={{
                   position: 'absolute',
-                  left: (c.coords.lon + 180) / 3.6 + '%',
-                  top: (90 - c.coords.lat) / 1.8 + '%',
+                  left: ((c.coords.lon + 180) / 3.6) * zoom - x + '%',
+                  top: ((90 - c.coords.lat) / 1.8) * zoom - y + '%',
                   marginTop: -24,
                   marginLeft: -24,
                   width: 48,
@@ -325,9 +395,10 @@ function Passport({ groups, tracks, edit, map }) {
             ))}
           </View>
           <Text style={s.cardSub}>
-            {pins.length} of {visible.length} shown with matching venue coordinates. Select any track
-            below to open directions.
+            {pins.length} of {visible.length} shown with matching venue coordinates. Select any track below to
+            open directions.
           </Text>
+          {!!focus && <Action title="Reset zoom" onPress={() => select(null)} />}
           {visible.map(
             ({ club: c }) =>
               c && (
@@ -342,6 +413,9 @@ function Passport({ groups, tracks, edit, map }) {
           )}
         </View>
       )}
+      {view === 'list' && (
+        <Text style={s.cardSub}>{[...counts].map(([n, k]) => n + ' (' + k + ')').join('   /   ')}</Text>
+      )}
       {view === 'find'
         ? tracks.filter(matches).map((c) => (
             <View key={c.id} style={s.card}>
@@ -354,19 +428,25 @@ function Passport({ groups, tracks, edit, map }) {
         : view === 'list' &&
           visible.map(({ club, entries, first, latest }) => (
             <View style={s.card} key={trackKey(club) || entries[0].track}>
-              <Text style={s.cardTitle}>{club?.name || 'Track unavailable'}</Text>
+              <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+                {club && <ClubBadge name={club.name} logoUrl={logo(club.id)} size={48} />}
+                <View style={{ flex: 1 }}>
+                  <Text style={s.cardTitle}>{club?.name || 'Track unavailable'}</Text>
+                  <Text style={s.cardSub}>{club?.track_address}</Text>
+                </View>
+              </View>
               <Text style={s.cardSub}>
-                First {first} · Latest {latest}
+                First {friendlyDay(first)} · Latest {friendlyDay(latest)}
               </Text>
               {entries.map((r) =>
                 r.verified ? (
                   <Text key={r.id} style={s.byline}>
-                    Verified · Raced · {r.day}
+                    Verified · Raced · {friendlyDay(r.day)}
                   </Text>
                 ) : (
                   <Action
                     key={r.id}
-                    title={visits[r.kind] + ' · ' + r.day}
+                    title={visits[r.kind] + ' · ' + friendlyDay(r.day)}
                     hint="Self-reported · Edit or remove"
                     onPress={() => edit(r)}
                   />
@@ -392,6 +472,12 @@ export default function MyHub({
   clubs,
   events,
   fixtures,
+  logo,
+  names,
+  logos,
+  share,
+  followed,
+  reduced,
   open,
   settings,
   login,
@@ -401,6 +487,7 @@ export default function MyHub({
   refresh,
 }) {
   const { styles: s } = useTheme();
+  const { BRAND: b } = useTheme();
   const [page, go] = useState('');
   const [response, setData] = useState(null);
   const [counter, reload] = useState(0);
@@ -441,23 +528,20 @@ export default function MyHub({
     };
   }, [owner, key]);
   const tracks = useMemo(() => directory(clubs, events), [clubs, events]);
-  const records = snapshot?.records || [],
-    results = snapshot?.results || [];
+  const records = snapshot?.records || empty,
+    results = snapshot?.results || empty;
   const seasons = [...new Set(results.map((r) => r.season))].sort().reverse();
-  const latest = results.reduce((last, r) => (!last || r.day > last.day ? r : last), null);
-  const selected = seasons.includes(year) ? year : latest?.season;
-  const competitions = [
-    ...new Set(results.filter((r) => r.season === selected).map((r) => r.competition)),
-  ];
+  const latest = results.reduce((last, r) => (!last || (r.day || '') > (last.day || '') ? r : last), null);
+  const selected = page === 'My Statistics' && seasons.includes(year) ? year : latest?.season;
+  const competitions = [...new Set(results.filter((r) => r.season === selected).map((r) => r.competition))];
   const stats = seasonStats(
     results,
     selected,
     page === 'My Statistics' && competitions.includes(competition) ? competition : null,
   );
-  const groups = passport(records, results, tracks);
-  const bests = personalBests(records, tracks);
-  const rider =
-    profile?.base_roles?.includes('rider') || memberships.some((m) => m.roles?.includes('rider'));
+  const groups = useMemo(() => passport(records, results, tracks), [records, results, tracks]);
+  const bests = useMemo(() => personalBests(records, tracks), [records, tracks]);
+  const rider = profile?.base_roles?.includes('rider') || memberships.some((m) => m.roles?.includes('rider'));
   function show(p) {
     go(p);
     edit(null);
@@ -482,10 +566,7 @@ export default function MyHub({
         if (result.error.code === '23505')
           return Alert.alert('Already recorded', 'That visit is already in your passport.');
         if (result.error.message === 'Check track and visit date')
-          return Alert.alert(
-            'Check date',
-            'Choose a track and a date no later than today at the track.',
-          );
+          return Alert.alert('Check date', 'Choose a track and a date no later than today at the track.');
         throw Error();
       }
       edit(null);
@@ -502,6 +583,31 @@ export default function MyHub({
       if (mounted.current) pending(false);
     }
   }
+  const home =
+    clubs.find((c) => c.id === profile?.home_club_id) ||
+    clubs.find((c) => memberships.some((m) => m.club_id === c.id));
+  const followedClubs = clubs.filter((c) => followed.includes(c.id));
+  const personalMatch = (m) => (
+    <FixtureCard
+      key={m.id}
+      match={m}
+      viewerZone={zone}
+      names={names(m)}
+      logos={logos(m)}
+      onOpen={() => open(m)}
+      onShare={() => share(m)}
+    />
+  );
+  const fixturePanel = (
+    <View>
+      <Action icon="calendar" title="My Fixtures" onPress={() => show('My Fixtures')} />
+      {fixtures[0] ? (
+        personalMatch(fixtures[0])
+      ) : (
+        <Text style={s.cardSub}>Follow a club or match for upcoming fixtures.</Text>
+      )}
+    </View>
+  );
   const summary = (
     <View style={[s.card, s.featureCard]}>
       <Text style={s.cardTag}>{selected ? 'SEASON · ' + selected : 'SEASON OVERVIEW'}</Text>
@@ -523,9 +629,7 @@ export default function MyHub({
         </>
       )}
       <Summary stats={stats} />
-      <Text style={s.cardSub}>
-        Linked individual championship finishes only. A dash means unavailable.
-      </Text>
+      <Text style={s.cardSub}>Linked championship finishes only. Dash means unavailable.</Text>
       {!page && <Action icon="trophy" title="My Statistics" onPress={() => show('My Statistics')} />}
     </View>
   );
@@ -539,7 +643,7 @@ export default function MyHub({
   ) : form ? (
     <Editor record={form} tracks={tracks} save={save} busy={busy} cancel={() => edit(null)} />
   ) : page === 'Track Passport' ? (
-    <Passport groups={groups} tracks={tracks} map={map} edit={start} />
+    <Passport logo={logo} rider={rider} groups={groups} tracks={tracks} map={map} edit={start} />
   ) : page === 'Personal Bests' ? (
     <>
       <View style={s.card}>
@@ -558,15 +662,29 @@ export default function MyHub({
         <View key={g.club?.id + g.kind} style={s.card}>
           <Text style={s.cardTag}>{timings[g.kind]}</Text>
           <Text style={s.cardTitle}>{g.club?.name}</Text>
-          <Text style={s.sectionTitle}>{seconds(g.best)}</Text>
+          <Text style={{ fontSize: 40, fontWeight: '900', color: b.accent, fontVariant: ['tabular-nums'] }}>
+            {seconds(g.best)}
+          </Text>
+          <Text style={s.byline}>{human(g.history.find((h) => h.ms === g.best).method)} · Personal best</Text>
+          {new Set(g.history.map((h) => h.method)).size > 1 && (
+            <Text style={s.cardSub}>Mixed timing methods · Compare like for like.</Text>
+          )}
+          {g.history.length > 1 && (
+            <Plot
+              time
+              rows={[...g.history]
+                .reverse()
+                .map((h) => ({ key: h.id, total: h.ms, day: h.day, detail: human(h.method) }))}
+            />
+          )}
           {g.history.map((r) => (
             <Action
               key={r.id}
-              title={seconds(r.ms) + ' · ' + r.day}
+              title={seconds(r.ms) + ' · ' + friendlyDay(r.day)}
               hint={[
                 human(r.method),
                 r.context,
-                r.gain ? seconds(r.gain) + ' faster than previous best' : '',
+                r.gain ? seconds(r.gain) + ' faster with this method' : '',
                 r.note,
                 'Edit or remove',
               ]
@@ -583,14 +701,35 @@ export default function MyHub({
       {summary}
       <View style={s.card}>
         <Text style={s.cardTitle}>Season progression</Text>
-        {stats.progression.map((r) => (
+        <Plot
+          rows={stats.progression.map((r) => ({
+            key: r.meeting,
+            total: r.total,
+            day: r.day,
+            detail: r.competition,
+          }))}
+        />
+        {stats.progression.map((r, i) => (
           <View key={r.meeting} style={s.sectionRow}>
             <Text style={s.cardSub}>
-              {r.day || 'Date unavailable'} · {r.competition}
+              {friendlyDay(r.day)} · {r.competition}
             </Text>
             <Text style={s.byline}>
               {r.points ?? '—'} points{r.total != null ? ' · ' + r.total + ' cumulative' : ''}
             </Text>
+            {i > 0 &&
+              competition &&
+              competitions.includes(competition) &&
+              r.day &&
+              stats.progression[i - 1].day &&
+              r.day !== stats.progression[i - 1].day &&
+              r.points != null &&
+              stats.progression[i - 1].points != null && (
+                <Text style={s.cardSub}>
+                  {Number((r.points - stats.progression[i - 1].points).toFixed(3))} pts change from previous
+                  meeting
+                </Text>
+              )}
           </View>
         ))}
         {!stats.meetings && <Text style={s.cardSub}>No linked results for this selection.</Text>}
@@ -602,82 +741,141 @@ export default function MyHub({
   ) : !page ? (
     <>
       {(rider || results.length > 0) && summary}
-      <View style={s.card}>
-        {!rider && !results.length && (
-          <Action
-            icon="trophy"
-            title="My Statistics"
-            hint="No linked results"
-            onPress={() => show('My Statistics')}
-          />
-        )}
-        <Action
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+        <Tile
           icon="pin"
           title="Track Passport"
-          hint={
-            groups.length +
-            ' distinct ' +
-            (groups.length === 1 ? 'track' : 'tracks') +
-            ' · Visits and map'
+          value={groups.length + ' ' + (groups.length === 1 ? 'track' : 'tracks')}
+          detail={
+            rider
+              ? 'Visits & map'
+              : groups.filter((g) => g.entries.some((e) => e.kind === 'spectated')).length +
+                ' spectated venues'
           }
-          onPress={() => show('Track Passport')}
+          press={() => show('Track Passport')}
         />
-        <Action
+        <Tile
           icon="trophy"
           title="Personal Bests"
-          hint={
-            bests.length
-              ? bests.length + ' personal ' + (bests.length === 1 ? 'best' : 'bests')
-              : 'Record private lap and race times'
+          value={bests[0] ? seconds(bests[0].best) : null}
+          detail={
+            bests[0]
+              ? [bests[0].club?.name, timings[bests[0].kind]].filter(Boolean).join(' · ')
+              : 'Log a lap or race time'
           }
-          onPress={() => show('Personal Bests')}
+          press={() => show('Personal Bests')}
         />
       </View>
+      {!rider && !results.length && (
+        <Action title="My Statistics" hint="No linked results" onPress={() => show('My Statistics')} />
+      )}
     </>
   ) : null;
   return (
-    <View style={{ width: '100%', maxWidth: 720, alignSelf: 'center', gap: 8 }}>
-      {!!page && <Action title="Back to My Hub" disabled={busy} onPress={() => show('')} />}
-      <Text accessibilityRole="header" style={s.sectionTitle}>
-        {page || 'My Hub'}
-      </Text>
-      {!page && (
-        <View style={s.card}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            {owner && photos && <Media avatar purpose="profile" subject={owner} />}
-            <View style={{ flex: 1 }}>
-              <Text style={s.cardTitle}>
-                {guest ? 'Explore My Hub' : profile?.full_name || 'Member'}
-              </Text>
-            </View>
+    <Reveal screen={page} reduced={reduced}>
+      {!!page ? (
+        <>
+          <TouchableOpacity
+            accessibilityRole="button"
+            disabled={busy}
+            onPress={() => show('')}
+            style={s.backBtn}
+          >
+            <Text style={s.backBtnText}>← Back to My Hub</Text>
+          </TouchableOpacity>
+          <Text accessibilityRole="header" style={s.sectionTitle}>
+            {page}
+          </Text>
+        </>
+      ) : (
+        <>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <Text accessibilityRole="header" style={[s.sectionTitle, { flex: 1, marginBottom: 0 }]}>
+              My Hub
+            </Text>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Settings and support"
+              onPress={() => settings('menu')}
+              style={{ height: 48, width: 48, justifyContent: 'center', alignItems: 'center' }}
+            >
+              <HubIcon name="settings" color={b.accent} />
+            </TouchableOpacity>
           </View>
-          {guest ? (
-            <Action
-              title="Sign in or check registration"
-              hint="Private statistics, visits and times require an eligible account. Registration may be restricted."
-              onPress={login}
-            />
-          ) : (
-            <>
-              <Text style={s.byline}>{profile?.base_roles?.map(human).join(' · ') || 'Member'}</Text>
-              {memberships.map((m) => (
-                <Text key={m.id} style={s.cardSub}>
-                  {clubs.find((c) => c.id === m.club_id)?.name || 'Club'} ·{' '}
-                  {(m.roles || []).map(human).join(' / ')}
+          <View style={[s.card, { marginBottom: 0, borderLeftWidth: 4, borderLeftColor: b.primary }]}>
+            {guest ? (
+              <>
+                <Text style={s.cardTag}>YOUR SEASON • YOUR SPORT</Text>
+                <Text style={s.sectionTitle}>From trackside to the start line</Text>
+                <Text style={s.postBody}>
+                  Follow your clubs, build a private Track Passport and revisit verified results in one place.
                 </Text>
-              ))}
-              <Action title="Profile and memberships" icon="clubs" onPress={() => settings('profile')} />
+                <Action
+                  title="Sign in or check registration"
+                  hint="Personal features require an eligible account. Registration may be restricted."
+                  onPress={login}
+                />
+              </>
+            ) : (
+              <>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                  <View
+                    style={{
+                      width: 64,
+                      height: 64,
+                      borderRadius: 32,
+                      backgroundColor: b.orangeSoft,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Text style={{ color: b.accent, fontWeight: '900', fontSize: 23 }}>
+                      {(profile?.full_name || 'Member')
+                        .split(' ')
+                        .slice(0, 2)
+                        .map((n) => n[0])
+                        .join('')}
+                    </Text>
+                    {owner && photos && (
+                      <View style={{ position: 'absolute', top: 0, left: 0 }}>
+                        <Media avatar purpose="profile" subject={owner} />
+                      </View>
+                    )}
+                  </View>
+                  <View style={{ flexGrow: 1, flexBasis: 130 }}>
+                    <Text style={{ fontSize: 23, fontWeight: '900', color: b.white }}>
+                      {profile?.full_name || 'Member'}
+                    </Text>
+                    <Text style={s.byline}>{profile?.base_roles?.map(human).join(' · ') || 'Member'}</Text>
+                  </View>
+                  {home && <ClubBadge name={home.name} logoUrl={logo(home.id)} size={46} />}
+                </View>
+                {memberships.map((m) => (
+                  <Text key={m.id} style={s.cardSub}>
+                    {clubs.find((c) => c.id === m.club_id)?.name || 'Club'} ·{' '}
+                    {(m.roles || []).map(human).join(' / ')}
+                  </Text>
+                ))}
+                <Action title="Profile and memberships" icon="clubs" onPress={() => settings('profile')} />
+              </>
+            )}
+          </View>
+          {!!owner && !rider && (
+            <>
+              {followedClubs.length > 0 && (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 9 }}>
+                  <Text style={s.cardTag}>FOLLOWING</Text>
+                  {followedClubs.map((c) => (
+                    <Text key={c.id} style={s.membershipClub}>
+                      {c.name}
+                    </Text>
+                  ))}
+                </View>
+              )}
+              {fixturePanel}
             </>
           )}
-        </View>
-      )}
-      {!page && owner && !rider && (
-        <Action
-          icon="calendar"
-          title="My Fixtures"
-          hint="Followed matches and clubs"
-          onPress={() => show('My Fixtures')}
-        />
+        </>
       )}
       {privatePanel}
       {page === 'My Fixtures' && (
@@ -686,28 +884,13 @@ export default function MyHub({
           {fixtures.length === 0 && (
             <Text style={s.postBody}>No upcoming fixtures found. Follow a match in Match Centre.</Text>
           )}
-          {fixtures.map((m) => (
-            <Action
-              key={m.id}
-              icon="calendar"
-              title={m.title}
-              hint={(m.is_live ? 'Live · provisional · ' : '') + fixtureDisplay(m, zone).compact}
-              onPress={() => open(m)}
-            />
-          ))}
+          {fixtures.map(personalMatch)}
         </View>
       )}
       {!page && (
         <>
+          {!!owner && rider && fixturePanel}
           <View style={s.card}>
-            {!!owner && rider && (
-              <Action
-                icon="calendar"
-                title="My Fixtures"
-                hint={fixtures[0]?.title || 'Clubs and followed matches'}
-                onPress={() => show('My Fixtures')}
-              />
-            )}
             <Action
               title="Training Diary, Achievements and Connected Apps"
               icon="directory"
@@ -728,14 +911,17 @@ export default function MyHub({
           <Text style={s.notice}>
             Planned only. No devices are connected and no health data is requested.
           </Text>
-          {Object.entries(future).map(([name, text]) => (
-            <View key={name} style={s.card}>
-              <Text style={s.cardTitle}>{name}</Text>
-              <Text style={s.cardSub}>{text}</Text>
-            </View>
-          ))}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+            {future.map(([name, text, icon]) => (
+              <View key={name} style={[s.card, { flexBasis: 154, flexGrow: 1, gap: 6, marginBottom: 0 }]}>
+                <HubIcon name={icon} color={b.accent} />
+                <Text style={s.membershipClub}>{name}</Text>
+                <Text style={s.cardSub}>{text}</Text>
+              </View>
+            ))}
+          </View>
         </>
       )}
-    </View>
+    </Reveal>
   );
 }

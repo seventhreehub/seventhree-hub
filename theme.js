@@ -153,7 +153,7 @@ function makeStyles(BRAND){return StyleSheet.create({
   cardTag: { color: BRAND.accent, fontSize: 11, fontWeight: '800', marginBottom: 5, letterSpacing: 0.5 },
   lockedTag: { color: BRAND.muted, fontSize: 10, fontWeight: '800' },
   cardTitle: { color: BRAND.white, fontSize: 19, fontWeight: '700', lineHeight: 25, letterSpacing:-0.35, flexShrink: 1 },
-  tableLine: { flexDirection:'row', alignItems:'center', paddingHorizontal:6, paddingVertical:12, gap:8 },
+  tableLine: { flexDirection:'row', alignItems:'center', paddingHorizontal:5, paddingVertical:8, gap:6 },
   tableLabel: { color:BRAND.muted, fontSize:13, fontWeight:'700' },
   tableNumber: { color:BRAND.white, fontVariant:['tabular-nums'], textAlign:'right', fontSize:15, fontWeight:'600' },
   tablePoints: { color:BRAND.accent, fontVariant:['tabular-nums'], textAlign:'right', fontSize:18, fontWeight:'800' },
@@ -267,10 +267,10 @@ function makeStyles(BRAND){return StyleSheet.create({
     justifyContent: 'center',
   },
 
-  marketplaceCardImage: { width: '100%', aspectRatio:1.65, marginBottom:14, backgroundColor:BRAND.bg, borderRadius: 12, resizeMode: 'cover' },
+  marketplaceCardImage: { width: '100%', aspectRatio:1.65, marginBottom:9, backgroundColor:BRAND.bg, borderRadius: 12, resizeMode: 'cover' },
   marketplaceDetailImage: { aspectRatio:1.25, borderRadius:12, backgroundColor:BRAND.bg, resizeMode:'contain' },
   priceBadge: { flexShrink:1, paddingVertical: 2 },
-  priceBadgeText: { color: BRAND.accent, fontSize: 24, letterSpacing:-0.5, fontWeight:'800', fontVariant:['tabular-nums'] },
+  priceBadgeText: { color: BRAND.accent, fontSize: 26, letterSpacing:-0.5, fontWeight:'800', fontVariant:['tabular-nums'] },
   soldBadge: {
     backgroundColor: BRAND.redSoft,
     borderWidth: 1,

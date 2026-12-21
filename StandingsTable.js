@@ -30,9 +30,9 @@ export function StandingsLine({row, position, logoUrl, layout}) {
     styles.tableLine, stacked && {flexDirection:'column', alignItems:'stretch'},
     leader && {backgroundColor:BRAND.highlight, borderRadius:10},
   ]}>
-    <View style={[{flexDirection:'row', alignItems:'center', gap:8}, !stacked && {flex:1}]}>
+    <View style={[{flexDirection:'row', alignItems:'center', gap:6}, !stacked && {flex:1}]}>
       <Text style={[styles.tableNumber, {minWidth:22, color:leader ? BRAND.accent : BRAND.muted}]}>{position}</Text>
-      <ClubBadge name={row.team_name} logoUrl={logoUrl} size={32}/>
+      <ClubBadge name={row.team_name} logoUrl={logoUrl} size={28}/>
       <View style={{flex:1}}>
         <Text style={styles.membershipClub}>{row.team_name}</Text>
         {race != null && <Text style={styles.cardSub}>{race} race points</Text>}
