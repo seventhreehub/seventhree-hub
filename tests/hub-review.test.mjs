@@ -76,3 +76,29 @@ test('live replay cannot revive a cancelled or official event or reveal extra fi
   assert.equal(display(final, 170), null);
   assert.equal(display(receive(stop(), event, 101), 101), null);
 });
+
+test('Personal Bests isolate method and context and recalculate after deleting a time', () => {
+  const input = [
+    ['manual', 'training', 16000],
+    ['electronic', 'training', 14000],
+    ['manual', 'competition', 13900],
+    ['manual', 'training', 15500],
+    ['video', 'training', 12500],
+  ].map(([method, context, ms], i) => ({
+    day: '2026-01-0' + (i + 1),
+    kind: 'flying',
+    track: 'a',
+    method,
+    context,
+    ms,
+  }));
+  const [g] = personalBests(input, []);
+  assert.deepEqual(
+    g.history.map((r) => r.gain),
+    [0, 500, 0, 0, 0],
+  );
+  assert.equal(g.methods.get('manual:training'), 15500);
+  assert.equal(g.methods.get('manual:competition'), 13900);
+  assert.equal(g.methods.get('electronic:training'), 14000);
+  assert.equal(personalBests(input.slice(0, 3), [])[0].methods.get('manual:training'), 16000);
+});

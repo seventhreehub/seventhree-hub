@@ -1,7 +1,7 @@
 /**
  * @typedef {{id:string, country?:string, track_address?:string}} Club
  * @typedef {{club_id:string,venue:string,venue_lat?:number,venue_lng?:number}} Venue
- * @typedef {{track:string,day:string,kind:string,ms:number|null,method?:string}} RecordRow
+ * @typedef {{track:string,day:string,kind:string,ms:number|null,method?:string,context?:string}} RecordRow
  * @typedef {{season:string,competition:string,meeting:string,points:number|null,day:string|null,track:string|null}} Finish
  */
 export const visits = { raced: 'Raced', trained: 'Trained', spectated: 'Spectated' };
@@ -103,9 +103,10 @@ export function personalBests(records, tracks) {
     if (!groups.has(key))
       groups.set(key, { club, kind: row.kind, best: row.ms, history: [], methods: new Map() });
     const g = groups.get(key);
-    const comparison = g.methods.get(row.method) ?? row.ms;
+    const series = timingSeries(row);
+    const comparison = g.methods.get(series) ?? row.ms;
     g.history.unshift({ ...row, gain: Math.max(0, comparison - row.ms) });
-    g.methods.set(row.method, Math.min(comparison, row.ms));
+    g.methods.set(series, Math.min(comparison, row.ms));
     g.best = Math.min(row.ms, g.best);
   }
   return [...groups.values()];
@@ -147,4 +148,9 @@ export function passportSummary(groups) {
 export function viewport(coords, zoom) {
   const centre = (v) => Math.max(0, Math.min(100 * (zoom - 1), v * zoom - 50));
   return { zoom, x: centre(50 + (coords?.lon || 0) / 3.6), y: centre(50 - (coords?.lat || 0) / 1.8) };
+}
+
+// Verified context is unavailable for older attempts. Never pool them with attributed ones.
+export function timingSeries(row) {
+  return [row.method || 'unknown', row.context || 'unknown'].join(':');
 }

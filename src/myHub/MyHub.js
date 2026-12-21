@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState, useRef } from 'react';
-import { Alert, Share, Image, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, Keyboard, Share, Image, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useTheme } from '../../theme';
 import { Tile, Plot, Numbers, Reveal } from './Performance';
 import { HubIcon, ClubBadge, FixtureCard } from '../../HubUI';
@@ -17,6 +17,7 @@ import {
   personalBests,
   seasonStats,
   timings,
+  timingSeries,
   trackKey,
   validDay,
   visits,
@@ -155,7 +156,11 @@ function Editor({ record, tracks, save, cancel, busy }) {
               key={c.id}
               title={c.name}
               hint={c.track_address}
-              onPress={() => change('track', c.id)}
+              onPress={() => {
+                Keyboard.dismiss();
+                query('');
+                change('track', c.id);
+              }}
             />
           ))}
           <Text style={s.cardSub}>
@@ -327,7 +332,12 @@ function Passport({ groups, tracks, edit, map, logo, rider }) {
       </View>
       {view === 'map' && (
         <View style={s.card}>
-          <Text style={s.cardTitle}>{focus ? centre?.name : 'Visited tracks'}</Text>
+          <Action
+            title="Add a visit"
+            icon="pin"
+            hint={focus ? centre?.name : undefined}
+            onPress={() => visit(focus || undefined)}
+          />
           <Options
             choices={{
               '': 'World',
@@ -460,6 +470,52 @@ function Passport({ groups, tracks, edit, map, logo, rider }) {
         </Text>
       )}
     </>
+  );
+}
+
+function BestCard({ g, start }) {
+  const { styles: s, BRAND: b } = useTheme();
+  const [series, select] = useState('');
+  const active = g.methods.has(series) ? series : timingSeries(g.history[0]);
+  const choices = Object.fromEntries(
+    [...g.methods.keys()].map((k) => [k, k.split(':').map(human).join(' · ')]),
+  );
+  const history = g.history.filter((r) => timingSeries(r) === active);
+  const best = g.methods.get(active);
+  return (
+    <View style={s.card}>
+      <Text style={s.cardTag}>{timings[g.kind]}</Text>
+      <Text style={s.cardTitle}>{g.club?.name}</Text>
+      {g.methods.size > 1 && <Options choices={choices} value={active} onChange={select} />}
+      <Text style={{ fontSize: 40, fontWeight: '900', color: b.accent, fontVariant: ['tabular-nums'] }}>
+        {seconds(best)}
+      </Text>
+      <Text style={s.byline}>Personal best · {choices[active]}</Text>
+      {history.length > 1 && (
+        <Plot
+          time
+          rows={[...history]
+            .reverse()
+            .map((h) => ({ key: h.id, total: h.ms, day: h.day, detail: human(h.method) }))}
+        />
+      )}
+      {history.map((r) => (
+        <Action
+          key={r.id}
+          title={seconds(r.ms) + ' · ' + friendlyDay(r.day)}
+          hint={[
+            human(r.method),
+            r.context,
+            r.gain ? seconds(r.gain) + ' faster in this category' : '',
+            r.note,
+            'Edit or remove',
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+          onPress={() => start({ ...r, time: String(r.ms / 1000) })}
+        />
+      ))}
+    </View>
   );
 }
 
@@ -610,7 +666,7 @@ export default function MyHub({
   );
   const summary = (
     <View style={[s.card, s.featureCard]}>
-      <Text style={s.cardTag}>{selected ? 'SEASON · ' + selected : 'SEASON OVERVIEW'}</Text>
+      <Text style={s.cardTag}>{selected ? 'LINKED RESULTS · ' + selected : 'LINKED RESULTS'}</Text>
       {page === 'My Statistics' && (
         <>
           <Options
@@ -629,7 +685,10 @@ export default function MyHub({
         </>
       )}
       <Summary stats={stats} />
-      <Text style={s.cardSub}>Linked championship finishes only. Dash means unavailable.</Text>
+      <Text style={s.cardSub}>
+        Only linked individual championship finishes are included. These figures may cover part of your
+        season. A dash means unavailable.
+      </Text>
       {!page && <Action icon="trophy" title="My Statistics" onPress={() => show('My Statistics')} />}
     </View>
   );
@@ -659,41 +718,7 @@ export default function MyHub({
         />
       </View>
       {bests.map((g) => (
-        <View key={g.club?.id + g.kind} style={s.card}>
-          <Text style={s.cardTag}>{timings[g.kind]}</Text>
-          <Text style={s.cardTitle}>{g.club?.name}</Text>
-          <Text style={{ fontSize: 40, fontWeight: '900', color: b.accent, fontVariant: ['tabular-nums'] }}>
-            {seconds(g.best)}
-          </Text>
-          <Text style={s.byline}>{human(g.history.find((h) => h.ms === g.best).method)} · Personal best</Text>
-          {new Set(g.history.map((h) => h.method)).size > 1 && (
-            <Text style={s.cardSub}>Mixed timing methods · Compare like for like.</Text>
-          )}
-          {g.history.length > 1 && (
-            <Plot
-              time
-              rows={[...g.history]
-                .reverse()
-                .map((h) => ({ key: h.id, total: h.ms, day: h.day, detail: human(h.method) }))}
-            />
-          )}
-          {g.history.map((r) => (
-            <Action
-              key={r.id}
-              title={seconds(r.ms) + ' · ' + friendlyDay(r.day)}
-              hint={[
-                human(r.method),
-                r.context,
-                r.gain ? seconds(r.gain) + ' faster with this method' : '',
-                r.note,
-                'Edit or remove',
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-              onPress={() => start({ ...r, time: String(r.ms / 1000) })}
-            />
-          ))}
-        </View>
+        <BestCard key={g.history[0].track + g.kind} g={g} start={start} />
       ))}
     </>
   ) : page === 'My Statistics' ? (
@@ -757,10 +782,17 @@ export default function MyHub({
         <Tile
           icon="trophy"
           title="Personal Bests"
-          value={bests[0] ? seconds(bests[0].best) : null}
+          value={bests[0] ? seconds(bests[0].methods.get(timingSeries(bests[0].history[0]))) : null}
           detail={
             bests[0]
-              ? [bests[0].club?.name, timings[bests[0].kind]].filter(Boolean).join(' · ')
+              ? [
+                  bests[0].club?.name,
+                  timings[bests[0].kind],
+                  human(bests[0].history[0].method),
+                  human(bests[0].history[0].context),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
               : 'Log a lap or race time'
           }
           press={() => show('Personal Bests')}

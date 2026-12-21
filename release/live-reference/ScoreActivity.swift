@@ -16,7 +16,7 @@ struct ScoreAttributes: ActivityAttributes {
         var status: String { official ? "Official" : "Live · provisional" }
         var expiry: Date { Date(timeIntervalSince1970: TimeInterval(deadline)) }
     }
-    var url: URL? { URL(string: "seventhreehub://match/\(fixture.uuidString)") }
+    var url: URL? { URL(string: "seventhreehub://match/\(fixture.uuidString.lowercased())") }
 }
 
 #if SCORE_WIDGET
