@@ -78,19 +78,19 @@ export default function FixtureReports({ eventId, canEdit, styles, brand }) {
         <Text style={styles.backBtnText}>{error} Tap to retry.</Text>
       </TouchableOpacity>}
       {reports.map(report => (
-        <View key={report.id} style={{paddingVertical:8,gap:4}}>
-          <TouchableOpacity accessibilityRole="link" accessibilityHint="Opens the original article in your browser" onPress={async () => {
+        <View key={report.id} style={styles.sectionRow}>
+          <TouchableOpacity accessibilityRole="link" style={styles.backBtn} accessibilityHint="Opens the original article in your browser" onPress={async () => {
             const url = websiteUrl(report.url);
             try { if (!url) throw new Error(); await Linking.openURL(url); }
             catch { Alert.alert('Could not open this article'); }
           }}>
-            <Text style={styles.backBtnText}>{report.title}</Text>
+            <Text style={styles.byline}>{report.title} ↗</Text>
             <Text style={styles.cardSub}>{[report.publisher, kinds[report.content_type], dateLabel(report.published_on)].filter(Boolean).join(' · ')}</Text>
           </TouchableOpacity>
           {!!report.description && <Text style={styles.postBody}>{report.description}</Text>}
           {canEdit && <View style={{flexDirection:'row',gap:16}}>
-            <TouchableOpacity accessibilityRole="button" onPress={() => setForm(report)}><Text style={styles.backBtnText}>Edit link</Text></TouchableOpacity>
-            <TouchableOpacity accessibilityRole="button" onPress={() => remove(report)}><Text style={styles.backBtnText}>Remove link</Text></TouchableOpacity>
+            <TouchableOpacity accessibilityRole="button" style={styles.backBtn} onPress={() => setForm(report)}><Text style={styles.backBtnText}>Edit link</Text></TouchableOpacity>
+            <TouchableOpacity accessibilityRole="button" style={styles.backBtn} onPress={() => remove(report)}><Text style={styles.backBtnText}>Remove link</Text></TouchableOpacity>
           </View>}
         </View>
       ))}

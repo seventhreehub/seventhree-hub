@@ -186,7 +186,7 @@ export function MatchScoreEditor({id, session, editing, offlineOnly, connection,
     <Text style={styles.cardTag}>LIVE SCORES & POST-MATCH REPORT</Text>
     {(offlineOnly || connection === 'offline') && status !== 'offline' &&
       <Text style={styles.cardSub}>Offline. The server score may have changed.</Text>}
-    {!!localLabel && <Text accessibilityLiveRegion="polite" style={styles.cardSub}>{localLabel}</Text>}
+    {!!localLabel && <Text accessibilityLiveRegion="polite" style={styles.notice}>{localLabel}</Text>}
     {!!messages[status] && <Text accessibilityLiveRegion="polite" style={styles.cardSub}>{messages[status]}</Text>}
     {!!detail && <Text accessibilityLiveRegion="polite" style={styles.cardSub}>{detail}</Text>}
     {status === 'checking' && <ActivityIndicator />}
@@ -250,19 +250,19 @@ function ScoreFields({record, disabled, change}) {
         </TouchableOpacity>)}
     </View>
     <Text style={styles.label}>{fields.mode === 'team' ? 'Live or final team score' : 'Headline summary (optional)'}</Text>
-    <TextInput keyboardAppearance={mode} style={styles.input} accessibilityLabel="Score summary" placeholder="e.g. Club A 54 — 46 Club B"
+    <TextInput keyboardAppearance={mode} style={[styles.input, styles.resultInput]} accessibilityLabel="Score summary" placeholder="e.g. Club A 54 — 46 Club B"
       placeholderTextColor={BRAND.muted} value={fields.summary} editable={!disabled} maxLength={500}
       onChangeText={summary => change({summary})} />
     {fields.mode === 'individual' && <View style={styles.adminMemberBox}>
       <Text style={styles.cardTag}>INDIVIDUAL RIDER SCORES</Text>
-      <View style={{flexDirection: 'row', gap: 8}}>
-        <TextInput style={[styles.input, {flex: 2}]} accessibilityLabel="Rider name" placeholder="Rider name"
+      <View style={{flexDirection: 'row', flexWrap:'wrap', gap: 8}}>
+        <TextInput style={[styles.input, {flexGrow:2, flexBasis:142}]} accessibilityLabel="Rider name" placeholder="Rider name"
           editable={!disabled} maxLength={120} value={fields.riderName} onChangeText={riderName => change({riderName})} />
-        <TextInput style={[styles.input, {flex: 1}]} accessibilityLabel="Rider points" placeholder="Pts" keyboardType="numeric"
+        <TextInput style={[styles.input, styles.resultInput, {flexGrow:1,flexBasis:84}]} accessibilityLabel="Rider points" placeholder="Pts" keyboardType="numeric"
           editable={!disabled} maxLength={16} value={fields.riderPoints} onChangeText={riderPoints => change({riderPoints})} />
       </View>
       <ScoreButton disabled={disabled} onPress={addRider}>Add or update rider</ScoreButton>
-      {fields.riders.map((entry, index) => <View key={entry.rider} style={styles.rowBetween}>
+      {fields.riders.map((entry, index) => <View key={entry.rider} style={[styles.rowBetween,{flexWrap:'wrap'}]}>
         <Text style={[styles.membershipClub, {flexShrink: 1}]}>{entry.rider} · {entry.points}</Text>
         <View style={styles.rolePickRow}>
           <ScoreButton disabled={disabled} onPress={() => adjust(index, -1)}>−1</ScoreButton>

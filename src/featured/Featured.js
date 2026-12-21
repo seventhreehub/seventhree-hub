@@ -12,7 +12,7 @@ export function Action({ children, onPress, primary, disabled, accessibilityLabe
   const { styles } = useTheme();
   return (
     <TouchableOpacity accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled:!!disabled }}
-      onPress={onPress} disabled={disabled} style={[primary ? styles.smallOrangeBtn : styles.chip, { minHeight:44, justifyContent:'center', opacity:disabled ? 0.5 : 1 }]}>
+      onPress={onPress} disabled={disabled} style={[primary ? styles.smallOrangeBtn : styles.chip, { minHeight:48, justifyContent:'center', opacity:disabled ? 0.5 : 1 }]}>
       <Text style={primary ? styles.smallOrangeBtnText : styles.chipText}>{children}</Text>
     </TouchableOpacity>
   );
@@ -56,9 +56,9 @@ export function FeaturedDetail({ post, settings, urls, onRelated, preview = fals
       <Text style={styles.cardTag}>{preview ? 'EDITOR PREVIEW' : post.format === 'article' ? 'SEVENTHREE HUB EDITORIAL' : 'FROM THE COMMUNITY'}</Text>
       <Text accessibilityRole="header" style={[styles.sectionTitle,{fontSize:34,lineHeight:37,marginBottom:0}]}>{post.title}</Text>
       {!!post.description && <Text style={styles.postBody}>{post.description}</Text>}
-      {!!post.attribution && <Text style={styles.cardTag}>{post.attribution}</Text>}
+      {!!post.attribution && <Text style={styles.byline}>{post.attribution}</Text>}
       {!!urls[post.cover_path] && <Image source={{ uri:urls[post.cover_path] }} accessible accessibilityLabel={post.cover_alt}
-        resizeMode="cover" style={{ width:'100%', aspectRatio:16/9, borderRadius:18, backgroundColor:BRAND.card }} />}
+        resizeMode="cover" style={{ width:'100%', aspectRatio:16/9, borderRadius:18, backgroundColor:BRAND.surfaceElevated }} />}
       {embed && <View style={styles.card}>
         {!playerOpen ? <>
           <Text style={styles.cardSub}>Playing this video connects to {provider}. Its privacy settings and ads may apply.</Text>
@@ -82,7 +82,7 @@ export function FeaturedDetail({ post, settings, urls, onRelated, preview = fals
           return link && <Action key={i} onPress={() => open(link)}>{block.text}</Action>;
         }
         if (block.type === 'photo' && urls[block.path]) return <Image key={i} source={{ uri:urls[block.path] }}
-          resizeMode="contain" accessible accessibilityLabel={block.text} style={{width:'100%',height:240,borderRadius:12,backgroundColor:BRAND.card}} />;
+          resizeMode="contain" accessible accessibilityLabel={block.text} style={{width:'100%',height:240,borderRadius:12,backgroundColor:BRAND.surfaceElevated}} />;
         return null;
       })}
       {onRelated && [
@@ -171,20 +171,20 @@ export function Featured({ canManage, onManage, onEdit, onRelated, scrollTop, re
   return (
     <View style={{ gap:14, width:'100%',maxWidth:780,alignSelf:'center' }}>
       <View style={[styles.rowBetween,{alignItems:'center',flexWrap:'wrap'}]}>
-        <Text accessibilityRole="header" style={[styles.sectionTitle,{fontSize:39,lineHeight:44,marginBottom:0}]}>Featured</Text>
+        <Text accessibilityRole="header" style={[styles.sectionTitle,{fontSize:30,lineHeight:36,marginBottom:0}]}>Featured</Text>
         {canManage && <Action onPress={onManage}>Manage Featured Content</Action>}
       </View>
       {error && <Text accessibilityRole="alert" style={styles.cardSub}>Featured is unavailable right now.</Text>}
       {!error && !page && <ActivityIndicator color={BRAND.orange} accessibilityLabel="Loading Featured" />}
       {page && !posts.length && <Text style={styles.cardSub}>There are no features to read right now.</Text>}
       {posts.map((post,i) => (
-        <View key={post.id}><TouchableOpacity activeOpacity={0.85} accessibilityRole="button" accessibilityLabel={'Open ' + post.title}
-          style={[styles.card,{marginBottom:0,gap:9}]} onPress={() => { setSelection(post.id); setError(false); scrollTop(); }}>
+        <View key={post.id}><TouchableOpacity activeOpacity={0.85} accessibilityRole="button" accessibilityLabel={['Open '+post.title,post.attribution,post.description].filter(Boolean).join(', ')}
+          style={[styles.card,i===0&&styles.featureCard,{marginBottom:0,gap:11}]} onPress={() => { setSelection(post.id); setError(false); scrollTop(); }}>
           <Cover post={post} urls={urls} headline={i===0} />
           {i===0 && <Text style={styles.cardTag}>HEADLINE FEATURE</Text>}
-          <Text accessibilityRole="header" style={[styles.cardTitle,i===0 && {fontSize:27,lineHeight:31}]}>{post.title}</Text>
+          <Text accessibilityRole="header" style={[styles.cardTitle,i===0 && {fontSize:27,lineHeight:32,letterSpacing:-0.65}]}>{post.title}</Text>
           <Text style={styles.postBody}>{post.description}</Text>
-          <Text style={styles.cardTag}>{post.attribution}</Text>
+          <Text style={styles.byline}>{post.attribution}</Text>
         </TouchableOpacity>{editorialActions(post)}</View>
       ))}
     </View>

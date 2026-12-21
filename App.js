@@ -54,7 +54,6 @@ import { adjustStandingsPoints, parseStandingsPoints } from './standingsPoints';
 import {
   useTheme,
   ThemeProvider,
-  SCREEN_WIDTH,
   DRAWER_WIDTH,
   SUPPORT_EMAIL,
 } from './theme';
@@ -76,7 +75,11 @@ import { clockLabel, defaultFixtureZone, deviceZone, fixtureDisplay, legacyTrack
   trackYear, wallCandidates, wallFromInstant, wallInput, zoneOptions , trackDateKey } from './fixtureTimes.mjs';
 import { shareFixtureCalendar } from './fixtureCalendar';
 import { resolveDiscussionPhotos } from './discussionPhotos';
-import { HomeDashboard, BottomDock, HubIcon, FixtureCard, MonthHeader, AuthBrand, DashboardSkeleton, SectionSkeleton, AppearancePicker, ClubBadge, ClubNotificationDot } from './HubUI';
+import LivePreview from './src/liveMatch/Preview';
+import MyHub from './src/myHub/MyHub';
+import {StandingsHeader, StandingsLine} from './StandingsTable';
+import {standingsLayout} from './src/sportsPresentation.mjs';
+import { ScorePanel, HomeDashboard, BottomDock, HubIcon, FixtureCard, MonthHeader, AuthBrand, DashboardSkeleton, SectionSkeleton, AppearancePicker, ClubBadge, ClubNotificationDot } from './HubUI';
 import { BlurTargetView } from 'expo-blur';
 import { selectHaptic, useGlassPreferences } from './GlassSurface';
 import { PRIVACY_SECTIONS, TERMS_SECTIONS } from './legal';
@@ -95,9 +98,15 @@ function SearchPicker({ label, options, selected, onSelect, multiple = false, ma
   const matches=maxOptions?filtered.slice(0,maxOptions):filtered;
   return (
     <View style={{ marginBottom: 8 }}>
-      <TouchableOpacity style={styles.manageClubBtn} accessibilityRole="button"
+      <TouchableOpacity style={styles.filterButton} accessibilityRole="button"
         accessibilityState={{ expanded: open }} onPress={() => { setOpen(!open); setSearch(''); }}>
-        <Text style={styles.manageClubBtnText}>{open ? '▾ ' : '▸ '}{label}: {labels.length ? labels.join(', ') : 'Select'}</Text>
+        <View style={{flex:1}}>
+          <Text style={styles.pickerTriggerLabel}>{label}</Text>
+          <Text style={styles.pickerTriggerValue}>{labels.length ? labels.join(', ') : 'Select'}</Text>
+        </View>
+        <View style={{transform:[{rotate:open?'-90deg':'90deg'}]}}>
+          <HubIcon name="arrow" color={BRAND.accent} size={18}/>
+        </View>
       </TouchableOpacity>
       {open && (
         <View style={styles.adminMemberBox}>
@@ -110,7 +119,7 @@ function SearchPicker({ label, options, selected, onSelect, multiple = false, ma
               <TouchableOpacity key={o.id} style={{minHeight:minimumTouchTarget,justifyContent:'center',paddingVertical:8,borderBottomWidth:1,borderBottomColor:BRAND.border}}
                 accessibilityRole="button" accessibilityState={{ selected: ids.includes(o.id) }}
                 onPress={() => { onSelect(o.id); if (!multiple) { setOpen(false); setSearch(''); } }}>
-                <Text style={{ color: ids.includes(o.id) ? BRAND.orange : BRAND.white }}>{ids.includes(o.id) ? '✓ ' : ''}{o.label}</Text>
+                <Text style={{ color: ids.includes(o.id) ? BRAND.accent : BRAND.white }}>{ids.includes(o.id) ? '✓ ' : ''}{o.label}</Text>
               </TouchableOpacity>
             ))}
           </ScrollView>
@@ -125,15 +134,15 @@ function SearchPicker({ label, options, selected, onSelect, multiple = false, ma
 
 function ListFeedback({state,label,empty,onRetry}){
   const {styles,BRAND}=useTheme();
-  if(state==='ready')return empty?<Text style={styles.cardSub}>{empty}</Text>:null;
+  if(state==='ready')return empty?<Text style={[styles.cardSub,{paddingVertical:18,textAlign:'center'}]}>{empty}</Text>:null;
   if(state==='error')return <View style={styles.card}>
-    <Text accessibilityLiveRegion="polite" style={styles.cardSub}>{label} could not load. Check your connection and try again.</Text>
+    <Text accessibilityLiveRegion="polite" style={styles.notice}>{label} could not load. Check your connection and try again.</Text>
     <TouchableOpacity accessibilityRole="button" accessibilityLabel={'Retry '+label.toLowerCase()} style={styles.backBtn} onPress={onRetry}>
       <Text style={styles.backBtnText}>Try again</Text>
     </TouchableOpacity>
   </View>;
-  return <View accessible accessibilityRole="progressbar" accessibilityLabel={'Loading '+label.toLowerCase()} style={styles.card}>
-    <ActivityIndicator color={BRAND.orange}/>
+  return <View accessible accessibilityRole="progressbar" accessibilityLabel={'Loading '+label.toLowerCase()} style={[styles.sectionRow,{alignItems:'center'}]}>
+    <ActivityIndicator color={BRAND.accent}/>
     <Text style={styles.cardSub}>Loading {label.toLowerCase()}…</Text>
   </View>;
 }
@@ -335,7 +344,7 @@ function MainApp({ sharedContent,access }) {
     pageMotion.stopAnimation();
     if(reduceMotion){pageMotion.setValue(1);return;}
     pageMotion.setValue(0);
-    const animation=Animated.timing(pageMotion,{toValue:1,duration:260,useNativeDriver:true});
+    const animation=Animated.timing(pageMotion,{toValue:1,duration:200,useNativeDriver:true});
     animation.start();
     return()=>animation.stop();
   },[activeSection,reduceMotion,pageMotion]);
@@ -465,6 +474,7 @@ function MainApp({ sharedContent,access }) {
   const [sendingListingComment, setSendingListingComment] = useState(false);
 
   // Settings, Suggestions & Admin
+  const [personalRefresh,refreshPersonal]=useState(0);
   const [settingsSubPage, setSettingsSubPage] = useState('menu');
   const [editFullName, setEditFullName] = useState('');
   const [savingSettings, setSavingSettings] = useState(false);
@@ -707,7 +717,9 @@ function MainApp({ sharedContent,access }) {
   function navigateFromDrawer(sectionKey) {
     closeDrawer(()=>navigateToSection(sectionKey));
   }
+  const personalMatchOrigin=useRef(null);
   function navigateToSection(sectionKey) {
+      personalMatchOrigin.current=null;
       if (toolId) setEditingFixtureDetails(null);
       setToolId(null);
       Keyboard.dismiss();
@@ -3436,6 +3448,7 @@ function MainApp({ sharedContent,access }) {
     setRefreshing(true);
     setRefreshNotice(null);
     try {
+      if(section==='personal')refreshPersonal(n=>n+1);
       const results=await Promise.all(refreshReads(section,!!userId).map(key=>readScreenData(key,userId)));
       if(current()&&results.includes(false))setRefreshNotice({section,message:'Some information could not refresh. Pull down to try again.'});
     } catch {
@@ -3668,6 +3681,7 @@ function MainApp({ sharedContent,access }) {
       r.league_name === selectedStandingsLeague
   );
 
+  const manualLayout = standingsLayout(width, fontScale, filteredStandingsRows);
   const drawerMenuItems = [
     { key: 'home', label: 'Home', icon: 'home' },
     { key: 'hub', label: 'Results & Match Centre', icon: 'calendar' },
@@ -3679,6 +3693,7 @@ function MainApp({ sharedContent,access }) {
     { key: 'regulations', label: 'Rules & Regulations', icon: 'news' },
     { key: 'marketplace', label: 'CS Marketplace', icon: 'market', count: listings.filter((l) => !l.is_sold).length },
     { key: 'forums', label: 'Discussions', icon: 'chat' },
+    { key:'personal',label:'My Hub',icon:'person' },
     { key: 'settings', label: 'Settings & Help', icon: 'settings' },
   ];
   if (isGlobalAdmin && !isGuest) {
@@ -3732,7 +3747,7 @@ function MainApp({ sharedContent,access }) {
   const homeMatch=selectHomeFixture(clubEvents,homeClubIds,homeInterestedMatchIds,isGuest,nowMs);
   const homeHasInterests=homeClubIds.some(Boolean)||homeInterestedMatchIds.length>0;
   const homeMatchNames=homeMatch?getParticipatingClubNames(homeMatch):[];
-  const dockSection=activeSection==='directory'?'my_clubs':activeSection;
+  const dockSection=activeSection==='directory'?'my_clubs':activeSection==='settings'?'personal':activeSection;
   const sectionLoadingTitle={hub:'Matches',news:'News',standings:'Standings',directory:'Club Directory',my_clubs:'My Clubs',marketplace:'Marketplace',forums:'Discussions'}[activeSection];
   const sectionLoading=homeDataLoading&&!!sectionLoadingTitle;
   function openHomeMatch(){
@@ -4017,8 +4032,9 @@ function MainApp({ sharedContent,access }) {
                 activeOpacity={0.85}
                 onPress={() => jumpToClubHubById(ann.club_id)}
               >
-                <View style={styles.rowBetween}>
-                  <Text style={styles.cardTag}>📣 {clubName.toUpperCase()}</Text>
+                <View style={[styles.rowBetween,{gap:10,flexWrap:'wrap',marginBottom:10}]}>
+                  <ClubBadge name={clubName} size={34} logoUrl={clubLogoUrl(ann.club_id)}/>
+                  <Text style={[styles.byline,{flexGrow:1,flexShrink:1}]}>{clubName}</Text>
                   <Text style={styles.backBtnText}>Open Club →</Text>
                 </View>
                 <Text style={styles.cardTitle}>{ann.title}</Text>
@@ -4050,7 +4066,7 @@ function MainApp({ sharedContent,access }) {
                     style={[styles.smallOrangeBtn, { backgroundColor: BRAND.solidRed }]}
                     onPress={() => confirmDeleteAnnouncement(ann)}
                   >
-                    <Text style={styles.smallOrangeBtnText}>🗑 Delete</Text>
+                    <Text style={styles.smallOrangeBtnText}>Delete</Text>
                   </TouchableOpacity>
                 )}
               </View>
@@ -4165,14 +4181,14 @@ function MainApp({ sharedContent,access }) {
           <Text style={styles.backBtnText}>{clubPanel?'← Club Hub':backLabel}</Text>
         </TouchableOpacity>
 
-        <View style={styles.rowBetween}>
-          <View style={{flex:1,flexDirection:'row',alignItems:'center',gap:11,marginBottom:12}}><ClubBadge name={viewingClub.name} logoUrl={clubLogoUrl(viewingClub.id)} size={58}/><Text style={[styles.sectionTitle,{marginBottom:0,flex:1}]}>{viewingClub.name}</Text></View>
+        <View style={[styles.card,styles.featureCard,styles.rowBetween,{gap:12,flexWrap:'wrap'}]}>
+          <View style={{flexGrow:1,flexBasis:210,flexDirection:'row',alignItems:'center',gap:12}}><ClubBadge name={viewingClub.name} logoUrl={clubLogoUrl(viewingClub.id)} size={64}/><Text accessibilityRole="header" style={[styles.sectionTitle,{marginBottom:0,flex:1}]}>{viewingClub.name}</Text></View>
           {canOpenClubAdmin(viewingClub.id) && (
             <TouchableOpacity
               style={styles.smallOrangeBtn}
               onPress={() => openManageClubPanel(viewingClub)}
             >
-              <Text style={styles.smallOrangeBtnText}>⚙ Manage</Text>
+              <Text style={styles.smallOrangeBtnText}>Manage</Text>
             </TouchableOpacity>
           )}
         </View>
@@ -4488,7 +4504,7 @@ function MainApp({ sharedContent,access }) {
                       style={[styles.smallOrangeBtn, { backgroundColor: BRAND.solidRed }]}
                       onPress={() => confirmDeleteAnnouncement(ann)}
                     >
-                      <Text style={styles.smallOrangeBtnText}>🗑 Delete</Text>
+                      <Text style={styles.smallOrangeBtnText}>Delete</Text>
                     </TouchableOpacity>
                   )}
                 </View>
@@ -4631,7 +4647,7 @@ function MainApp({ sharedContent,access }) {
             </View>
           ) : authMode === 'reset_request' || authMode === 'reset_code' ? (
             <View style={styles.card}>
-              <Text style={styles.cardTag}>RESET PASSWORD</Text>
+              <Text accessibilityRole="header" style={styles.cardTitle}>Reset password</Text>
               {authMode === 'reset_request' ? (
                 <>
                   <Text style={[styles.cardSub, { marginTop: 6 }]}>
@@ -4886,7 +4902,7 @@ function MainApp({ sharedContent,access }) {
         <ScrollView accessibilityViewIsModal onAccessibilityEscape={()=>setReportTarget(null)}
           style={{flex:1,backgroundColor:'rgba(0,0,0,0.72)'}} keyboardShouldPersistTaps="handled"
           contentContainerStyle={{flexGrow:1,justifyContent:'center',padding:20,paddingTop:Math.max(20,insets.top),paddingBottom:Math.max(20,insets.bottom)}}>
-          <View style={styles.card}>
+          <View style={[styles.card,{width:'100%',maxWidth:520,alignSelf:'center'}]}>
             <Text accessibilityRole="header" style={styles.cardTitle}>Report content</Text>
             <Text style={[styles.cardSub, { marginBottom: 10 }]}>
               Why are you reporting this? An admin will review it.
@@ -4922,15 +4938,28 @@ function MainApp({ sharedContent,access }) {
           ref={mainScroll}
           onScroll={activeSection==='admin' ? event=>{adminScrollOffset.current=event.nativeEvent.contentOffset.y;} : undefined}
           scrollEventThrottle={32}
-          contentContainerStyle={{paddingBottom:keyboardVisible?20:dockHeight+20}}
+          contentContainerStyle={{paddingBottom:keyboardVisible?20:dockHeight+20+insets.bottom}}
           style={styles.content}
           keyboardShouldPersistTaps="handled"
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={BRAND.orange} />
           }
         >
-          {refreshNotice?.section===activeSection&&<Text accessibilityLiveRegion="polite" style={[styles.cardSub,{marginBottom:12}]}>{refreshNotice.message}</Text>}
+          {refreshNotice?.section===activeSection&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{refreshNotice.message}</Text>}
           {sectionLoading?<SectionSkeleton title={sectionLoadingTitle} reduceMotion={reduceMotion}/>:<>
+          {activeSection==='personal'&&(isGuest||activeUserId&&activeUserId===access.id)&&(
+            <MyHub key={activeUserId||'guest'} guest={isGuest} owner={adult&&!isGuest?activeUserId:null}
+              profile={userProfile} photos={access.photos} clubs={clubs} events={allMatchEvents}
+              logo={clubLogoUrl} names={getParticipatingClubNames} logos={getParticipatingClubLogos} followed={followedClubIds} reduced={reduceMotion}
+              share={m=>handleShareLink(m.title,fixtureShareTime(m),'match/'+m.id)}
+              memberships={userClubMemberships.filter(m=>m.status==='approved')}
+              fixtures={allMatchEvents.filter(m=>isUpcomingFixture(m,nowMs)&&(followedMatchIds.has(m.id)||
+                myFixtureClubIds.some(id=>eventInvolvesClub(m,id)))).sort((a,b)=>Number(!!b.is_live)-Number(!!a.is_live)||
+                (Date.parse(a.event_timestamp)||Infinity)-(Date.parse(b.event_timestamp)||Infinity))}
+              zone={clock.zone} map={openExternalMapDirections} open={m=>{navigateToSection('hub');personalMatchOrigin.current=m.id;openMatchDetail(m);}}
+              settings={page=>{navigateToSection('settings');setSettingsSubPage(page);}} login={handleSignOut}
+              refresh={personalRefresh} top={()=>mainScroll.current?.scrollTo({y:0,animated:false})}/>
+          )}
           {activeSection === 'home' && (homeDataLoading ? <DashboardSkeleton reduceMotion={reduceMotion} /> : (
             <HomeDashboard viewerZone={clock.zone}
               guest={isGuest}
@@ -5038,14 +5067,14 @@ function MainApp({ sharedContent,access }) {
                 </View>
               )) : (
                 newsPosts.map((post) => (
-                  <View key={post.id} style={styles.card}>
+                  <View key={post.id} style={[styles.card,{gap:6}]}>
                     <View style={styles.rowBetween}>
                       <Text style={[styles.cardTag, { flexShrink: 1 }]}>
                         {post.category.toUpperCase()} • {dateTimeLabel(post.created_at,clock.zone,true)}
                       </Text>
                       {canPostNews && !isGuest && post.author_id === session?.user?.id && (
-                        <TouchableOpacity onPress={() => handleDeleteNews(post)}>
-                          <Text style={styles.cardSub}>🗑 Delete</Text>
+                        <TouchableOpacity accessibilityRole="button" style={styles.backBtn} onPress={() => handleDeleteNews(post)}>
+                          <Text style={styles.cardSub}>Delete</Text>
                         </TouchableOpacity>
                       )}
                     </View>
@@ -5150,14 +5179,14 @@ function MainApp({ sharedContent,access }) {
                 <TouchableOpacity
                   accessibilityRole="button" accessibilityState={{selected:matchCentreTab==='upcoming'}}
                   style={[styles.toggleBtn, matchCentreTab === 'upcoming' && styles.toggleBtnActive]}
-                  onPress={() => setMatchCentreTab('upcoming')}
+                  onPress={() => {selectHaptic(hapticsEnabled);setMatchCentreTab('upcoming');}}
                 >
                   <Text style={styles.toggleText}>Upcoming</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   accessibilityRole="button" accessibilityState={{selected:matchCentreTab==='past'}}
                   style={[styles.toggleBtn, matchCentreTab === 'past' && styles.toggleBtnActive]}
-                  onPress={() => setMatchCentreTab('past')}
+                  onPress={() => {selectHaptic(hapticsEnabled);setMatchCentreTab('past');}}
                 >
                   <Text style={styles.toggleText}>Past Matches</Text>
                 </TouchableOpacity>
@@ -5245,9 +5274,11 @@ function MainApp({ sharedContent,access }) {
                     setViewingMatchId(null);
                     setEditingMatchReport(false);
                     setEditingFixtureDetails(null);
+                    if(personalMatchOrigin.current===activeViewingMatch.id)navigateToSection('personal');
                   }}
+                  accessibilityRole="button"
                 >
-                  <Text style={styles.backBtnText}>{viewingChampionshipId?'← Back to championship':'← Back to Match Centre'}</Text>
+                  <Text style={styles.backBtnText}>{personalMatchOrigin.current===activeViewingMatch.id?'← Back to My Hub':viewingChampionshipId?'← Back to championship':'← Back to Match Centre'}</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -5318,6 +5349,7 @@ function MainApp({ sharedContent,access }) {
                 <Text style={[styles.sectionTitle, { marginTop: 10, marginBottom: 4 }]}>
                   {activeViewingMatch.title}
                 </Text>
+                {!!activeViewingMatch.result_summary && <ScorePanel match={activeViewingMatch} reduceMotion={reduceMotion}/>}
                 <FixtureStart event={activeViewingMatch} viewer={clock.zone} />
                 {!!activeViewingMatch.event_timezone&&<TouchableOpacity accessibilityRole="button" style={styles.chip}
                   onPress={async()=>{try { if(!await shareFixtureCalendar(activeViewingMatch)) Alert.alert('Calendar export unavailable'); }
@@ -5340,6 +5372,11 @@ function MainApp({ sharedContent,access }) {
                       <View style={{flex:1,paddingRight:10}}><Text style={styles.membershipClub}>Result notifications</Text><Text style={styles.cardSub}>One alert when the result is published, not every live-score change.</Text></View>
                       <Switch value={activeMatchFollow.notify_results} disabled={savingMatchFollow} onValueChange={v=>saveMatchFollow(activeViewingMatch,'preference',v)} trackColor={{false:BRAND.switchOff,true:BRAND.orange}} thumbColor={BRAND.onSolid}/>
                     </View>}
+                    {process.env.EXPO_PUBLIC_PHASE3_TEST==='1'&&process.env.EXPO_PUBLIC_LIVE_PREVIEW==='1'&&
+                      adult&&activeMatchFollow?.notify_results&&activeUserId===access.id&&
+                      <LivePreview key={activeUserId+activeViewingMatch.id+':'+activeViewingMatch.fixture_revision}
+                        owner={activeUserId} fixture={activeViewingMatch.id} version={activeViewingMatch.fixture_revision}
+                        live={activeViewingMatch.is_live}/>}
                   </View>
                 )}
 
@@ -5370,15 +5407,6 @@ function MainApp({ sharedContent,access }) {
                   </Text>
                 )}
 
-                {activeViewingMatch.result_summary ? (
-                  <View style={styles.secretaryBox}>
-                    <Text style={styles.cardTag}>
-                      {activeViewingMatch.is_live ? 'LIVE SCORE' : 'FINAL SCORE / RESULT'}
-                    </Text>
-                    <Text style={styles.matchScore}>{activeViewingMatch.result_summary}</Text>
-                  </View>
-                ) : null}
-
                 {Array.isArray(activeViewingMatch.individual_scores) &&
                   activeViewingMatch.individual_scores.length > 0 && (
                     <View style={styles.secretaryBox}>
@@ -5398,7 +5426,7 @@ function MainApp({ sharedContent,access }) {
                           <Text style={styles.membershipClub}>
                             {idx + 1}. {entry.rider}
                           </Text>
-                          <Text style={{ color: BRAND.orange, fontWeight: '800', fontSize: 15 }}>
+                          <Text style={styles.tablePoints}>
                             {entry.points} pts
                           </Text>
                         </View>
@@ -5510,7 +5538,7 @@ function MainApp({ sharedContent,access }) {
               {!!autoLookup?.error && <Text style={styles.cardSub}>Standings mode is unavailable. Refresh to try again.</Text>}
               {automaticKey && autoLookup && !autoLookup.error && <AutomaticSeason
                 key={automaticKey + ':' + String(!!automaticSeason?.automatic) + ':' + (session?.user?.id || 'guest') + ':' + automaticRefresh}
-                styles={styles} season={automaticSeason} league={standingsLeagueEntry} year={selectedStandingsSeason}
+                logoForRow={row=>clubLogoUrl(standingClubId(row))} styles={styles} season={automaticSeason} league={standingsLeagueEntry} year={selectedStandingsSeason}
                 canManage={!isGuest && !!session?.user?.id && canManageSelectedStandings}
               />}
               {canUseManualStandings && <>
@@ -5565,26 +5593,16 @@ function MainApp({ sharedContent,access }) {
 
               <View style={styles.card}>
                 <Text style={styles.cardTag}>
-                  {selectedStandingsSeason} SEASON • {selectedStandingsRegion.toUpperCase()} • {selectedStandingsLeague.toUpperCase()}
+                  {selectedStandingsSeason} SEASON · {selectedStandingsRegion.toUpperCase()}
                 </Text>
+                <Text accessibilityRole="header" style={styles.cardTitle}>{selectedStandingsLeague}</Text>
 
                 {filteredStandingsRows.length>0 && <ResultsExports styles={styles} brand={BRAND} report={{
                   title:selectedStandingsLeague,subtitle:selectedStandingsSeason+' league standings',columns:['Position','Team','Played','Points'],
                   rows:filteredStandingsRows.map((r,i)=>[i+1,r.team_name,r.played,r.league_points]),footer:'Published league standings',
                 }}/>}
 
-                {/* Table Header (Team, P, Pts) */}
-                <View
-                  style={[
-                    styles.rowBetween,
-                    { paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: BRAND.border, marginTop: 6 },
-                  ]}
-                >
-                  <Text style={[styles.cardTag, { flex: 4 }]}>TEAM</Text>
-                  <Text style={[styles.cardTag, { flex: 1, textAlign: 'center' }]}>P</Text>
-                  <Text style={[styles.cardTag, { flex: 1, textAlign: 'center' }]}>PTS</Text>
-                </View>
-
+                {filteredStandingsRows.length>0 && <StandingsHeader layout={manualLayout}/>}
                 {filteredStandingsRows.length===0&&listRead.standings!=='ready' ?
                   <ListFeedback state={listRead.standings} label="Standings" onRetry={fetchLeagueStandings}/> :
                   filteredStandingsRows.length === 0 ? (
@@ -5593,34 +5611,9 @@ function MainApp({ sharedContent,access }) {
                   </Text>
                 ) : (
                   filteredStandingsRows.map((row, idx) => (
-                    <View
-                      key={row.id}
-                      style={{
-                        paddingVertical: 12,paddingHorizontal:6,
-                        borderBottomWidth:1,borderBottomColor:BRAND.border,
-                        backgroundColor:idx===0?BRAND.orangeSoft:idx%2===1?BRAND.surfaceElevated:'transparent',
-                        borderRadius:idx===0?12:0,
-                      }}
-                    >
-                      <View style={styles.rowBetween}>
-                        <View style={{flex:4,flexDirection:'row',alignItems:'center',gap:10}}>
-                          <View style={{width:28,height:28,borderRadius:9,backgroundColor:idx===0?BRAND.rank:BRAND.bg,alignItems:'center',justifyContent:'center'}}><Text style={{color:idx===0?BRAND.accent:BRAND.muted,fontWeight:'800'}}>{idx+1}</Text></View>
-                          <ClubBadge name={row.team_name} logoUrl={clubLogoUrl(standingClubId(row))} size={31}/><Text style={[styles.membershipClub,{flex:1}]}>{row.team_name}</Text>
-                        </View>
-                        <Text style={[styles.cardSub, { flex: 1, textAlign: 'center', fontWeight: '700' }]}>
-                          {row.played}
-                        </Text>
-                        <Text
-                          style={{
-                            flex: 1,
-                            textAlign: 'center',
-                            color: BRAND.orange,
-                            fontWeight: '800',
-                          }}
-                        >
-                          {row.league_points}
-                        </Text>
-                      </View>
+                    <View key={row.id} style={styles.sectionRow}>
+                      <StandingsLine row={row} position={idx+1} layout={manualLayout}
+                        logoUrl={clubLogoUrl(standingClubId(row))}/>
 
                       {!isGuest && canManageSelectedStandings && (
                         <View style={[styles.rolePickRow, { marginTop: 8 }]}>
@@ -5949,7 +5942,7 @@ function MainApp({ sharedContent,access }) {
                     key={tab.key}
                     style={[styles.chip, marketplaceFilter === tab.key && styles.chipSelected]}
                     accessibilityRole="button" accessibilityState={{selected:marketplaceFilter===tab.key}}
-                    onPress={() => {setMarketplaceFilter(tab.key);setMarketplaceLimit(marketplacePageSize);}}
+                    onPress={() => {selectHaptic(hapticsEnabled);setMarketplaceFilter(tab.key);setMarketplaceLimit(marketplacePageSize);}}
                   >
                     <Text style={styles.chipText}>{marketplaceFilter===tab.key?'✓ ':''}{tab.label}</Text>
                   </TouchableOpacity>
@@ -5974,11 +5967,11 @@ function MainApp({ sharedContent,access }) {
                       {item.is_sold?<View style={styles.soldBadge}><Text style={styles.soldBadgeText}>SOLD</Text></View>:
                         <Text style={styles.cardTag}>{item.condition?.toUpperCase()}</Text>}
                     </View>
-                    <Text style={[styles.cardTitle,{marginTop:10,fontSize:20}]}>{item.title}</Text>
+                    <Text style={[styles.cardTitle,{marginTop:4,marginBottom:6,fontSize:19}]}>{item.title}</Text>
                     {photos.length>1&&<Text style={styles.cardSub}>{photos.length} photos in listing details</Text>}
-                    <Text style={styles.cardSub} numberOfLines={2}>{item.description}</Text>
+                    <Text style={styles.cardSub} numberOfLines={fontScale>1.25?undefined:2}>{item.description}</Text>
                     <View style={[styles.rowBetween,{flexWrap:'wrap',gap:8,marginTop:8}]}>
-                      <Text style={styles.cardSub}>Seller: {seller.name}</Text>
+                      <Text style={styles.cardSub}>Seller · {seller.name}</Text>
                       <Text style={styles.backBtnText}>View details →</Text>
                     </View>
                   </TouchableOpacity>
@@ -6043,18 +6036,13 @@ function MainApp({ sharedContent,access }) {
                   {selectedListing.title}
                 </Text>
                 {(selectedListing.image_urls || []).length > 0 && (
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 10 }}>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={selectedListing.image_urls.length>1} style={{ marginVertical: 10 }}>
                     {selectedListing.image_urls.map((url, idx) => (
                       <Image
                         key={`${url}-${idx}`}
                         source={{ uri: url }}
-                        style={[
-                          styles.marketplaceDetailImage,
-                          selectedListing.image_urls.length > 1 && {
-                            width: SCREEN_WIDTH - 80,
-                            marginRight: 10,
-                          },
-                        ]}
+                        accessibilityLabel={selectedListing.title+', photo '+(idx+1)+' of '+selectedListing.image_urls.length}
+                        style={[styles.marketplaceDetailImage,{width:Math.min(width-72,600),marginRight:10}]}
                       />
                     ))}
                   </ScrollView>
@@ -6156,7 +6144,7 @@ function MainApp({ sharedContent,access }) {
                       )}
                       {(c.author_id === session?.user?.id || isGlobalAdmin) && (
                         <TouchableOpacity onPress={() => handleDeleteListingComment(c)}>
-                          <Text style={styles.cardSub}>🗑 Delete</Text>
+                          <Text style={styles.cardSub}>Delete</Text>
                         </TouchableOpacity>
                       )}
                     </View>
@@ -6439,20 +6427,21 @@ function MainApp({ sharedContent,access }) {
                   const childReplies=repliesByParent.get(post.id)||[];
 
                   return (
-                    <View key={post.id} style={[styles.card, original && styles.cardHighlight]}>
+                    <View key={post.id} style={[styles.card, original && styles.featureCard]}>
                       {original && <Text style={styles.cardTag}>Original post</Text>}
-                      <View style={styles.rowBetween}>
-                        <View style={[styles.badgeContainer, { alignItems: 'center' }]}>
+                      <View style={[styles.rowBetween,{flexWrap:'wrap'}]}>
+                        <View style={[styles.badgeContainer, { alignItems: 'center',flexShrink:1 }]}>
                           <Text style={styles.postAuthor}>{author.name}</Text>
                           <Text style={styles.cardSub}>{dateTimeLabel(post.created_at,clock.zone)}</Text>
                         </View>
                         {!isGuest && !original && (
                           <TouchableOpacity
+                            accessibilityRole="button" style={styles.backBtn}
                             onPress={() =>
                               setReplyingToPost({ id: post.id, authorId: post.author_id, authorName: author.name })
                             }
                           >
-                            <Text style={styles.backBtnText}>↩ Reply</Text>
+                            <Text style={styles.backBtnText}>Reply</Text>
                           </TouchableOpacity>
                         )}
                       </View>
@@ -6477,7 +6466,7 @@ function MainApp({ sharedContent,access }) {
                           )}
                           {post.author_id === session?.user?.id && !original && (
                             <TouchableOpacity onPress={() => handleDeletePost(post)}>
-                              <Text style={styles.cardSub}>🗑 Delete</Text>
+                              <Text style={styles.cardSub}>Delete</Text>
                             </TouchableOpacity>
                           )}
                         </View>
@@ -6495,11 +6484,11 @@ function MainApp({ sharedContent,access }) {
                           {childReplies.map((rep) => {
                             const repAuthor = getAuthorInfo(rep.author_id);
                             return (
-                              <View key={rep.id} style={{ marginTop: 8 }}>
+                              <View key={rep.id} style={[styles.sectionRow,{borderLeftWidth:2,borderLeftColor:BRAND.controlBorder,paddingLeft:12}]}>
                                 <Text style={[styles.postAuthor, { fontSize: 13 }]}>
                                   {repAuthor.name} <Text style={styles.cardSub}>replied</Text>
                                 </Text>
-                                <Text style={[styles.postBody, { fontSize: 13, marginTop: 2 }]}>
+                                <Text style={[styles.postBody, { fontSize: 15, marginTop: 2 }]}>
                                   {rep.body}
                                 </Text>
                                 {rep.image_url && (
@@ -6524,7 +6513,7 @@ function MainApp({ sharedContent,access }) {
                                     )}
                                     {rep.author_id === session?.user?.id && (
                                       <TouchableOpacity onPress={() => handleDeletePost(rep)}>
-                                        <Text style={styles.cardSub}>🗑 Delete</Text>
+                                        <Text style={styles.cardSub}>Delete</Text>
                                       </TouchableOpacity>
                                     )}
                                   </View>
@@ -6587,26 +6576,29 @@ function MainApp({ sharedContent,access }) {
               <Text style={styles.sectionTitle}>Settings & Support</Text>
               <Support/>
 
-              <TouchableOpacity style={styles.card} onPress={() => setSettingsSubPage('profile')}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.cardTitle}>👤 Profile & Club Memberships</Text>
-                  <Text style={styles.backBtnText}>Open →</Text>
+              <TouchableOpacity accessibilityRole="button" style={styles.card} onPress={() => setSettingsSubPage('profile')}>
+                <View style={[styles.rowBetween,{gap:12}]}>
+                  <HubIcon name="clubs" color={BRAND.accent}/>
+                  <Text style={[styles.cardTitle,{flex:1}]} >Profile & Club Memberships</Text>
+                  <HubIcon name="arrow" color={BRAND.muted} size={18}/>
                 </View>
                 <Text style={styles.cardSub}>Update your name, roles, and club requests.</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity style={styles.card} onPress={() => setSettingsSubPage('notifications')}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.cardTitle}>🔔 Push Notifications</Text>
-                  <Text style={styles.backBtnText}>Open →</Text>
+              <TouchableOpacity accessibilityRole="button" style={styles.card} onPress={() => setSettingsSubPage('notifications')}>
+                <View style={[styles.rowBetween,{gap:12}]}>
+                  <HubIcon name="alert" color={BRAND.accent}/>
+                  <Text style={[styles.cardTitle,{flex:1}]} >Push Notifications</Text>
+                  <HubIcon name="arrow" color={BRAND.muted} size={18}/>
                 </View>
                 <Text style={styles.cardSub}>Manage phone alerts for announcements, sessions, and requests.</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity style={styles.card} onPress={() => setSettingsSubPage('help')}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.cardTitle}>❓ Help, Suggestions & Support</Text>
-                  <Text style={styles.backBtnText}>Open →</Text>
+              <TouchableOpacity accessibilityRole="button" style={styles.card} onPress={() => setSettingsSubPage('help')}>
+                <View style={[styles.rowBetween,{gap:12}]}>
+                  <HubIcon name="chat" color={BRAND.accent}/>
+                  <Text style={[styles.cardTitle,{flex:1}]} >Help, Suggestions & Support</Text>
+                  <HubIcon name="arrow" color={BRAND.muted} size={18}/>
                 </View>
                 <Text style={styles.cardSub}>FAQs, send app suggestions, or support SevenThree Hub upkeep.</Text>
               </TouchableOpacity>
@@ -6616,17 +6608,18 @@ function MainApp({ sharedContent,access }) {
                 <View style={{marginTop:14}}><AppearancePicker /></View>
                 <View style={styles.settingSwitchRow}>
                   <View style={{flex:1,paddingRight:10}}><Text style={styles.membershipClub}>Glass effects</Text><Text style={styles.cardSub}>Translucent navigation where supported. Respects reduced transparency.</Text></View>
-                  <Switch value={glassEnabled} onValueChange={setGlassEnabled} trackColor={{false:BRAND.switchOff,true:BRAND.orange}} thumbColor={BRAND.onSolid}/>
+                  <Switch accessibilityLabel="Glass effects" value={glassEnabled} onValueChange={setGlassEnabled} trackColor={{false:BRAND.switchOff,true:BRAND.orange}} thumbColor={BRAND.onSolid}/>
                 </View>
                 <View style={styles.settingSwitchRow}>
                   <View style={{flex:1,paddingRight:10}}><Text style={styles.membershipClub}>Haptic feedback</Text><Text style={styles.cardSub}>Subtle tactile feedback for navigation and selections on supported devices.</Text></View>
-                  <Switch value={hapticsEnabled} onValueChange={v=>{setHapticsEnabled(v);if(v)selectHaptic(true);}} trackColor={{false:BRAND.switchOff,true:BRAND.orange}} thumbColor={BRAND.onSolid}/>
+                  <Switch accessibilityLabel="Haptic feedback" value={hapticsEnabled} onValueChange={v=>{setHapticsEnabled(v);if(v)selectHaptic(true);}} trackColor={{false:BRAND.switchOff,true:BRAND.orange}} thumbColor={BRAND.onSolid}/>
                 </View>
               </View>
-              <TouchableOpacity style={styles.card} onPress={() => setSettingsSubPage('privacy')}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.cardTitle}>🛡️ Privacy Notice & Governance</Text>
-                  <Text style={styles.backBtnText}>Open →</Text>
+              <TouchableOpacity accessibilityRole="button" style={styles.card} onPress={() => setSettingsSubPage('privacy')}>
+                <View style={[styles.rowBetween,{gap:12}]}>
+                  <HubIcon name="admin" color={BRAND.accent}/>
+                  <Text style={[styles.cardTitle,{flex:1}]} >Privacy Notice & Governance</Text>
+                  <HubIcon name="arrow" color={BRAND.muted} size={18}/>
                 </View>
                 <Text style={styles.cardSub}>Privacy notice, terms of use, and safeguarding.</Text>
               </TouchableOpacity>
@@ -7329,7 +7322,7 @@ function MainApp({ sharedContent,access }) {
         </Animated.View>
         </BlurTargetView>
       </KeyboardAvoidingView>
-      {!keyboardVisible&&<BottomDock active={dockSection} clubRequestsPending={pendingJoinRequests.length > 0} navigate={navigateToSection} openMore={openDrawer} reduceMotion={reduceMotion} glassEnabled={glassEnabled&&!reduceTransparency} blurTarget={blurTarget} hapticsEnabled={hapticsEnabled} bottomInset={insets.bottom} onHeight={setDockHeight} />}
+      {!keyboardVisible&&<BottomDock active={dockSection} clubRequestsPending={pendingJoinRequests.length > 0} navigate={navigateToSection} reduceMotion={reduceMotion} glassEnabled={glassEnabled&&!reduceTransparency} blurTarget={blurTarget} hapticsEnabled={hapticsEnabled} bottomInset={insets.bottom} onHeight={setDockHeight} />}
 
       {/* SLIDE-OUT SIDEBAR */}
       <Modal visible={drawerOpen} transparent animationType={reduceMotion?'none':'fade'} onRequestClose={() => closeDrawer()}>
@@ -7380,7 +7373,7 @@ function MainApp({ sharedContent,access }) {
                       accessibilityRole="button" accessibilityState={{selected:active}} onPress={() => navigateFromDrawer(item.key)}
                     >
                       <View style={{flex:1,minWidth:0,flexDirection:'row',alignItems:'center',gap:12}}>
-                        <HubIcon name={item.icon} color={active?BRAND.orange:BRAND.muted} />
+                        <HubIcon name={item.icon} color={active?BRAND.accent:BRAND.muted} />
                         <Text style={[styles.drawerItemText, active && styles.drawerItemTextActive]}>
                           {item.label}
                         </Text>

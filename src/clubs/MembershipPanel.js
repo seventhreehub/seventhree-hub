@@ -58,7 +58,7 @@ export default function MembershipPanel({club, task, userId, refreshToken, busyI
     return () => {active = false; clearTimeout(timer);};
   }, [club, scope, key, history, pending, search, role, cursor]);
 
-  return <View style={styles.card}>
+  return <View style={[styles.card,{gap:10}]}>
     {history ? <Text style={styles.cardSub}>Activity recorded since this workflow was introduced. A former member’s name is hidden.</Text> : <>
       <TextInput accessibilityLabel="Search club members" style={styles.input} placeholder="Search by member name"
         keyboardAppearance={mode} maxLength={80} placeholderTextColor={BRAND.muted} value={search} onChangeText={setSearch} />
@@ -70,19 +70,19 @@ export default function MembershipPanel({club, task, userId, refreshToken, busyI
     </>}
     <ClubAdminButton disabled={Boolean(busyId)} onPress={() => setRetry(value => value + 1)}>Refresh</ClubAdminButton>
     {!visible ? <ActivityIndicator accessibilityLabel="Loading membership information" /> :
-      visible.failed ? <Text accessibilityLiveRegion="polite" style={styles.cardSub}>Membership information is unavailable. Check your access and refresh.</Text> :
+      visible.failed ? <Text accessibilityLiveRegion="polite" style={styles.notice}>Membership information is unavailable. Check your access and refresh.</Text> :
       !visible.rows.length ? <Text style={styles.cardSub}>{history ? 'No recorded membership activity.' : search || role ? 'No matching members.' : pending ? 'No pending requests.' : 'No approved members.'}</Text> :
         visible.rows.map(row => {
-          if (history) return <View key={row.id} style={styles.adminMemberBox}>
+          if (history) return <View key={row.id} style={styles.sectionRow}>
             <Text style={styles.membershipClub}>{activityLabels[row.action]} · {row.member_name || 'Former or unavailable member'}</Text>
             <Text style={styles.cardSub}>{dateTimeLabel(row.happened_at, zone)}</Text>
             {!!(row.next_roles || row.previous_roles)?.length && <Text style={styles.cardSub}>{rolesLabel(row.next_roles || row.previous_roles)}</Text>}
           </View>;
           const options = roleOptions(row);
           const disabled = Boolean(busyId);
-          return <View key={row.id} style={styles.adminMemberBox}>
+          return <View key={row.id} style={styles.sectionRow}>
             <Text style={styles.membershipClub}>{row.full_name || 'Member'}</Text>
-            <Text style={styles.cardSub}>{rolesLabel(row.roles) || 'No role tags'}</Text>
+            <Text style={styles.byline}>{rolesLabel(row.roles) || 'No role tags'}</Text>
             {busyId === row.id && <Text accessibilityLiveRegion="polite" style={styles.cardSub}>Saving membership decision…</Text>}
             {!!options.length && <View style={styles.rolePickRow}>
               {pending ? <>

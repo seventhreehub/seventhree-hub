@@ -45,3 +45,13 @@ Capture before-and-after screens from the exact base and candidate at the same n
 2. Exercise sign-in, registration, reset, fixture date/time, listing title/price and discussion reply with the keyboard and password manager visible. Verify the highlighted field and submit button remain reachable. Confirm checking terms is announced and hardware back closes or escapes the active overlay.
 3. On news, standings, Marketplace and Discussions, compare loading, no results and connection failure, then restore connectivity and retry. Switch accounts while a read is pending. Confirm a former account's rows do not reappear. Refresh a fixture, championship, regulation filters and listing details and check that the correct selection stays visible.
 4. Load a synthetic Marketplace with 120 listings. Search for a match initially beyond the displayed batch, use Load more, open a gallery, and return to the original results. Profile cold starts, scroll frame time and image memory on matching builds. Preserve the existing offline scoring acceptance, including force-quit recovery and the requirement to reconnect before saving.
+
+## 1.0.0 visual review candidate
+
+Baseline 8ff4d59. The mobile palette and layout helpers feed existing screens. Scores stay as supplied text. Manual and automatic tables use the same presentation with caller-supplied positions and unrounded points. Only changed detail scores fade briefly when motion is enabled. No changes to data sources or scoring rules are required.
+
+Run `node --test tests/sports-presentation.test.mjs` for sports layout, status and opaque text contrast, then `npm test` for integration. The existing synthetic measurement script still models 7 guest and 19 adult startup reads, 5 manual standings and 4 news refresh reads, and 16 initial previews across 120 listings. These are counts, not latency measurements. Glass, haptics, native text metrics, assistive technologies, scrolling and image memory remain subject to [signed acceptance](SIGNED_DEVICE_ACCEPTANCE.md). No emulator or signed capture was available in this review.
+
+### Deferred proposals for 1.1.0 or later
+
+Interactive score progression graphs, heat-by-heat visualisations, advanced club comparisons, historical points progression, enhanced sporting analytics, further championship visualisation and global search improvements require separate approval and scope.

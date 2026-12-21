@@ -1,0 +1,37 @@
+import {mobileContrast} from './mobileQuality.mjs';
+
+export const DARK = Object.freeze({
+  bg: '#0B0B0E',
+  surface: '#1B1B20',
+  surfaceElevated: '#25252B',
+  border: '#34343B',
+  accent: '#FF956B',
+  orange: '#FF4500',
+  orangeSoft: 'rgba(255, 69, 0, 0.14)',
+  white: '#F8FAFC',
+  muted: '#B2B2BC',
+  green: '#22C55E',
+  greenSoft: 'rgba(34, 197, 94, 0.15)',
+  red: mobileContrast.dark.dangerText,
+  controlBorder: mobileContrast.dark.controlBorder,
+  redSoft: 'rgba(239, 68, 68, 0.15)',
+  amber: '#F59E0B',
+  mode:'dark', onSolid:'#FFFFFF', onPrimary:'#151110', primary:'#FF7846',
+  solidOrange:'#B83913', solidRed:'#7F1D1D', solidGreen:'#15803D', solidNeutral:'#333338',
+  switchOff:'#55555D', highlight:'#241A18', highlightBorder:'#714532', selected:'#5B392E',
+  feature:'#261B18', featureBorder:'#674539', warmBadge:'#46312A', warmBadgeBorder:'#795246',
+  coolBadge:'#2D353D', coolBadgeBorder:'#4E5C69', dockBorder:'#727279',
+  dockFill:'#303036', dockBase:'rgba(19,19,23,0.76)', dockOverlay:'rgba(19,19,23,0.45)',
+  dockSelection:'rgba(116,73,54,0.88)', dockSelectionBorder:'#B07A64',
+  skeleton:'#38383F', rank:'#603E30',
+});
+export const LIGHT=Object.freeze({
+  ...DARK, mode:'light', controlBorder:mobileContrast.light.controlBorder, bg:'#F3F3F5', surface:'#FFFFFF', surfaceElevated:'#EBEBEF', border:'#D4D4DB',
+  white:'#202026', muted:'#565660', accent:'#A62E0C', orange:'#A9320E', orangeSoft:'#FCE8E0',
+  green:'#146B38', greenSoft:'#DFF2E5', red:mobileContrast.light.dangerText, redSoft:'#FDE8E8', amber:'#865500',
+  highlight:'#FFF1EB', highlightBorder:'#E5B2A0', selected:'#F8D2C1', feature:'#FFF0E9', featureBorder:'#E2B3A1',
+  warmBadge:'#F5DED4', warmBadgeBorder:'#D5A48F', coolBadge:'#E2EAF1', coolBadgeBorder:'#BECBD9',
+  dockBorder:'#C7C7CF', dockFill:'#FFFFFF', dockBase:'rgba(255,255,255,0.8)', dockOverlay:'rgba(255,255,255,0.45)',
+  dockSelection:'rgba(255,216,198,0.94)', dockSelectionBorder:'#D79D84',
+  skeleton:'#DADAE0', rank:'#F5D5C5', switchOff:'#A0A0A8',
+});

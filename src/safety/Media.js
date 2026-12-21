@@ -5,7 +5,7 @@ import {ImageManipulator,SaveFormat} from 'expo-image-manipulator';
 import {supabase} from '../../supabase';
 import {useTheme} from '../../theme';
 
-function Photo({asset,review,reason,refresh,report,official=false,caseTicket}){
+function Photo({avatar,asset,review,reason,refresh,report,official=false,caseTicket}){
  const {styles}=useTheme();
  const [source,setSource]=useState(null);
  const [zoom,setZoom]=useState(null);
@@ -25,13 +25,14 @@ function Photo({asset,review,reason,refresh,report,official=false,caseTicket}){
   const timer=setTimeout(()=>{active=false;setSource(null);},60000);
   return ()=>{active=false;clearTimeout(timer);};
  },[asset,official,caseTicket]);
+ if(avatar)return source?<Image source={{uri:source}} accessibilityLabel="Your profile photograph" style={{width:64,height:64,borderRadius:32}}/>:null;
  async function decide(approve){
   const {error}=await supabase.rpc('moderate_media',{asset,approve,reason_text:(reason||'').trim()});
   if(error)return Alert.alert('Decision refused','Check the reason and current permissions.');
   refresh();
  }
- return <View style={styles.card}>
-  {source?<Image source={{uri:source}} resizeMode="contain" style={{height:240}} accessibilityLabel="Club sport photograph"/>:
+ return <View style={styles.sectionRow}>
+  {source?<Image source={{uri:source}} resizeMode="contain" style={{height:240,borderRadius:10}} accessibilityLabel={official?'Fixture photograph or scoresheet':'Community photograph'}/>:
    <Text style={styles.cardSub}>Photo unavailable or expired. Reopen to refresh.</Text>}
   {official&&source&&<>
    <TouchableOpacity accessibilityRole="button" style={styles.backBtn} onPress={()=>setZoom(1)}>
@@ -80,7 +81,7 @@ function flag(asset,official=false){
 export function CasePhoto({ticket}){
  return <Photo caseTicket={ticket}/>;
 }
-export default function Media({purpose,subject,upload=false,report=flag,reason}){
+export default function Media({avatar=false,purpose,subject,upload=false,report=flag,reason}){
  const {styles}=useTheme();
  const [assets,setAssets]=useState([]);
  const [revision,reload]=useState(0);
@@ -98,7 +99,7 @@ export default function Media({purpose,subject,upload=false,report=flag,reason})
   finally{setBusy(false);}
  }
  return <>
-  {assets.map(asset=><Photo key={asset} asset={asset} report={report?()=>report(asset):null} review={purpose==='queue'} reason={reason} refresh={()=>reload(n=>n+1)}/>)}
+  {(avatar?assets.slice(0,1):assets).map(asset=><Photo avatar={avatar} key={asset} asset={asset} report={report?()=>report(asset):null} review={purpose==='queue'} reason={reason} refresh={()=>reload(n=>n+1)}/>)}
   {upload&&<TouchableOpacity accessibilityRole="button" disabled={busy} style={styles.manageClubBtn}
    onPress={()=>Alert.alert('Permission to share','Only submit sport photos you have permission to use. Check guardian permission and club policy for children. No private details, contact information or location clues.',[{text:'Cancel',style:'cancel'},{text:'I confirm',onPress:choose}])}>
     <Text style={styles.manageClubBtnText}>Submit photo for review</Text></TouchableOpacity>}

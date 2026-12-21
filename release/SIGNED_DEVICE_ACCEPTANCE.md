@@ -25,3 +25,32 @@ This combined round supersedes the mobile checklists in CLUB_ADMINISTRATION and 
 10. **Close the round.** Record evidence against the release matrix. Reconcile any pending local submissions before rolling back the candidate client or removing it. Remove only the synthetic roster, test content and device bindings by exact ID. Re-run preflight counts and retain the sanitized results.
 
 [Integrated release matrix and deployment procedure](INTEGRATED_RELEASE_CANDIDATE.md)
+
+## Visual checks during the ordered round (1.0.0)
+
+Use the same synthetic records throughout. Capture Home, Match Centre, live details, standings, championships, Club Hub, Marketplace, Featured, sign-in and settings in dark and light modes. Compare with equivalent 8ff4d59 captures where available. Record unavailable comparisons explicitly. Use only authorised media. Keep OS overlays, personal data and credentials out of evidence.
+
+- [ ] During sign-in and recovery, enlarge text and show the keyboard. Reach every field, error, submit and dismiss action. Change System appearance in settings and check the dock, More menu, dialogs and glass with transparency reduced.
+- [ ] On a narrow phone and at large text, read Home shortcuts, announcements, long international club names, crests and track/local dates. Check dock wrapping, selected labels, focus order and independent actions with VoiceOver and TalkBack.
+- [ ] Open individual, two-team and multi-team matches. Distinguish live provisional, offline draft, pending, conflict and final states. Observe one remote score change with and without Reduce Motion. Check sharing, availability, photos, reports and scoring fields without losing keyboard focus.
+- [ ] Switch competition and season. Compare fractional points, tied positions, played and race points to approved data. Follow championship routes, provisional qualifiers and final results without relying on colour.
+- [ ] Check Club Hub membership queues, roles, sessions and notices. Inspect News, Featured, original posts, replies, photos and moderation controls at the appropriate access level.
+- [ ] Exercise loading, empty, stale and failed reads, then reconnect. Scroll a long Marketplace page, open a gallery and check separate open, share and sold targets. Check session changes clear restricted views. Record visible stalls, clipped text, extra image loads, repeated haptics or persistent motion as defects.
+
+## My Hub addition • run once with the existing accessibility and account-switch checks
+
+1. Open the five-tab dock with a guest, synthetic supporter and approved adult rider. Verify restricted sign-up, approved photo or initials, crest, club roles, live and upcoming fixtures, settings and the return link from a personal match. Use large text, reduced motion, screen readers and both themes. Inspect the last row above the dock and keyboard on each device.
+2. Use a synthetic linked individual championship finish in a disposable fixture. Select season, competition and chart column, check day and running total, zero versus missing, then amend the source and refresh. Averages should round once to two decimals. Unlinked same-name riders must contribute nothing.
+3. Record visits at a shared venue. Check categories, first/latest dates, regional map, external directions and text alternatives. Preview totals and cancel the system share sheet. Verify that the payload excludes names, club locations, dates, notes and timing. No location prompt is expected.
+4. Record 16.000 s manually, 14.000 s electronically and 15.500 s manually on successive days at one track for the same category. Expect 14.000 overall, 0.500 s improvement for manual timing. Edit and remove the fastest record. Exercise offline retry and sign out during a slow read. Confirm another account has no prior journal or draft. Check memory when repeatedly opening profile photos and long lists.
+5. Only if separately enabled in isolated testing, use a short-lived approved fictional two-team follow to start, stop and stale the in-app preview. Verify an unsent edit never appears. The live-reference files are outside the app. Do not mark ActivityKit, Android promotion or APNs/FCM as accepted using this preview. Use the separate device gates in MY_HUB.md only when native integration exists and delivery is authorised.
+
+## Final 1.0.0 revisions to the My Hub round
+
+Use these values in the existing My Hub steps instead of repeating the earlier programme. Confirm Phase 3 and simulation before sign-in. Use the private QA login inventory. No credentials in evidence.
+
+* Step 1 — Check initials or reviewed image, roles, return navigation and final visible controls with a physical safe area, large text, keyboard and screen reader. Include Standings and Marketplace. A guest must have no journal. Use a non-rider for the supporter layout. Do not give testers privileged reviewer credentials.
+* Step 2 — Synthetic RC member has four attached QA finishes at Alder Vale. Expect 2026 to show 43.5 points, 3 meetings, 14.50 average. QA Hub • Alder Cup contributes 27.5 over two, Autumn Trophy 16. The 2025 single finish shows 0 rather than a dash. Check the limited coverage notice. Leave the staged examples intact.
+* Step 3 — Add from both List and Map. Search, choose, check keyboard and collapsed results, change the track and cancel. Scroll to the final action above the floating dock. Check only totals appear on the share sheet and cancel.
+* Step 4 — Use one training context for the three test times. Expect separate manual and electronic graphs with 15.500 and 14.000 personal bests. Switching to competition must start a distinct comparison. Remove only your own new test entries.
+* Step 5 — No approved feeds are seeded. Leave live delivery off. The optional projection adapter has no platform registration. Native acceptance requires a separate authorised build and must not gate the rest of 1.0.0.
