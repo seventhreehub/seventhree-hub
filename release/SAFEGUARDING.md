@@ -2,7 +2,7 @@
 
 **Current direction, 13 December** · [Controlled production beta](CONTROLLED_BETA.md) and [safety drafts](CONTROLLED_SAFETY.md) supersede conflicting earlier instructions below. [Evidence and open gates](CONTROLLED_EVIDENCE.md). No distribution.
 
-[13 December proposal and adult admission gates](JUNIOR_PROPOSAL.md). The signed-device exercise below is deferred to release engineering. The only owner checks now requested are [these two](PRIVACY_SPOT_CHECK.md).
+[13 December proposal and adult admission gates](JUNIOR_PROPOSAL.md). The original [two privacy checks](PRIVACY_SPOT_CHECK.md) were completed on an earlier revision. Use the [single 1.0.0 signed-device acceptance round](SIGNED_DEVICE_ACCEPTANCE.md) for current verification.
 
 ## Admission decision
 
@@ -17,7 +17,7 @@ For a small pilot, use named adult testers confirmed privately, individual minim
 The owner is the nominated first responder. Confirm cover before inviting anyone. Proposed pilot service level is a staffed check at opening, midway and closing each day and acknowledgement of ordinary reports within 24 hours. Do not promise continuous monitoring. Public fallback is seventhreehub@gmail.com. Use private incident records, never a public issue or the general feedback sheet.
 
 1. Reporter selects Report on a thread, post, listing or comment and may also block. For conduct, account or private contact concerns without a matching button use support. Never ask for credentials or explicit imagery. On immediate danger contact local emergency services without waiting for the app.
-2. More → Global Admin → Moderation, or authorised Moderation → Refresh. Record case ID, UTC time, risk, type and a reference. The preview is limited to 200 characters and supplied by the reporting client. Verify actual target, author, context and scope before acting. Do not rely on the preview alone. Restrict access to assigned personnel.
+2. Open all sections → Global Admin → Moderation, or authorised Moderation → Refresh. Record case ID, UTC time, risk, type and a reference. The preview is limited to 200 characters and supplied by the reporting client. Verify actual target, author, context and scope before acting. Do not rely on the preview alone. Restrict access to assigned personnel.
 3. Escalate imminent harm, child exploitation, grooming or credible threats immediately. Stop exposure and pause the affected pilot. Use the approved safeguarding contact and relevant police or statutory reporting route for the jurisdiction. Do not download, copy, forward or solicit suspected abuse material. Retain only lawful minimum references. Consider mandatory reporting and platform child-safety duties with qualified advice.
 4. For harassment, scams or private details, prioritise containment and review the account for repeat behaviour. Remove content through the checked moderation action when justified. Dismiss only after review. Confirm the resolved state and audit. If removal is unavailable, escalate for controlled backend handling. Do not assume removal deletes a public media object or suspends a user. Check object references and access separately. Keep reporter identity confidential.
 5. For account restrictions request an authorised backend intervention, including session revocation and repeat-abuse controls. No new mobile ban capability is claimed. Keep an outcome, reason, reviewer, follow-up date and any retention hold. Provide an appeal route at support, ideally with a different reviewer. Securely dispose of excessive evidence after the agreed retention period.

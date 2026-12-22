@@ -1,5 +1,10 @@
 SEVENTHREE HUB - WINDOWS PC TEST GUIDE
 
+22 DECEMBER 2026 - This guide is for a basic isolated Expo Go smoke test.
+For the current signed-device acceptance on the consolidated 1.0.0
+application, follow release/SIGNED_DEVICE_ACCEPTANCE.md instead. This
+Windows guide does not replace the signed-device round.
+
 1. In GitHub Desktop, select seventhree-hub and open the Changes tab.
    If it lists files, note their names before pulling or discarding anything.
    An earlier Expo prompt may have changed package.json or package-lock.json

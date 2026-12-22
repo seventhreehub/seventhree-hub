@@ -1,5 +1,7 @@
 # Store listing drafts · UK English
 
+**Current scope · 22 December 2026.** Draft copy only, based on the frozen 1.0.0 candidate. My Hub is part of the development baseline, including linked individual championship statistics, private Track Passport and self-reported Personal Bests. Coverage is limited to linked official individual results; personal times are not official records. Verify availability, disclosures, age controls, account deletion, reviewer paths and signed builds before using the copy. No claim of launch, native live score delivery or publisher agreement. The older dated test evidence below is historical.
+
 ## Android acceptance update · 13 December 2026
 
 Android emulator acceptance (13 Dec 2026): 35/35 on application baseline `0cf2fb7` (#21), QA commit `a0ce1030beca8baf0d27179bc98006980aa89d96`; [Android CI](https://github.com/seventhreehub/seventhree-hub/actions/runs/49163090004) and [Checks](https://github.com/seventhreehub/seventhree-hub/actions/runs/49163090041) both independently confirmed successful. Owner handover reports 11 guest, 6 sign-in, 6 sign-out, 7 member and 5 role checks; 72 regression, 20 Expo Doctor, 6 deletion checks. Emulator is not physical-device acceptance. #23 matching schema rollback rehearsal reported passed, not persistently applied; native #23 acceptance remains open. Investigate private image removal latency; physical YouTube signed-out playback, Instagram close overlap, fullscreen/audio, camera/picker, signed builds and approved push remain open. Retain QA infrastructure after review, monitor free quota, remove temporary QA secret and rotate credentials after use (removal unconfirmed). Offline access and desktop Administration Centre deferred. External beta is genuine production soft launch with invited adults, not fictional data; junior activation separately gated. Owner privacy #21 19/19 already closed.
@@ -29,7 +31,7 @@ Open Match Centre to check fixtures, venues and results. Follow live scores when
 
 Find clubs and tracks, read club news and keep up with the sport through Featured articles and links to original creators. Browse the Marketplace for Cycle Speedway bikes and equipment.
 
-You can explore public information as a guest. Sign in to follow matches, apply to join a club and take part in community discussions. Approved club members can respond to availability requests and see relevant updates. You can report inappropriate content and block members.
+You can explore public information as a guest. Eligible signed-in accounts can follow matches, apply to join a club and take part in community discussions. My Hub brings together personal fixtures, linked individual championship results, private track visits and self-reported personal times, subject to availability and account eligibility. Approved club members can respond to availability requests and see relevant updates. You can report inappropriate content and block members.
 
 Coverage depends on the clubs, organisers and contributors providing information. The Marketplace connects members. SevenThree Hub does not process purchases or arrange delivery.
 

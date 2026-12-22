@@ -1,6 +1,18 @@
 # SevenThree Hub status
 
-Version 1.0.0 feature freeze • PR 29 consolidates PRs 27 and 28. Internal Phase 3 only. [Device checks](release/SIGNED_DEVICE_ACCEPTANCE.md) and [privacy decisions](release/MY_HUB_PRIVACY_REVIEW.md) remain open. No production rollout or native delivery approval.
+**Current position · 22 December 2026.** Version 1.0.0 is feature frozen on main at `1dc385b` ([merged PR #29](https://github.com/seventhreehub/seventhree-hub/pull/29)); visual polish and My Hub are consolidated. [post-merge Checks](https://github.com/seventhreehub/seventhree-hub/actions/runs/50871494904) completed successfully. The final development handover records 124/124 regressions and Expo Doctor 20/20; both JavaScript exports passed. These checks do not establish signed-device acceptance.
+
+- My Hub's timing-method and training/competition comparisons, linked-statistics wording, map/list visit entry and collapsed venue search are included in this candidate. Browser navigation clearance was checked; physical-device layout and accessibility remain to be verified. See [My Hub](release/MY_HUB.md).
+- Controlled offline scoring is part of the candidate, not a blanket offline mode; the [offline scoring handover](release/OFFLINE_SCORING.md) describes recovery and permission checks. Native live-score delivery concepts remain independently gated and optional.
+- Internal acceptance uses the isolated Phase 3 practice system and fictional data. First external beta is a small invited adult cohort using the real app and real data only after all relevant gates pass. Junior registration, general registration and genuine push delivery are not being enabled by this update.
+- The website remains a separate private preview; further website development is paused. No production release or live app-to-web scoring claim.
+- Remaining: Apple and Android signing/distribution arrangements, [signed-device acceptance](release/SIGNED_DEVICE_ACCEPTANCE.md), [privacy and retention decisions](release/MY_HUB_PRIVACY_REVIEW.md), safeguarding and publisher/controller approval, hosted recovery, authorised cutover, invitation-only beta and final release approval.
+
+[Current release index](release/README.md) · [Owner action list](OWNER_TODO.md) · [Changelog](CHANGELOG.md)
+
+## Earlier milestones (historical)
+
+The following dated sections describe older revisions. Their test counts, branch instructions, and deferred features are not the present candidate's status.
 
 ## Android acceptance update · 13 December 2026
 

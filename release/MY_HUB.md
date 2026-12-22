@@ -1,6 +1,6 @@
 # My Hub and followed scores • 1.0.0 review
 
-Candidate includes PR 27 (835c1d7) and PR 28 (160bb21). PR 29 is the consolidated candidate. Do not merge the constituent drafts separately. Only the isolated Phase 3 database has been staged. Signing and push delivery remain unchanged.
+1.0.0 is consolidated on main at `1dc385b` ([merged PR #29](https://github.com/seventhreehub/seventhree-hub/pull/29)). PR 27 (835c1d7) and PR 28 (160bb21) are historical constituent candidates; do not merge them separately. Only the isolated Phase 3 database has been staged. Signing and push delivery remain unchanged.
 
 ## Acceptance sequence and release decisions
 

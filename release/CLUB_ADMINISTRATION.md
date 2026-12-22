@@ -1,5 +1,7 @@
 # Mobile club administration handover
 
+**22 December 2026 baseline note.** This document preserves the recorded earlier design, rehearsal or evidence. The current frozen mobile development baseline is `1dc385b` ([merged PR #29](https://github.com/seventhreehub/seventhree-hub/pull/29)). Use [current release status](README.md) and the [consolidated signed-device plan](SIGNED_DEVICE_ACCEPTANCE.md); do not execute older branch-specific instructions without reconciling them with the candidate. No production changes or distribution are authorised.
+
 Branch `feature/mobile-club-administration` is based on accepted PR #23 commit `89caf19b4cf71e0f60e3b2fc111c554e3e6e3ab0`. Keep it as a separate draft until reviewed. The feature uses existing club roles and capability grants. It introduces no payments, federation eligibility decisions or junior registration changes.
 
 ## Workflow

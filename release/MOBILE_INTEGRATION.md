@@ -1,5 +1,7 @@
 # Internal mobile integration candidate
 
+**22 December 2026 baseline note.** This document preserves the recorded earlier design, rehearsal or evidence. The current frozen mobile development baseline is `1dc385b` ([merged PR #29](https://github.com/seventhreehub/seventhree-hub/pull/29)). Use [current release status](README.md) and the [consolidated signed-device plan](SIGNED_DEVICE_ACCEPTANCE.md); do not execute older branch-specific instructions without reconciling them with the candidate. No production changes or distribution are authorised.
+
 Base 89caf19, club administration 49a6ec1 and mobile quality 362beff. Use the [single signed-device round](SIGNED_DEVICE_ACCEPTANCE.md) on the integration revision. Treat earlier hardware results as historical evidence.
 
 ## Rehearsal and rollback

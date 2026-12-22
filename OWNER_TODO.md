@@ -1,5 +1,17 @@
 # Owner decisions · controlled beta
 
+## Current decision list · 22 December 2026
+
+For the consolidated 1.0.0 baseline (`1dc385b` ([merged PR #29](https://github.com/seventhreehub/seventhree-hub/pull/29))), the remaining sequence is:
+
+- Confirm Apple and Android developer signing and both testing distribution routes. No paid commitment is authorised.
+- Review [My Hub privacy and retention](release/MY_HUB_PRIVACY_REVIEW.md), controller/publisher, moderation cover and safeguarding approvals.
+- Complete [signed-device acceptance](release/SIGNED_DEVICE_ACCEPTANCE.md) against the exact consolidated application revision in Phase 3. Do not repeat earlier accepted rounds wholesale.
+- Verify hosted recovery and controlled cutover, then review the store listing and external adult invitation gate.
+- Decide whether optional native live-score delivery is ready separately from the base app. Website development is paused.
+
+The historical 13 December evidence and action details below remain available; the previous counts and named drafts are not today's release baseline.
+
 1.0.0 • Approve the [proposed privacy and retention policy](release/MY_HUB_PRIVACY_REVIEW.md), confirm signing, complete the consolidated Phase 3 device round and decide on controlled production beta separately. Leave both native score channels disabled until individually approved.
 
 ## Android acceptance update · 13 December 2026
@@ -64,7 +76,7 @@ The `phase3-test` EAS profile creates an internal standalone build with its Java
 
 - **Email setup.** The isolated test project sends as `SevenThree Hub <seventhreehub@gmail.com>` through `smtp.gmail.com` on port `587`. Keep the dedicated Google App Password in Supabase. Both the confirmation message and the recovery message reached the controlled Gmail inbox. [Isolated SMTP settings](https://supabase.com/dashboard/project/djinsuxoqmbuxorfiqzd/auth/smtp)
 - **Email verification.** Live signup requires email confirmation. The live signup link confirmed a disposable account and returned to `https://seventhreehub.github.io/seventhree-hub/`. Sign-in was denied before confirmation and succeeded afterwards. The live reset email delivered the one-time code using `{{ .Token }}`. The owner completed the password-change flow on the isolated iPhone app. Review Gmail's sending limits ahead of public registration. [Supabase email templates](https://supabase.com/docs/guides/auth/auth-email-templates) · [Gmail sending limits](https://support.google.com/mail/answer/22839)
-- **Moderation coverage.** The SevenThree Hub owner handles reports in **More → Moderation** or **Global Admin → Reports**, including decisions on removals and dismissals. Confirm coverage when the owner is away and review the content-filtering process before store submission.
+- **Moderation coverage.** The SevenThree Hub owner handles reports in the navigation menu (**Open all sections → Moderation**) or **Global Admin → Moderation**, including decisions on removals and dismissals. Confirm coverage when the owner is away and review the content-filtering process before store submission.
 - **Legal review.** Ask the Cycle Speedway Federation to verify the data-controller name, safeguarding wording, contact address and updated roster privacy. The published pages are already reachable. [Privacy notice](https://seventhreehub.github.io/seventhree-hub/privacy.html) · [Terms](https://seventhreehub.github.io/seventhree-hub/terms.html)
 - **Distribution.** Keep development at £0. Verify Apple nonprofit fee-waiver eligibility and Google Play registration costs before creating any paid account. Confirm a release approach that handles the Supabase Free project inactivity pause. Android icon assets are already configured. Physical appearance and native system-theme support still need verification.
 

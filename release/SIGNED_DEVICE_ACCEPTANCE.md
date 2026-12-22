@@ -1,5 +1,7 @@
 # Integrated signed-device acceptance
 
+**Current baseline · 22 December 2026.** Use the application source from `1dc385b` ([merged PR #29](https://github.com/seventhreehub/seventhree-hub/pull/29)) for this single planned signed-device round. Earlier test revisions and the browser/emulator evidence are not signed-device results. Record the actual installed commit and build details. Keep both native score-delivery gates off unless separately authorised.
+
 This combined round supersedes the mobile checklists in CLUB_ADMINISTRATION and MOBILE_QUALITY. Use the [build and beta gates](MOBILE_INTEGRATION.md). Run once on signed iOS and Android, using the exact release candidate and synthetic Phase 3 data. Record the Git commit, EAS build ID, OS, device, result and issue reference. Keep names, login details, verification codes, case material and tokens out of screenshots and feedback.
 
 ## Prepare the test round

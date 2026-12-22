@@ -1,5 +1,14 @@
 # SevenThree Hub development changelog
 
+## 21 December 2026 · 1.0.0 consolidated and feature frozen
+
+- `1dc385b` ([merged PR #29](https://github.com/seventhreehub/seventhree-hub/pull/29)) is the consolidated development baseline; PRs #27 and #28 are not separate merge tasks.
+- My Hub final refinements, linked individual championship coverage, private visits and self-reported times are included. Timing and activity contexts are separated. The final integrated handover reports 124/124 regression tests and Expo Doctor 20/20; [post-merge Checks](https://github.com/seventhreehub/seventhree-hub/actions/runs/50871494904) passed.
+- The isolated deletion exercise and browser visual evidence are recorded in [My Hub](release/MY_HUB.md). Signed-device, privacy, hosted recovery and store distribution gates remain separate.
+- No production deployment or public release. See [status](STATUS.md), [release index](release/README.md) and [single device round](release/SIGNED_DEVICE_ACCEPTANCE.md).
+
+The original candidate and earlier dated records below are retained as historical evidence.
+
 PR 29 • Consolidated mobile visual refinements and My Hub, isolated timing series by method and context, clarified linked statistics, added map visit entry and tested the optional platform-neutral live adapter. See [acceptance evidence](release/MY_HUB.md).
 
 ## Android acceptance update · 13 December 2026

@@ -1,5 +1,7 @@
 # Privacy review and draft disclosure worksheet
 
+**22 December 2026 update.** The 1.0.0 development baseline now includes My Hub; see the separate [proposed personal-data notice, retention and privacy decisions](MY_HUB_PRIVACY_REVIEW.md). The existing inventory below is historical source material and must be reconciled before any launch notice or store disclosure. No policy has been published or approved by this update.
+
 **Current direction, 13 December** · [Controlled production beta](CONTROLLED_BETA.md) and [safety drafts](CONTROLLED_SAFETY.md) supersede conflicting earlier instructions below. [Evidence and open gates](CONTROLLED_EVIDENCE.md). No distribution.
 
 **Review required before invitation.** Draft for the controller, not a published notice or legal certification. The in-app legal.js and repository privacy page predate the latest workflows. Identify the actual controller, address, privacy contact and any joint responsibilities independently of publisher and CSF sponsorship. Keep the existing public support inbox. Verify processor terms, regions, transfers, subprocessors and incident contacts. Do not promise UK/EU-only processing without evidence.
