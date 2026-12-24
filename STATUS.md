@@ -1,4 +1,23 @@
-# SevenThree Hub status
+# SevenThree Hub — release gates (24 December 2026)
+
+**HOLD external distribution and production writes.** Application candidate `1dc385bbcdd9b32a4d00176cd068b6061ad813f5` remains frozen; subsequent changes in this audit are documentation only. [CI #248](https://github.com/seventhreehub/seventhree-hub/actions/runs/51139791979) logged 124 tests, 124 pass, zero fail; Expo Doctor, package checks, Android and iOS JS bundle exports passed. Not a signed-device pass.
+
+| Gate | Owner | Target (proposed) | Status |
+|---|---|---|---|
+| Android signed APK, isolated synthetic accounts and device checks (including camera photos) | Danny / development | 4 Jan 2027 | Pending fresh build and device results |
+| CSF mailbox, authority, D-U-N-S, nonprofit enrolment / publisher decision | Danny / Phil / CSF | 8 Jan 2027 checkpoint | Mailbox and verification pending; fee waiver unconfirmed |
+| Google Play publisher and tester plan | Danny / CSF | 8 Jan 2027 | Pending; personal account requires 12 continuous opted-in testers for 14 days |
+| Independent critical-code review, junior and feature lockdown, controller/notice/ICO assessment and moderator cover | Danny / nominated reviewer / CSF | 11 Jan 2027 | Open |
+| Production connection recovery, schema comparison, fresh encrypted backup + storage export / hosted restore | Danny / development | 11 Jan 2027 | Blocked by production postgres 28P01; no hosted restore |
+| Production-only variants of app, Edge functions and configuration; approved migrations and deny-path tests | Development / reviewer | Before external beta | Blocked by backup/restore and authority; no deployment |
+| Real Android/iOS camera, push and auth email delivery, signed-device acceptance | Danny / invited internal testers | Before external beta | Pending devices and store access |
+| Invitations, limits, billing decision, store privacy/metadata, support and explicit go/no-go | Danny / CSF | Before external beta | Open; public release separately approved |
+
+[Cutover inventory, ordered candidates and recovery](release/CUTOVER.md) · [Signed device checks](release/SIGNED_DEVICE_ACCEPTANCE.md) · [Privacy](release/MY_HUB_PRIVACY_REVIEW.md).
+
+PR reconciliation 24 Dec: #13–25 inclusive closed because each head is an ancestor of main (zero ahead); #10, #12, #26, #27, #29 are merged; #28 closed/superseded. #1–9 and #11 have divergent unique commit history: retain until patch-equivalence review; do not merge blindly. #30 is open documentation only and needs reconciliation with this update. No branches were deleted. Roadmap references to all PRs 1–16 being open are stale.
+
+## Historical status (superseded where conflicting)
 
 Version 1.0.0 feature freeze • PR 29 consolidates PRs 27 and 28. Internal Phase 3 only. [Device checks](release/SIGNED_DEVICE_ACCEPTANCE.md) and [privacy decisions](release/MY_HUB_PRIVACY_REVIEW.md) remain open. No production rollout or native delivery approval.
 
