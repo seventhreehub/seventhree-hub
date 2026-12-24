@@ -18,3 +18,64 @@ No live queries, cleanup, backup or migration in this review. Never promote the 
 ## Ledger finding
 
 43 local SQL files and 33 hosted Phase 3 entries. Six match name and version, 24 additional names have different versions, 13 early local names have no individual entry and three hosted names have no local counterpart. Inspect phase3_test_schema_baseline, tighten_public_photo_uploads and consolidate_announcement_and_marketplace_policies. A consolidated baseline may explain missing names. No proof of absent objects or matching SQL from ledger labels. Before creating another environment recover and compare those definitions, rehearse a clean install and confirm older upload and write rules cannot return. Do not rename ledger entries automatically.
+
+
+## 24 December 2026 — proposed production delta and release guards (not approved)
+
+Code baseline: `1dc385bbcdd9b32a4d00176cd068b6061ad813f5`. Production migration listing returned PostgreSQL 28P01; Phase 3 listing returned 36 records, not the 37 previously reported. Do not infer missing migrations from counts. Both targets report ACTIVE_HEALTHY; production only exposes send-push v8 and delete-account v2. No production SQL, backup or restoration was performed.
+
+Ordered repository candidates (skip only after comparing installed definitions, grants, policies and actual migration SQL; do not blindly push):
+1. `20261130000000_phase0_privacy_and_safety.sql`
+2. `20261130000100_phase0_grants_fix.sql`
+3. `20261201000000_news_and_follows.sql`
+4. `20261202121151_local_admins_leagues_marketplace_privacy.sql`
+5. `20261202121255_guest_can_view_public_matches.sql`
+6. `20261202121405_service_role_reads_for_push.sql`
+7. `20261202134912_marketplace_comment_push_deduplication.sql`
+8. `20261202140821_scoped_admin_and_fixture_guards.sql`
+9. `20261202141550_targeted_news_visibility_and_push.sql`
+10. `20261202142128_separate_guest_news_policy.sql`
+11. `20261202162554_match_follows_and_result_publications.sql`
+12. `20261202170935_public_club_logos_global_admin_upload.sql`
+13. `20261202171208_qualify_club_logo_storage_path_policy.sql`
+14. `20261202204500_phase3_membership_privacy.sql`
+15. `20261202204600_phase3_fractional_standings.sql`
+16. `20261202204700_phase3_club_push_claims.sql`
+17. `20261203090220_phase3_device_push_binding.sql`
+18. `20261203095810_private_club_discussion_photos.sql`
+19. `20261203134309_resolve_content_reports_atomically.sql`
+20. `20261204151742_automatic_league_standings.sql`
+21. `20261204152754_guard_automatic_fixture_reclassification.sql`
+22. `20261205133313_add_australian_and_polish_clubs.sql`
+23. `20261206190000_filter_community_text.sql`
+24. `20261208191003_featured_editorial.sql`
+25. `20261208191551_featured_headline_order.sql`
+26. `20261209084755_fixture_timezones.sql`
+27. `20261210090619_fixture_report_links.sql`
+28. `20261210090722_regulations_library.sql`
+29. `20261210091354_championship_structure.sql`
+30. `20261210091355_championship_results_progression.sql`
+31. `20261210091356_championship_following.sql`
+32. `20261210092434_championship_editor_transactions.sql`
+33. `20261210092650_championship_draft_visibility.sql`
+34. `20261210094624_championship_route_sources_editor.sql`
+35. `20261210094933_verified_fixture_exports.sql`
+36. `20261211174016_acceptance_profile_and_regulations.sql`
+37. `20261211174324_acceptance_featured_optional_image_descriptions.sql`
+38. `20261211174753_acceptance_guard_league_archiving.sql`
+39. `20261212180000_central_configuration.sql`
+40. `20261212200000_championship_operators.sql`
+41. `20261212200100_ordinary_website_links.sql`
+42. `20261212222000_marketplace_block_privacy.sql`
+43. `20261212234000_minimise_public_officers.sql`
+44. `20261213150000_controlled_access.sql`
+45. `20261218140000_match_write_reliability.sql`
+46. `20261219112355_club_administration_workflow.sql`
+47. `20261220170000_my_hub.sql`
+48. `20261220171000_live_preview.sql`
+
+Before the later content migrations, separately reconstruct and review the hosted-only `tighten_public_photo_uploads` and `consolidate_announcement_and_marketplace_policies` definitions; never replay the synthetic baseline. Preserve legitimate fixtures, results, logo mappings and media bytes. Follow LEGACY_MEDIA_TRANSITION.md: remove legacy public client upload/write rights, migrate approved references to reviewed private media, validate hashes and audience, and only withdraw public reads after verified replacements. Existing objects must not be deleted by heuristic. Treat `my_hub` as a separate privacy gate; defer `live_preview` and revoke execution until separately approved.
+
+Production variant must use the exact live origin and publishable key in supabase.js (including scoring session client), distinct production auth storage namespace, no isolated or preview flags. Keep the EAS rollout guard fail-closed; set live-ready only after signed release approval. Review scripts/start-phase3.cjs and test profiles as isolated-only. The reviewed-media, delete-account and send-push source each reject the production host today. Replace each test-host assertion with an explicit approved production host assertion in reviewed production source; retain verified JWT and session/role checks. Only deploy canonical reviewed-media, delete-account and send-push under their real slugs; no delete-account-acceptance, delete-account-media, delete-account-runtime, or send-push-acceptance deployment. Verify absence by inventory (no production variant presently verified). Push transport remains disabled pending approval. Junior, community, marketplace, photos and live-preview switches remain off for 1.0 unless specifically approved, enforced in DB/Edge not merely UI. Direct anonymous, adult, junior/disputed, cross-club and revoked-session attempts must fail as appropriate.
+
+Hosted restore rehearsal: choose a private disposable project separate from live and Phase 3; resolve access and project quota/cost first. Export encrypted fresh database and separate storage bytes/settings; verify archive, SHA-256 and restore credentials. Disable mail/push/webhooks before restoring; restore schema, auth, data, roles and media, reapply settings independently, compare counts and hashes, test recovery and direct API denial, time RPO/RTO. Stop if any identity or bytes are unrecoverable. Do not overwrite the live or acceptance project. Only then obtain explicit production write and distribution approval. No hosted restore has been run in this audit.
