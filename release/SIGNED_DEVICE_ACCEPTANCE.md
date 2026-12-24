@@ -54,3 +54,13 @@ Use these values in the existing My Hub steps instead of repeating the earlier p
 * Step 3 — Add from both List and Map. Search, choose, check keyboard and collapsed results, change the track and cancel. Scroll to the final action above the floating dock. Check only totals appear on the share sheet and cancel.
 * Step 4 — Use one training context for the three test times. Expect separate manual and electronic graphs with 15.500 and 14.000 personal bests. Switching to competition must start a distinct comparison. Remove only your own new test entries.
 * Step 5 — No approved feeds are seeded. Leave live delivery off. The optional projection adapter has no platform registration. Native acceptance requires a separate authorised build and must not gate the rest of 1.0.0.
+
+
+## Required physical camera regression (24 December 2026; NOT RUN)
+
+Run only against the isolated project with fictional adult accounts. Keep a real image captured on each device, containing no faces, location clues or private information. Record OS/model, candidate commit and signed build ID.
+
+- Android: capture a full-size camera photo and select it from the gallery. Exercise reviewed discussion/listing/profile and official fixture attachment paths as permitted. Verify JPEG re-encoding, correct orientation, baseline JPEG acceptance, metadata removal (including GPS), size limits, legible official attachment, moderator approval and authorised display. Verify unauthorised account, suspended session and direct public Storage access denied; withdraw and verify new reads denied. Record evidence, clean up exact synthetic media.
+- iPhone: take a normal HEIC/HEIF camera photo (and a rotated image if available), select from Photos and repeat the same checks. Verify conversion to baseline JPEG, no EXIF/GPS in server response, orientation, approved read, withdrawal, no public fallback and deletion. If any native encoder outputs progressive JPEG or the app fails server validation, block photo activation until corrected.
+
+Also test Featured image resizing and privileged club-logo upload separately; these are distinct media paths, not proof of reviewed-photo encoding. Keep photo uploads disabled in production until both devices pass and moderation cover is approved.
