@@ -1,10 +1,10 @@
 # Featured editorial handover
 
-Featured is the curated editorial page in the mobile app’s More menu and on the SevenThree Hub website. Both read the same eligible posts from Supabase. Readers can browse as guests. The app has a single editorial workspace for Global Admins and members with the global **Manage Featured Content** grant.
+Featured is the curated editorial page in the mobile app’s navigation menu (Open all sections) and on the SevenThree Hub website. The intended shared editorial model reads eligible posts from Supabase. The mobile candidate and private website preview must be verified separately before production release. Readers can browse as guests. The app has a single editorial workspace for Global Admins and members with the global **Manage Featured Content** grant.
 
 ## What editors can do
 
-- Open **More → Manage Featured Content**. Create an original article, YouTube feature, Instagram feature or link to another publisher. Add the creator credit and write a short description. Categories are visible in the editor.
+- Open **Open all sections → Manage Featured Content**. Create an original article, YouTube feature, Instagram feature or link to another publisher. Add the creator credit and write a short description. Categories are visible in the editor.
 - In an article, leave a blank line between paragraphs. Start a heading with `## `. Add a link on its own line as `[British Cycling](https://www.britishcycling.org.uk/)`. Use the photo picker for a cover or a photo inside the article, and add a description for screen readers.
 - Use **Preview post** before publishing. **Save draft** keeps a new post private. **Publish now** sets publication to the current time. For a scheduled post, enter a future date and time with a time zone, such as `2027-01-10T18:30Z`, then choose **Schedule publication**. Use the same format for an optional expiry.
 - Mark a post as a headline choice to give it priority when published. The most recently selected eligible headline appears at the top. The remaining posts use display order, with lower numbers first. Unpublishing, expiry or archiving brings forward the next eligible headline. If there are no active headline choices, the first post by display order leads the page.

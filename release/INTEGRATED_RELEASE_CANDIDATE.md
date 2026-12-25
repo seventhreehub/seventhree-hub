@@ -1,5 +1,7 @@
 # Integrated release candidate verification
 
+**22 December 2026 baseline note.** This document preserves the recorded earlier design, rehearsal or evidence. The current frozen mobile development baseline is `1dc385b` ([merged PR #29](https://github.com/seventhreehub/seventhree-hub/pull/29)). Use [current release status](README.md) and the [consolidated signed-device plan](SIGNED_DEVICE_ACCEPTANCE.md); do not execute older branch-specific instructions without reconciling them with the candidate. No production changes or distribution are authorised.
+
 Draft PR #23 on `release/controlled-admission` was rehearsed from `45ac9036d9f632c7b13e0cdd8336fa1e4d277ffc` on the isolated Phase 3 project. This is a mobile and shared-backend acceptance candidate. Signed-device acceptance, external distribution and production cutover have separate approvals. The [ordered signed-device plan](SIGNED_DEVICE_ACCEPTANCE.md) supersedes earlier device checklists.
 
 ## Evidence and open gates

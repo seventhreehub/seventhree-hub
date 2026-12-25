@@ -1,5 +1,7 @@
 # Mobile usability, accessibility and performance handover
 
+**22 December 2026 baseline note.** This document preserves the recorded earlier design, rehearsal or evidence. The current frozen mobile development baseline is `1dc385b` ([merged PR #29](https://github.com/seventhreehub/seventhree-hub/pull/29)). Use [current release status](README.md) and the [consolidated signed-device plan](SIGNED_DEVICE_ACCEPTANCE.md); do not execute older branch-specific instructions without reconciling them with the candidate. No production changes or distribution are authorised.
+
 Baseline `89caf19b4cf71e0f60e3b2fc111c554e3e6e3ab0` from draft PR #23. Development is on `feature/mobile-usability-accessibility`, separate from the existing release and club administration drafts. The charcoal and orange palette, primary navigation, layout conventions and safeguarding rules remain in place. This change requires no migration, dependency or native build.
 
 ## Screen review and changes

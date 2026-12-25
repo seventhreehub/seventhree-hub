@@ -1,4 +1,23 @@
-# External beta preparation · 12 December 2026
+# Release documentation
+
+## Current release index · 22 December 2026
+
+`1dc385b` ([merged PR #29](https://github.com/seventhreehub/seventhree-hub/pull/29)) is the feature-frozen mobile 1.0.0 development baseline on main. [post-merge Checks](https://github.com/seventhreehub/seventhree-hub/actions/runs/50871494904) passed. The development handover records 124/124 regressions and Expo Doctor 20/20. Internal Phase 3 testing is isolated; no production rollout, external distribution or native delivery approval.
+
+| Use | Current reference |
+| --- | --- |
+| Status, next decisions and change history | [Status](../STATUS.md), [readiness](../RELEASE_READINESS.md), [owner actions](../OWNER_TODO.md), [changelog](../CHANGELOG.md) |
+| One planned native acceptance round | [Signed-device checks](SIGNED_DEVICE_ACCEPTANCE.md) |
+| Personal sporting workflows | [My Hub](MY_HUB.md), [privacy and retention proposal](MY_HUB_PRIVACY_REVIEW.md) |
+| Match scoring and club access | [Match reliability](MATCH_CENTRE_RELIABILITY.md), [offline scoring](OFFLINE_SCORING.md), [media transition](LEGACY_MEDIA_TRANSITION.md) |
+| Adult beta and safety | [Controlled beta](CONTROLLED_BETA.md), [safety drafts](CONTROLLED_SAFETY.md), [privacy](PRIVACY.md), [safeguarding](SAFEGUARDING.md) |
+| Store drafts and approval-controlled cutover | [Store](STORE.md), [cutover](CUTOVER.md) |
+
+Signed iOS/Android acceptance, developer signing, both testing routes, hosted recovery, privacy and safeguarding approvals and release approval remain outstanding. Internal tests use fictional data. The external adult beta uses real data only after its own clearance; no junior registration or public release. The optional native live-score integrations have independent gates.
+
+## Historical release-index notes
+
+The 12–13 December notes below describe earlier revisions and do not define the current device test scope.
 
 **Current direction, 13 December** · [Controlled production beta](CONTROLLED_BETA.md) and [safety drafts](CONTROLLED_SAFETY.md) supersede conflicting earlier instructions below. [Evidence and open gates](CONTROLLED_EVIDENCE.md). No distribution.
 

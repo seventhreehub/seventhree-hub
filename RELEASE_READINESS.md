@@ -1,4 +1,21 @@
-# External beta readiness · 12 December 2026
+# External beta readiness
+
+## Current launch gates · 22 December 2026
+
+The consolidated development baseline is `1dc385b` ([merged PR #29](https://github.com/seventhreehub/seventhree-hub/pull/29)). [post-merge Checks](https://github.com/seventhreehub/seventhree-hub/actions/runs/50871494904) passed; the development handover records 124/124 regressions and Expo Doctor 20/20. No public release has taken place.
+
+1. Confirm Apple Developer Programme and Android signing/testing distribution routes.
+2. Approve the [privacy and retention proposal](release/MY_HUB_PRIVACY_REVIEW.md), controller/publisher arrangements and safeguarding/moderation coverage. Do not activate junior accounts.
+3. Complete the [single signed-device acceptance round](release/SIGNED_DEVICE_ACCEPTANCE.md) on the consolidated candidate in isolated Phase 3, including offline recovery, My Hub, access revocation, email and native-only checks. Prior Expo Go and emulator results are not this evidence.
+4. Finish [store compliance review](release/STORE.md), hosted database, Auth, Storage and function recovery verification, and obtain separate [cutover approval](release/CUTOVER.md).
+5. Open only an approved, invitation-only adult external beta on the real app and real data after both testing routes and eligibility/privacy gates are cleared. Recruitment remains closed until then.
+6. Review beta findings and obtain explicit approval for public release. Native live score delivery is separately gated, optional and not a reason to delay the base app.
+
+[Current project status](STATUS.md) and [owner decisions](OWNER_TODO.md) are the working reference. No rollout, spending, external invitation, website change or store submission is authorised here.
+
+## Historical readiness review · 12 December
+
+The remaining sections record the earlier frozen owner-acceptance baseline and related work, not new instructions to run on 1.0.0.
 
 [Current release materials](release/README.md) include two isolated privacy fixes, candidate verification and outstanding gates. The statements below describe the accepted baseline. The Sites v9 source has since been inspected. Separate deployments remain unverified.
 
