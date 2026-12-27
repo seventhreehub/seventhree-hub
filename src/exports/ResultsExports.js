@@ -1,5 +1,6 @@
+import TouchableOpacity from '../Action';
 import React, { useRef, useState } from 'react';
-import { Alert, Platform, Share, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import { Alert, Platform, Share, Text, TextInput,  useWindowDimensions, View } from 'react-native';
 import { printHtml, shareCsv, shareGraphic } from './files';
 import { printable, shareText, toCsv } from './report.mjs';
 

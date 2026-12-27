@@ -1,5 +1,6 @@
+import TouchableOpacity from '../Action';
 import React, { useEffect, useMemo, useState, useRef } from 'react';
-import { Alert, Keyboard, Share, Image, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, Keyboard, Share, Image, Text, TextInput,  View } from 'react-native';
 import { useTheme } from '../../theme';
 import { Tile, Plot, Numbers, Reveal } from './Performance';
 import { HubIcon, ClubBadge, FixtureCard } from '../../HubUI';

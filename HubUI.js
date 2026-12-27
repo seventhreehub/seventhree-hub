@@ -129,7 +129,7 @@ function UpdatedScore({match,style}) {
   return <Animated.Text accessibilityLiveRegion="polite" style={[style,{opacity}]}>{match.result_summary}</Animated.Text>;
 }
 
-export function HomeDashboard({viewerZone,guest,name,match,matchNames,matchLogos=[],hasInterests,latestNews,newsState,announcements,availabilityCount=0,navigate,openMatch,hapticsEnabled}){
+export function HomeDashboard({viewerZone,guest,name,match,matchNames,matchLogos=[],hasInterests,latestNews,newsState,announcements,availabilityCount=0,openAvailability,navigate,openMatch,hapticsEnabled}){
   const {BRAND,mode}=useTheme();const {s}=HUB_STYLES[mode];
   const display=fixtureDisplay(match,viewerZone);
   const {width,fontScale}=useWindowDimensions();
@@ -141,7 +141,7 @@ export function HomeDashboard({viewerZone,guest,name,match,matchNames,matchLogos
       <Text accessibilityRole="header" style={s.heroTitle}>{guest?'Welcome to the Hub.':name?'Welcome back, '+name.trim().split(/\s+/)[0]+'.':'Welcome back.'}</Text>
     </View>
     {announcements}
-    {availabilityCount>0&&<Pressable accessibilityRole="button" onPress={()=>navigate('hub')} style={({pressed})=>[s.attention,{opacity:pressed?0.7:1}]}><HubIcon name="alert" color={BRAND.accent}/><Text style={[s.shortTitle,{flex:1}]}>{availabilityCount} availability alert{availabilityCount===1?'':'s'}</Text><HubIcon name="arrow" color={BRAND.accent}/></Pressable>}
+    {availabilityCount>0&&<Pressable accessibilityRole="button" onPress={openAvailability} style={({pressed})=>[s.attention,{opacity:pressed?0.7:1}]}><HubIcon name="alert" color={BRAND.accent}/><Text style={[s.shortTitle,{flex:1}]}>{availabilityCount} availability alert{availabilityCount===1?'':'s'}</Text><HubIcon name="arrow" color={BRAND.accent}/></Pressable>}
     <Pressable accessibilityRole="button" accessibilityLabel={match?['Open fixture',match.title,match.competition,display.compact,match.venue,match.is_live&&'Live provisional',match.is_live&&match.result_summary].filter(Boolean).join(', '):!guest&&!hasInterests?'Find clubs to follow':'Browse fixtures'} onPress={()=>{selectHaptic(hapticsEnabled);if(match)openMatch();else navigate(!guest&&!hasInterests?'directory':'hub');}} style={({pressed})=>[s.feature,{opacity:pressed?0.78:1}]}>
       <View pointerEvents="none" style={s.featureGlow}/>
       <View style={s.between}><Text style={s.eyebrow}>{match?.is_live?'LIVE · PROVISIONAL':guest?'NEXT FIXTURE':'YOUR NEXT FIXTURE'}</Text><HubIcon name="arrow" color={BRAND.accent}/></View>
@@ -182,20 +182,20 @@ function dashboardStyles(BRAND){return StyleSheet.create({
   matchClock:{flex:1,alignItems:'center',gap:4},
   time:{color:BRAND.white,fontSize:25,fontWeight:'800',fontVariant:['tabular-nums']},
   shortcuts:{flexDirection:'row',flexWrap:'wrap',gap:10},
-  shortcut:{alignItems:'flex-start',flexBasis:'47%',flexGrow:1,minWidth:0,borderRadius:14,backgroundColor:BRAND.surface,borderWidth:1,borderColor:BRAND.border,padding:15,gap:6},
+  shortcut:{alignItems:'flex-start',flexBasis:'47%',flexGrow:1,minWidth:0,borderRadius:10,backgroundColor:BRAND.surface,borderWidth:1,borderColor:BRAND.border,padding:15,gap:6},
   shortIcon:{width:36,height:36,borderRadius:10,backgroundColor:BRAND.orangeSoft,alignItems:'center',justifyContent:'center',marginBottom:3},
   shortTitle:{color:BRAND.white,fontSize:16,fontWeight:'700',letterSpacing:-0.2},
   sectionHeading:{flexShrink:1,color:BRAND.white,fontSize:22,fontWeight:'800',letterSpacing:-0.5},
   action:{color:BRAND.accent,fontWeight:'700',fontSize:14},
-  news:{flexDirection:'row',alignItems:'center',gap:12,backgroundColor:BRAND.surface,borderWidth:1,borderColor:BRAND.border,borderRadius:14,padding:14},
-  empty:{borderRadius:22,backgroundColor:BRAND.surface,borderWidth:1,borderColor:BRAND.border,padding:18,gap:5},
-  attention:{flexDirection:'row',alignItems:'center',gap:10,borderRadius:20,padding:15,backgroundColor:BRAND.orangeSoft,borderWidth:1,borderColor:BRAND.featureBorder},
+  news:{flexDirection:'row',alignItems:'center',gap:12,backgroundColor:BRAND.surface,borderWidth:1,borderColor:BRAND.border,borderRadius:10,padding:14},
+  empty:{borderRadius:12,backgroundColor:BRAND.surface,borderWidth:1,borderColor:BRAND.border,padding:18,gap:5},
+  attention:{flexDirection:'row',alignItems:'center',gap:10,borderRadius:11,padding:15,backgroundColor:BRAND.orangeSoft,borderWidth:1,borderColor:BRAND.featureBorder},
   dockOuter:{position:'absolute',left:12,right:12,paddingBottom:7,paddingTop:4,zIndex:10},
-  dock:{borderRadius:29,borderWidth:1,borderColor:BRAND.dockBorder,padding:5,shadowColor:'#000',shadowOpacity:0.32,shadowOffset:{width:0,height:5},shadowRadius:14,elevation:8,backgroundColor:'transparent'},
+  dock:{borderRadius:20,borderWidth:1,borderColor:BRAND.dockBorder,padding:5,shadowColor:'#000',shadowOpacity:0.32,shadowOffset:{width:0,height:5},shadowRadius:14,elevation:8,backgroundColor:'transparent'},
   dockRow:{flexDirection:'row',alignItems:'stretch',position:'relative'},
   tab:{flex:1,minHeight:56,minWidth:0,alignItems:'center',justifyContent:'center',paddingHorizontal:1,paddingVertical:5},
-  tabActive:{position:'absolute',left:0,top:0,bottom:0,borderRadius:24,backgroundColor:BRAND.dockSelection,borderWidth:1,borderColor:BRAND.dockSelectionBorder},
-  tabLabel:{fontSize:11,fontWeight:'700',color:BRAND.muted,textAlign:'center'},
+  tabActive:{position:'absolute',left:0,top:0,bottom:0,borderRadius:15,backgroundColor:BRAND.dockSelection,borderWidth:1,borderColor:BRAND.dockSelectionBorder},
+  tabLabel:{fontSize:12,fontWeight:'700',color:BRAND.muted,textAlign:'center'},
   clubNotificationDot:{width:8,height:8,borderRadius:4,backgroundColor:BRAND.red},
   dockNotificationDot:{position:'absolute',top:0,left:'50%',marginLeft:9},
 });}
@@ -263,11 +263,11 @@ function detailStyles(BRAND){return StyleSheet.create({
   authNumber:{fontSize:35,fontWeight:'900',fontStyle:'italic',color:BRAND.white,letterSpacing:-2},
   authTitle:{fontSize:27,fontWeight:'900',fontStyle:'italic',color:BRAND.white,letterSpacing:-0.7,textAlign:'center'},
   authSub:{color:BRAND.muted,fontSize:14,textAlign:'center'},
-  month:{flexDirection:'row',alignItems:'center',gap:12,borderRadius:14,padding:12,backgroundColor:BRAND.surfaceElevated,borderWidth:1,borderColor:BRAND.border,marginBottom:8},
+  month:{flexDirection:'row',alignItems:'center',gap:12,borderRadius:10,padding:12,backgroundColor:BRAND.surfaceElevated,borderWidth:1,borderColor:BRAND.border,marginBottom:8},
   monthIcon:{width:42,height:42,borderRadius:15,backgroundColor:BRAND.orangeSoft,alignItems:'center',justifyContent:'center'},
   monthTitle:{color:BRAND.white,fontSize:18,fontWeight:'800',letterSpacing:-0.3},
   meta:{color:BRAND.muted,fontSize:13,lineHeight:19},
-  fixture:{backgroundColor:BRAND.surface,borderRadius:16,borderWidth:1,borderColor:BRAND.border,padding:16,marginBottom:10},
+  fixture:{backgroundColor:BRAND.surface,borderRadius:12,borderWidth:1,borderColor:BRAND.border,padding:16,marginBottom:10},
   fixtureFooter:{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:10,borderTopWidth:1,borderTopColor:BRAND.border,marginTop:12,paddingTop:12},
   fixtureTop:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:10},
   fixtureComp:{color:BRAND.accent,fontSize:11,fontWeight:'800',letterSpacing:0.6},
@@ -304,7 +304,7 @@ export function AppearancePicker(){
   return <View style={{gap:8}}>
     <Text style={{color:BRAND.muted,fontSize:12,fontWeight:'700'}}>Appearance</Text>
     <View style={{flexDirection:'row',gap:6,backgroundColor:BRAND.bg,borderRadius:18,padding:5,borderWidth:1,borderColor:BRAND.border}}>
-      {[['light','Light'],['dark','Dark'],['system','System']].map(([key,label])=><Pressable key={key} accessibilityRole="button" accessibilityState={{selected:appearance===key}} onPress={()=>setAppearance(key)} style={({pressed})=>({flex:1,minHeight:minimumTouchTarget,justifyContent:'center',alignItems:'center',backgroundColor:appearance===key?BRAND.selected:'transparent',borderRadius:14,opacity:pressed?0.7:1,paddingHorizontal:3})}><Text style={{fontSize:13,fontWeight:'800',color:appearance===key?BRAND.white:BRAND.muted,textDecorationLine:appearance===key?'underline':'none'}}>{label}</Text></Pressable>)}
+      {[['light','Light'],['dark','Dark'],['system','System']].map(([key,label])=><Pressable key={key} accessibilityRole="button" accessibilityState={{selected:appearance===key}} onPress={()=>setAppearance(key)} style={({pressed})=>({flex:1,minHeight:minimumTouchTarget,justifyContent:'center',alignItems:'center',backgroundColor:appearance===key?BRAND.selected:'transparent',borderRadius:10,opacity:pressed?0.7:1,paddingHorizontal:3})}><Text style={{fontSize:13,fontWeight:'800',color:appearance===key?BRAND.white:BRAND.muted,textDecorationLine:appearance===key?'underline':'none'}}>{label}</Text></Pressable>)}
     </View>
   </View>;
 }

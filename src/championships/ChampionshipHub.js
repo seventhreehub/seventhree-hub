@@ -1,5 +1,6 @@
+import TouchableOpacity from '../Action';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Text,  View } from 'react-native';
 import { supabase } from '../../supabase';
 import { dateLabel, dateTimeLabel } from '../displayDates.mjs';
 import { fixtureDisplay } from '../../fixtureTimes.mjs';

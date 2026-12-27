@@ -1,13 +1,19 @@
+import TouchableOpacity from '../Action';
 import React,{useEffect,useState} from 'react';
-import {Alert,Image,Modal,ScrollView,Text,TextInput,TouchableOpacity,View} from 'react-native';
+import {Alert,Image,Modal,ScrollView,Text,TextInput,View} from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import {ImageManipulator,SaveFormat} from 'expo-image-manipulator';
 import {supabase} from '../../supabase';
 import {useTheme} from '../../theme';
 
-function Photo({avatar,asset,review,reason,refresh,report,official=false,caseTicket}){
+function Photo(props){
+ const [attempt,retry]=useState(0);
+ const {asset,caseTicket,official}=props;
+ return <PhotoAttempt key={JSON.stringify([asset,caseTicket,official,attempt])} {...props} retry={()=>retry(n=>n+1)}/>;
+}
+function PhotoAttempt({retry,avatar,asset,review,reason,refresh,report,official=false,caseTicket}){
  const {styles}=useTheme();
- const [source,setSource]=useState(null);
+ const [source,setSource]=useState(undefined);
  const [zoom,setZoom]=useState(null);
  const [ratio,setRatio]=useState(1);
  useEffect(()=>{
@@ -15,11 +21,13 @@ function Photo({avatar,asset,review,reason,refresh,report,official=false,caseTic
   async function read(){
    try{
     const {data,error}=await supabase.functions.invoke('reviewed-media',{headers:caseTicket?{'case-ticket':caseTicket}:official?{asset,purpose:'official'}:{asset},body:{}});
-    if(error||!data)return;
+    if(!active)return;
+    if(error||!data){setSource(null);return;}
     const reader=new FileReader();
+    reader.onerror=()=>{if(active)setSource(null);};
     reader.onload=()=>{if(active)setSource(String(reader.result));};
     reader.readAsDataURL(data);
-   }catch{ /* Never fall back to a public bucket. */ }
+   }catch{ if(active)setSource(null); }
   }
   void read();
   const timer=setTimeout(()=>{active=false;setSource(null);},60000);
@@ -33,7 +41,8 @@ function Photo({avatar,asset,review,reason,refresh,report,official=false,caseTic
  }
  return <View style={styles.sectionRow}>
   {source?<Image source={{uri:source}} resizeMode="contain" style={{height:240,borderRadius:10}} accessibilityLabel={official?'Fixture photograph or scoresheet':'Community photograph'}/>:
-   <Text style={styles.cardSub}>Photo unavailable or expired. Reopen to refresh.</Text>}
+   source===undefined?<Text accessibilityLiveRegion="polite" style={styles.cardSub}>Loading photo…</Text>:
+   <TouchableOpacity style={styles.backBtn} onPress={retry}><Text style={styles.backBtnText}>Photo unavailable or expired · Retry</Text></TouchableOpacity>}
   {official&&source&&<>
    <TouchableOpacity accessibilityRole="button" style={styles.backBtn} onPress={()=>setZoom(1)}>
     <Text style={styles.backBtnText}>Open large photo</Text>
@@ -81,9 +90,13 @@ function flag(asset,official=false){
 export function CasePhoto({ticket}){
  return <Photo caseTicket={ticket}/>;
 }
-export default function Media({avatar=false,purpose,subject,upload=false,report=flag,reason}){
+export default function Media(props){
+ return <Gallery key={JSON.stringify([props.purpose,props.subject])} {...props}/>;
+}
+function Gallery({avatar=false,purpose,subject,upload=false,report=flag,reason}){
  const {styles}=useTheme();
  const [assets,setAssets]=useState([]);
+ const [limit,setLimit]=useState(2);
  const [revision,reload]=useState(0);
  const [busy,setBusy]=useState(false);
  useEffect(()=>{
@@ -99,7 +112,9 @@ export default function Media({avatar=false,purpose,subject,upload=false,report=
   finally{setBusy(false);}
  }
  return <>
-  {(avatar?assets.slice(0,1):assets).map(asset=><Photo avatar={avatar} key={asset} asset={asset} report={report?()=>report(asset):null} review={purpose==='queue'} reason={reason} refresh={()=>reload(n=>n+1)}/>)}
+  {(assets.slice(0,avatar?1:limit)).map(asset=><Photo avatar={avatar} key={asset} asset={asset} report={report?()=>report(asset):null} review={purpose==='queue'} reason={reason} refresh={()=>{setAssets([]);reload(n=>n+1);}}/>)}
+  {!avatar&&assets.length>limit&&<TouchableOpacity style={styles.backBtn} onPress={()=>setLimit(n=>n+2)}>
+   <Text style={styles.backBtnText}>More photos ({assets.length-limit} remaining)</Text></TouchableOpacity>}
   {upload&&<TouchableOpacity accessibilityRole="button" disabled={busy} style={styles.manageClubBtn}
    onPress={()=>Alert.alert('Permission to share','Only submit sport photos you have permission to use. Check guardian permission and club policy for children. No private details, contact information or location clues.',[{text:'Cancel',style:'cancel'},{text:'I confirm',onPress:choose}])}>
     <Text style={styles.manageClubBtnText}>Submit photo for review</Text></TouchableOpacity>}

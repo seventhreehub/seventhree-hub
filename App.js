@@ -1,3 +1,6 @@
+import TouchableOpacity from './src/Action';
+import {sectionPath} from './src/interaction.mjs';
+import {useSectionMotion} from './src/useSectionMotion';
 import GrantHistory from './src/clubs/GrantHistory';
 import MembershipPanel, {ClubAdminButton} from './src/clubs/MembershipPanel';
 import {filterClubEvents,membershipError,membershipRoleOptions,toggleClubRole} from './src/clubs/administration.mjs';
@@ -14,7 +17,7 @@ import {
   Text,
   View,
   TextInput,
-  TouchableOpacity,
+
   ScrollView,
   StatusBar,
   Alert,
@@ -142,7 +145,9 @@ function ListFeedback({state,label,empty,onRetry}){
     </TouchableOpacity>
   </View>;
   return <View accessible accessibilityRole="progressbar" accessibilityLabel={'Loading '+label.toLowerCase()} style={[styles.sectionRow,{alignItems:'center'}]}>
-    <ActivityIndicator color={BRAND.accent}/>
+    <View accessible={false} style={{width:'100%',gap:9,paddingBottom:6}}>
+      {['58%','94%','72%'].map(width=><View key={width} style={{height:12,width,borderRadius:4,backgroundColor:BRAND.border}}/>)}
+    </View>
     <Text style={styles.cardSub}>Loading {label.toLowerCase()}…</Text>
   </View>;
 }
@@ -341,15 +346,7 @@ function MainApp({ sharedContent,access }) {
     const hide=Keyboard.addListener('keyboardDidHide',()=>setKeyboardVisible(false));
     return()=>{mounted=false;motion.remove();show.remove();hide.remove();};
   },[]);
-  useEffect(()=>{
-    mainScroll.current?.scrollTo({y:0,animated:false});
-    pageMotion.stopAnimation();
-    if(reduceMotion){pageMotion.setValue(1);return;}
-    pageMotion.setValue(0);
-    const animation=Animated.timing(pageMotion,{toValue:1,duration:200,useNativeDriver:true});
-    animation.start();
-    return()=>animation.stop();
-  },[activeSection,reduceMotion,pageMotion]);
+  const [alertsExpanded,setAlertsExpanded]=useState(false);
 
   // Match Centre & Live Scoring state
   const [matchCentreTab, setMatchCentreTab] = useState('upcoming');
@@ -603,13 +600,14 @@ function MainApp({ sharedContent,access }) {
 
   // Serialise native reminder writes so a refresh cannot overlap sign-out or a
   // newer availability response.
+  const runReminderSync=useEffectEvent(isCurrent=>syncMatchReminders(isCurrent));
   const reminderSync = useRef(Promise.resolve());
   useEffect(() => { void fetchChampionshipReminders(); }, [activeUserId,clubEvents,championshipRefresh]);
   useEffect(() => {
     const revision = authIdentity.current.revision;
     let cancelled = false;
     const isCurrent = () => !cancelled && authIdentity.current.revision === revision;
-    reminderSync.current = reminderSync.current.then(() => syncMatchReminders(isCurrent));
+    reminderSync.current = reminderSync.current.then(() => runReminderSync(isCurrent));
     return () => { cancelled = true; };
   }, [clubEvents, eventAvailability, matchRemindersOn, activeUserId, championshipReminderMeetings]);
   const [replyingToPost, setReplyingToPost] = useState(null);
@@ -721,6 +719,10 @@ function MainApp({ sharedContent,access }) {
   }
   const personalMatchOrigin=useRef(null);
   function navigateToSection(sectionKey) {
+      if(sectionKey===activeSection&&['home','news','standings'].includes(sectionKey)){
+        mainScroll.current?.scrollTo({y:0,animated:!reduceMotion});
+        return;
+      }
       personalMatchOrigin.current=null;
       if (toolId) setEditingFixtureDetails(null);
       setToolId(null);
@@ -887,12 +889,7 @@ function MainApp({ sharedContent,access }) {
     if(authReady)void loadForIdentity(activeUserId,authIdentity.current.revision);
   }, [authReady,activeUserId]);
 
-  const resetSurfaces=useEffectEvent(()=>{
-    if(!marketOpen){closeListingDetail();resetListingForm();setListings([]);}
-    if(!forumOpen){channelReadRequest.current++;closeDiscussionThread();setSelectedChannel(null);setChannels([]);}
-  });
-  useEffect(()=>{resetSurfaces();},[marketOpen,forumOpen,activeUserId]);
-
+  // Gate keys the entire signed-in tree by access, including both switches.
   const loadListForScreen=useEffectEvent(section=>{
     if(section==='standings')void fetchLeagueStandings();
     if(section==='marketplace'&&marketOpen)void fetchMarketplaceListings();
@@ -1069,7 +1066,7 @@ function MainApp({ sharedContent,access }) {
 
   async function readList(key, query, storeRows) {
     const current=beginRead(key);
-    setListRead(previous=>({...previous,[key]:'loading'}));
+    setListRead(previous=>previous[key]==='ready'?previous:{...previous,[key]:'loading'});
     try {
       const {data,error}=await query();
       if(!current())return;
@@ -4292,7 +4289,7 @@ function MainApp({ sharedContent,access }) {
         )}
         {member && ['Training sessions','Availability'].includes(clubPanel) && (
           <View>
-            <Text style={styles.sectionTitle}>{clubPanel}</Text>
+            <Text style={styles.sectionTitle} accessibilityRole="header">{clubPanel}</Text>
             {upcomingClubSessions.length === 0 ? (
               <View style={styles.card}>
                 <Text style={styles.cardSub}>No upcoming sessions or fixtures linked yet.</Text>
@@ -4445,7 +4442,7 @@ function MainApp({ sharedContent,access }) {
           <Text style={styles.backBtnText}>← Manage {managingClub.name}</Text>
         </TouchableOpacity>
 
-        <Text style={styles.sectionTitle}>{clubTask}</Text>
+        <Text style={styles.sectionTitle} accessibilityRole="header">{clubTask}</Text>
 
         {clubTask==='Announcements' && canSendClubNotifications(managingClub.id) && <View style={styles.card}>
           <Text style={styles.cardTag}>📣 SEND ANNOUNCEMENT TO CLUB ROLES</Text>
@@ -4632,6 +4629,67 @@ function MainApp({ sharedContent,access }) {
     );
   }
 
+  // Keep the existing editors mounted on refresh. Only read-only detail routes
+  // participate in edge navigation. Never infer permission from a saved position.
+  const clubSection=activeSection==='my_clubs'||activeSection==='directory';
+  const inMatch=activeSection==='hub'&&!!activeViewingMatch;
+  const inListing=activeSection==='marketplace'&&!!selectedListing;
+  const inForum=activeSection==='forums'&&!!selectedChannel;
+  const inClub=clubSection&&!!viewingClub&&!managingClub;
+  const inSettings=activeSection==='settings'&&settingsSubPage!=='menu';
+  const detail=inMatch||inListing||inForum||inClub||inSettings||
+    (activeSection==='hub'&&!!viewingChampionshipId);
+  const blocked=!!(keyboardVisible||drawerOpen||reportTarget||managingClub||
+    (activeSection==='hub'&&(editingFixtureDetails||creatingFixtureInHub||editingMatchReport))||
+    (activeSection==='marketplace'&&(editingListing||creatingListing||sendingListingComment||savingListingContact))||
+    (activeSection==='forums'&&(sendingReply||creatingThread))||
+    (inSettings&&['help','profile'].includes(settingsSubPage)));
+  function backFromMatch(){
+    setViewingMatchId(null);
+    setEditingMatchReport(false);
+    setEditingFixtureDetails(null);
+    if(personalMatchOrigin.current===viewingMatchId)navigateToSection('personal');
+  }
+  function exitListing(){
+    if(sendingListingComment||savingListingContact)return;
+    if(newListingComment.trim()||contactDraft!==(listingContact?.contact||'')){
+      Alert.alert('Leave this listing?', 'Your unsaved changes will be discarded.',[
+        {text:'Keep editing',style:'cancel'},{text:'Discard',style:'destructive',onPress:closeListingDetail}
+      ]);
+    }else closeListingDetail();
+  }
+  function exitThread(){
+    if(sendingReply)return;
+    if(!replyText.trim())return closeDiscussionThread();
+    Alert.alert('Discard this reply?', 'Your reply has not been sent.',[
+      {text:'Keep writing',style:'cancel'},{text:'Discard',style:'destructive',onPress:()=>{setReplyText('');closeDiscussionThread();}}
+    ]);
+  }
+  function backAction(){
+    if(!session&&!isGuest)return false;
+    if(keyboardVisible){Keyboard.dismiss();return true;}
+    if(blocked)return false;
+    if(inMatch)backFromMatch();
+    else if(activeSection==='hub'&&viewingChampionshipId)closeChampionship();
+    else if(inListing)exitListing();
+    else if(inForum&&selectedThread)exitThread();
+    else if(inForum&&!newThreadTitle&&!newThreadFirstPost)navigateToSection('forums');
+    else if(inClub){if(clubPanel)setClubPanel(null);else setViewingClub(null);}
+    else if(activeSection==='directory'&&selectedClubRegion)setSelectedClubRegion(null);
+    else if(activeSection==='directory'&&selectedCountry)setSelectedCountry(null);
+    else if(inSettings)setSettingsSubPage('menu');
+    else return false;
+    return true;
+  }
+  const clubPath=[selectedCountry,selectedClubRegion,viewingClub?.id,clubPanel,managingClub?.id];
+  const path=sectionPath(activeSection,{
+    hub:[viewingChampionshipId,activeViewingMatch?.id],forums:[selectedChannel?.id,selectedThread?.id],
+    marketplace:[selectedListing?.id],settings:[settingsSubPage],directory:clubPath,my_clubs:clubPath,
+  });
+  const motionProps=useSectionMotion({path,root:!detail,scroll:mainScroll,motion:pageMotion,reduced:reduceMotion,
+    back:backAction,allowGesture:!blocked&&(detail||activeSection==='directory'),
+    adminOffsetRef:activeSection==='admin'?adminScrollOffset:null});
+
   // --- LOGIN / SIGNUP SCREEN ---
   if (!session && !isGuest) {
     return (
@@ -4650,7 +4708,7 @@ function MainApp({ sharedContent,access }) {
               <TouchableOpacity style={styles.backBtn} onPress={() => setLegalView(null)}>
                 <Text style={styles.backBtnText}>← Back</Text>
               </TouchableOpacity>
-              <Text style={styles.sectionTitle}>{legalView === 'terms' ? 'Terms of Use' : 'Privacy Notice'}</Text>
+              <Text style={styles.sectionTitle} accessibilityRole="header">{legalView === 'terms' ? 'Terms of Use' : 'Privacy Notice'}</Text>
               <LegalText sections={legalView === 'terms' ? TERMS_SECTIONS : PRIVACY_SECTIONS} />
             </View>
           ) : authMode === 'reset_request' || authMode === 'reset_code' ? (
@@ -4909,8 +4967,8 @@ function MainApp({ sharedContent,access }) {
       >
         <ScrollView accessibilityViewIsModal onAccessibilityEscape={()=>setReportTarget(null)}
           style={{flex:1,backgroundColor:'rgba(0,0,0,0.72)'}} keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{flexGrow:1,justifyContent:'center',padding:20,paddingTop:Math.max(20,insets.top),paddingBottom:Math.max(20,insets.bottom)}}>
-          <View style={[styles.card,{width:'100%',maxWidth:520,alignSelf:'center'}]}>
+          contentContainerStyle={{flexGrow:1,justifyContent:'flex-end',padding:12,paddingTop:Math.max(20,insets.top),paddingBottom:Math.max(20,insets.bottom)}}>
+          <View style={[styles.card,{width:'100%',maxWidth:520,alignSelf:'center',borderTopLeftRadius:22,borderTopRightRadius:22}]}>
             <Text accessibilityRole="header" style={styles.cardTitle}>Report content</Text>
             <Text style={[styles.cardSub, { marginBottom: 10 }]}>
               Why are you reporting this? An admin will review it.
@@ -4941,10 +4999,11 @@ function MainApp({ sharedContent,access }) {
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <BlurTargetView ref={blurTarget} style={{flex:1}}>
-        <Animated.View style={{flex:1,opacity:pageMotion.interpolate({inputRange:[0,1],outputRange:[0.82,1]}),transform:[{translateY:pageMotion.interpolate({inputRange:[0,1],outputRange:[6,0]})}]}}>
+        <Animated.View style={{flex:1,opacity:pageMotion.interpolate({inputRange:[0,1],outputRange:[0.92,1]}),transform:[{translateY:pageMotion.interpolate({inputRange:[0,1],outputRange:[detail?0:4,0]})},{translateX:pageMotion.interpolate({inputRange:[0,1],outputRange:[detail?12:0,0]})}]}}>
         <ScrollView
           ref={mainScroll}
-          onScroll={activeSection==='admin' ? event=>{adminScrollOffset.current=event.nativeEvent.contentOffset.y;} : undefined}
+          {...motionProps}
+          keyboardDismissMode={Platform.OS==='ios'?'interactive':'on-drag'}
           scrollEventThrottle={32}
           contentContainerStyle={{paddingBottom:keyboardVisible?20:dockHeight+20+insets.bottom}}
           style={styles.content}
@@ -4979,6 +5038,7 @@ function MainApp({ sharedContent,access }) {
               latestNews={newsPosts.slice(0, 2)}
               newsState={listRead.news}
               announcements={renderHomeAnnouncements()}
+              openAvailability={()=>{setAlertsExpanded(true);navigateToSection("hub");mainScroll.current?.scrollTo({y:0,animated:false});}}
               availabilityCount={isGuest ? 0 : myNotifiedEvents.length}
               navigate={navigateToSection}
               openMatch={openHomeMatch}
@@ -5004,7 +5064,7 @@ function MainApp({ sharedContent,access }) {
           {activeSection === 'news' && (
             <View>
               <View style={styles.rowBetween}>
-                <Text style={styles.sectionTitle}>News & Notices</Text>
+                <Text style={styles.sectionTitle} accessibilityRole="header">News & Notices</Text>
                 <TouchableOpacity onPress={fetchNews}>
                   <Text style={styles.backBtnText}>↻ Refresh</Text>
                 </TouchableOpacity>
@@ -5106,8 +5166,14 @@ function MainApp({ sharedContent,access }) {
             <View>
               {!isGuest && myNotifiedEvents.length > 0 && (
                 <View style={{ marginBottom: 14 }}>
-                  <Text style={styles.sectionTitle}>Availability Alerts</Text>
-                  {myNotifiedEvents.map((ev) => {
+                  <TouchableOpacity style={styles.availabilitySummary} accessibilityState={{expanded:alertsExpanded}}
+                    accessibilityHint="Show or hide events and respond to availability requests"
+                    onPress={()=>{selectHaptic(hapticsEnabled);setAlertsExpanded(v=>!v);}}>
+                    <HubIcon name="calendar" size={21} color={BRAND.accent}/>
+                    <Text style={[styles.cardTitle,{flex:1,fontSize:16}]}>Availability ({myNotifiedEvents.length})</Text>
+                    <Text style={styles.backBtnText}>{alertsExpanded?'Hide':'Respond'}</Text>
+                  </TouchableOpacity>
+                  {alertsExpanded&&myNotifiedEvents.map((ev) => {
                     const clubNames = getParticipatingClubNames(ev).join(' / ') || 'Club';
                     const myResp = eventAvailability.find(
                       (a) => a.event_id === ev.id && a.user_id === session?.user?.id
@@ -5115,7 +5181,7 @@ function MainApp({ sharedContent,access }) {
                     return (
                       <View key={ev.id} style={[styles.card, styles.cardHighlight]}>
                         <Text style={styles.cardTag}>
-                          🔔 {clubNames.toUpperCase()} • {ev.event_type === 'training' ? 'TRAINING' : 'FIXTURE'}
+                          {clubNames.toUpperCase()} • {ev.event_type === 'training' ? 'TRAINING' : 'FIXTURE'}
                         </Text>
                         <Text style={styles.cardTitle}>{ev.title}</Text>
                         <Text style={styles.cardSub}>{fixtureDisplay(ev,clock.zone).compact}</Text>
@@ -5146,7 +5212,7 @@ function MainApp({ sharedContent,access }) {
               )}
 
               <View style={styles.rowBetween}>
-                <Text style={styles.sectionTitle}>Match Centre & Results</Text>
+                <Text style={styles.sectionTitle} accessibilityRole="header">Match Centre</Text>
                 {canCreateAnyFixture && (
                   <TouchableOpacity
                     style={styles.smallOrangeBtn}
@@ -5278,12 +5344,7 @@ function MainApp({ sharedContent,access }) {
               <View style={styles.rowBetween}>
                 <TouchableOpacity
                   style={styles.backBtn}
-                  onPress={() => {
-                    setViewingMatchId(null);
-                    setEditingMatchReport(false);
-                    setEditingFixtureDetails(null);
-                    if(personalMatchOrigin.current===activeViewingMatch.id)navigateToSection('personal');
-                  }}
+                  onPress={backFromMatch}
                   accessibilityRole="button"
                 >
                   <Text style={styles.backBtnText}>{personalMatchOrigin.current===activeViewingMatch.id?'← Back to My Hub':viewingChampionshipId?'← Back to championship':'← Back to Match Centre'}</Text>
@@ -5508,7 +5569,7 @@ function MainApp({ sharedContent,access }) {
           {activeSection === 'standings' && (!toolId || managedLeagues.some(l=>l.name===selectedStandingsLeague)) && (
             <View>
               <View style={styles.rowBetween}>
-                <Text style={styles.sectionTitle}>League Standings</Text>
+                <Text style={styles.sectionTitle} accessibilityRole="header">League Standings</Text>
                 <TouchableOpacity disabled={savingStandings} onPress={() => {
                   fetchLeagueStandings();
                   setAutomaticRefresh(value => value + 1);
@@ -5664,7 +5725,7 @@ function MainApp({ sharedContent,access }) {
           {/* SECTION 3: MY CLUBS */}
           {activeSection === 'my_clubs' && !viewingClub && !managingClub && (
             <View>
-              <Text style={styles.sectionTitle}>My Clubs & Squads</Text>
+              <Text style={styles.sectionTitle} accessibilityRole="header">My Clubs & Squads</Text>
               {pendingJoinRequestsByClub.size > 0 && <View style={{marginBottom:14}}>
                 <Text accessibilityRole="header" style={styles.sectionTitle}>Join requests</Text>
                 {clubs.filter(club=>pendingJoinRequestsByClub.has(club.id)).map(club=>
@@ -5766,7 +5827,7 @@ function MainApp({ sharedContent,access }) {
           {/* SECTION 4: CLUB DIRECTORY */}
           {activeSection === 'directory' && !selectedCountry && (
             <View>
-              <Text style={styles.sectionTitle}>Club Directory</Text>
+              <Text style={styles.sectionTitle} accessibilityRole="header">Club Directory</Text>
               {[
                 { name: 'United Kingdom', sub: 'CSF regions and home nations squads' },
                 { name: 'Australia', sub: 'Cycle Speedway Australia' },
@@ -5792,7 +5853,7 @@ function MainApp({ sharedContent,access }) {
               <TouchableOpacity style={styles.backBtn} onPress={() => setSelectedCountry(null)}>
                 <Text style={styles.backBtnText}>← Back to Countries</Text>
               </TouchableOpacity>
-              <Text style={styles.sectionTitle}>{selectedCountry}</Text>
+              <Text style={styles.sectionTitle} accessibilityRole="header">{selectedCountry}</Text>
               {selectedCountry === 'United Kingdom' ? (
                 UK_REGIONS.map((region) => {
                   const count = clubsForDirectory(clubs, selectedCountry, region).length;
@@ -5824,7 +5885,7 @@ function MainApp({ sharedContent,access }) {
               <TouchableOpacity style={styles.backBtn} onPress={() => setSelectedClubRegion(null)}>
                 <Text style={styles.backBtnText}>← Back to {selectedCountry} Regions</Text>
               </TouchableOpacity>
-              <Text style={styles.sectionTitle}>{selectedClubRegion}</Text>
+              <Text style={styles.sectionTitle} accessibilityRole="header">{selectedClubRegion}</Text>
               {renderDirectoryClubCards(clubsForDirectory(clubs, selectedCountry, selectedClubRegion))}
             </View>
           )}
@@ -5844,7 +5905,7 @@ function MainApp({ sharedContent,access }) {
           {activeSection === 'marketplace' && marketOpen && !selectedListing && (
             <View>
               <View style={styles.rowBetween}>
-                <Text style={styles.sectionTitle}>CS Marketplace</Text>
+                <Text style={styles.sectionTitle} accessibilityRole="header">CS Marketplace</Text>
                 <TouchableOpacity
                   style={styles.smallOrangeBtn}
                   onPress={() => {
@@ -6010,7 +6071,7 @@ function MainApp({ sharedContent,access }) {
           {activeSection === 'marketplace' && marketOpen && selectedListing && (
             <View>
               <View style={styles.rowBetween}>
-                <TouchableOpacity style={styles.backBtn} onPress={closeListingDetail}>
+                <TouchableOpacity style={styles.backBtn} onPress={exitListing}>
                   <Text style={styles.backBtnText}>← Back to CS Marketplace</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
@@ -6128,7 +6189,7 @@ function MainApp({ sharedContent,access }) {
                 })()}
               </View>
 
-              <Text style={styles.sectionTitle}>Questions & Offers{session?.user?.id && !isGuest ? ' (' + visibleListingComments.length + ')' : ''}</Text>
+              <Text style={styles.sectionTitle} accessibilityRole="header">Questions & Offers{session?.user?.id && !isGuest ? ' (' + visibleListingComments.length + ')' : ''}</Text>
               {session?.user?.id && !isGuest && loadingListingDetail && <ActivityIndicator color={BRAND.orange} />}
               {session?.user?.id && !isGuest && visibleListingComments.map((c) => (
                 <View key={c.id} style={styles.card}>
@@ -6193,7 +6254,7 @@ function MainApp({ sharedContent,access }) {
             <JuniorSpace photos={access.photos} club={selectedChannel.scope==='club'} key={selectedChannel.id} channel={selectedChannel.id} report={setReportTarget} back={()=>setSelectedChannel(null)}/>}
           {activeSection === 'forums' && forumOpen && !selectedChannel && (
             <View>
-              <Text style={styles.sectionTitle}>Discussions</Text>
+              <Text style={styles.sectionTitle} accessibilityRole="header">Discussions</Text>
               {visibleChannels.map((ch) => {
                 const locked = !canAccessChannel(ch);
                 return (
@@ -6231,7 +6292,7 @@ function MainApp({ sharedContent,access }) {
                 <Text style={styles.backBtnText}>← Back to Channels</Text>
               </TouchableOpacity>
               <View style={styles.rowBetween}>
-                <Text style={styles.sectionTitle}>{selectedChannel.title}</Text>
+                <Text style={styles.sectionTitle} accessibilityRole="header">{selectedChannel.title}</Text>
                 <TouchableOpacity
                   style={styles.smallOrangeBtn}
                   onPress={() =>
@@ -6375,7 +6436,7 @@ function MainApp({ sharedContent,access }) {
           {activeSection === 'forums' && forumOpen && selectedChannel && canAccessChannel(selectedChannel) && selectedThread && (
             <View>
               <View style={styles.rowBetween}>
-                <TouchableOpacity style={styles.backBtn} onPress={closeDiscussionThread}>
+                <TouchableOpacity style={styles.backBtn} onPress={exitThread}>
                   <Text style={styles.backBtnText}>← Back to {selectedChannel.title}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
@@ -6392,7 +6453,7 @@ function MainApp({ sharedContent,access }) {
                 </TouchableOpacity>
               </View>
 
-              <Text style={styles.sectionTitle}>{selectedThread.title}</Text>
+              <Text style={styles.sectionTitle} accessibilityRole="header">{selectedThread.title}</Text>
               {access.photos&&selectedChannel.scope==='club'&&<Media key={selectedThread.id} purpose="thread" subject={selectedThread.id} upload={selectedThread.author_id===activeUserId}/>}
               {!isGuest && selectedThread.author_id === session?.user?.id && (
                 <TouchableOpacity style={{ marginBottom: 10 }} onPress={() => handleDeleteThread(selectedThread)}>
@@ -6581,7 +6642,7 @@ function MainApp({ sharedContent,access }) {
           {/* SECTION 7: SETTINGS & HELP */}
           {activeSection === 'settings' && settingsSubPage === 'menu' && (
             <View>
-              <Text style={styles.sectionTitle}>Settings & Support</Text>
+              <Text style={styles.sectionTitle} accessibilityRole="header">Settings & Support</Text>
               <Support/>
 
               <TouchableOpacity accessibilityRole="button" style={styles.card} onPress={() => setSettingsSubPage('profile')}>
@@ -6648,11 +6709,11 @@ function MainApp({ sharedContent,access }) {
               <TouchableOpacity style={styles.backBtn} onPress={() => setSettingsSubPage('menu')}>
                 <Text style={styles.backBtnText}>← Back to Settings</Text>
               </TouchableOpacity>
-              <Text style={styles.sectionTitle}>Privacy Notice</Text>
+              <Text style={styles.sectionTitle} accessibilityRole="header">Privacy Notice</Text>
               <View style={styles.card}>
                 <LegalText sections={PRIVACY_SECTIONS} />
               </View>
-              <Text style={styles.sectionTitle}>Terms of Use</Text>
+              <Text style={styles.sectionTitle} accessibilityRole="header">Terms of Use</Text>
               <View style={styles.card}>
                 <LegalText sections={TERMS_SECTIONS} />
               </View>
@@ -6664,7 +6725,7 @@ function MainApp({ sharedContent,access }) {
               <TouchableOpacity style={styles.backBtn} onPress={() => setSettingsSubPage('menu')}>
                 <Text style={styles.backBtnText}>← Back to Settings</Text>
               </TouchableOpacity>
-              <Text style={styles.sectionTitle}>Profile & Club Memberships</Text>
+              <Text style={styles.sectionTitle} accessibilityRole="header">Profile & Club Memberships</Text>
               {access.photos&&activeUserId&&<Media purpose="profile" subject={activeUserId} upload/>}
               {isGuest ? (
                 <View style={styles.card}>
@@ -6790,7 +6851,7 @@ function MainApp({ sharedContent,access }) {
               <TouchableOpacity style={styles.backBtn} onPress={() => setSettingsSubPage('menu')}>
                 <Text style={styles.backBtnText}>← Back to Settings</Text>
               </TouchableOpacity>
-              <Text style={styles.sectionTitle}>Notification Settings</Text>
+              <Text style={styles.sectionTitle} accessibilityRole="header">Notification Settings</Text>
               {!isGuest && (
                 <View style={styles.card}>
                   <View style={[styles.settingSwitchRow, { borderTopWidth: 0, paddingTop: 4, marginTop: 4 }]}>
@@ -6865,7 +6926,7 @@ function MainApp({ sharedContent,access }) {
               <TouchableOpacity style={styles.backBtn} onPress={() => setSettingsSubPage('menu')}>
                 <Text style={styles.backBtnText}>← Back to Settings</Text>
               </TouchableOpacity>
-              <Text style={styles.sectionTitle}>Help, Suggestions & Support</Text>
+              <Text style={styles.sectionTitle} accessibilityRole="header">Help, Suggestions & Support</Text>
               {!isGuest&&<CaseReceipts/>}
 
               <View style={[styles.card, styles.cardHighlight]}>
@@ -6921,7 +6982,7 @@ function MainApp({ sharedContent,access }) {
             </View>
           )}
 
-          {activeSection==='moderation'&&canModerate&&!isGuest&&(<View><Text style={styles.sectionTitle}>Moderation</Text><CaseReview reports={adminReports} refresh={fetchAdminReports} platform={hasGrant('moderate_content')}/></View>)}
+          {activeSection==='moderation'&&canModerate&&!isGuest&&(<View><Text style={styles.sectionTitle} accessibilityRole="header">Moderation</Text><CaseReview reports={adminReports} refresh={fetchAdminReports} platform={hasGrant('moderate_content')}/></View>)}
           {activeSection==='delegated_admin' && !isGuest && <View>
             <Text accessibilityRole="header" style={styles.sectionTitle}>My admin tools</Text>
             <ClubAdminButton onPress={fetchAdminGrants}>Refresh permissions</ClubAdminButton>
@@ -7211,7 +7272,7 @@ function MainApp({ sharedContent,access }) {
               <TouchableOpacity style={styles.backBtn} onPress={returnToAdminUsers}>
                 <Text style={styles.backBtnText}>← Back to All Users</Text>
               </TouchableOpacity>
-              <Text style={styles.sectionTitle}>{selectedAdminUser.full_name}</Text>
+              <Text style={styles.sectionTitle} accessibilityRole="header">{selectedAdminUser.full_name}</Text>
               <AccountReview key={selectedAdminUser.id} target={selectedAdminUser.id} refresh={fetchPublicData}/>
               <View style={styles.card}>
                 <Text style={styles.cardTitle}>Correct display name</Text>

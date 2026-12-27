@@ -1,6 +1,7 @@
+import TouchableOpacity from '../Action';
 import React, {useEffect, useEffectEvent, useRef, useState} from 'react';
 import {randomUUID} from 'expo-crypto';
-import {ActivityIndicator, Alert, Switch, Text, TextInput, TouchableOpacity, View} from 'react-native';
+import {ActivityIndicator, Alert, Switch, Text, TextInput,  View} from 'react-native';
 import {useTheme} from '../../theme';
 import {authorizeScoring, sendScoreRequest} from './scoreAccess';
 import {scoreVault} from './scoreVault';

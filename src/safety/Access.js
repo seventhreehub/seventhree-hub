@@ -1,6 +1,7 @@
+import TouchableOpacity from '../Action';
 import Media, { CasePhoto } from './Media';
 import React,{useEffect,useState} from 'react';
-import {ActivityIndicator,Alert,AppState,ScrollView,Text,TextInput,TouchableOpacity,View} from 'react-native';
+import {ActivityIndicator,Alert,AppState,ScrollView,Text,TextInput,View} from 'react-native';
 import {readStoredScoringSession,supabase} from '../../supabase';
 import OfflineMatchScores from '../scoring/OfflineMatchScores';
 import {checkScoringAccount,isScoreNetworkFailure} from '../scoring/scoreAccess';

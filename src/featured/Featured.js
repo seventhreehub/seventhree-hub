@@ -1,5 +1,6 @@
+import TouchableOpacity from '../Action';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, Image, Linking, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Image, Linking, Text,  View } from 'react-native';
 import { useTheme } from '../../theme';
 import { supabase } from '../../supabase';
 import { websiteUrl } from '../resources/links.mjs';

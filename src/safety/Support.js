@@ -1,5 +1,6 @@
+import TouchableOpacity from '../Action';
 import React from 'react';
-import { Alert, Linking, Platform, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Linking, Platform, Text,  View } from 'react-native';
 import Constants from 'expo-constants';
 import * as Application from 'expo-application';
 import * as Device from 'expo-device';

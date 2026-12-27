@@ -1,5 +1,6 @@
+import TouchableOpacity from '../Action';
 import React, { useEffect, useState } from 'react';
-import { AppState, Text, TouchableOpacity, View } from 'react-native';
+import { AppState, Text,  View } from 'react-native';
 import { useTheme } from '../../theme';
 import { supabase } from '../../supabase';
 import { start, stop, receive, display } from './contract.mjs';
