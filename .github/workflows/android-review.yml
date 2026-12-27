@@ -32,32 +32,6 @@ jobs:
           echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
           npm ci
           npm test
-      - name: Generate one-run encryption key
-        run: |
-          umask 077
-          openssl genrsa -out "$RUNNER_TEMP/unseal" 3072
-          openssl rsa -in "$RUNNER_TEMP/unseal" -pubout -out "$RUNNER_TEMP/android.pub"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: android-public-key
-          path: ${{ runner.temp }}/android.pub
-          retention-days: 1
-      - name: Select isolated publishable key
-        env:
-          KEY: ${{ secrets.PHASE3_PUBLISHABLE_KEY }}
-        run: |
-          if [[ -z "$KEY" ]]; then
-            for attempt in {1..60}; do
-              if curl -fsS "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/qa/input-$GITHUB_RUN_ID/review.enc" -o "$RUNNER_TEMP/cipher"; then
-                KEY=$(base64 -d "$RUNNER_TEMP/cipher" | openssl pkeyutl -decrypt -inkey "$RUNNER_TEMP/unseal" -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256)
-                break
-              fi
-              sleep 10
-            done
-          fi
-          [[ "$KEY" =~ ^sb_publishable_[a-zA-Z0-9_-]+$ ]] || { echo "Missing Phase 3 publishable key"; exit 1; }
-          echo "::add-mask::$KEY"
-          echo "EXPO_PUBLIC_PHASE3_SUPABASE_ANON_KEY=$KEY" >> "$GITHUB_ENV"
       - name: Build private ARM64 APK
         env:
           SEVENTHREE_REVIEW_APK: '1'
@@ -65,9 +39,13 @@ jobs:
           EAS_BUILD_PLATFORM: android
           NODE_ENV: production
         run: |
-          node scripts/check-eas-test-backend.cjs
-          # Reject a stale key or a key for any other project before compiling.
-          curl --fail --silent --show-error --retry 2 -o /dev/null -H "apikey: $EXPO_PUBLIC_PHASE3_SUPABASE_ANON_KEY" "$EXPO_PUBLIC_PHASE3_SUPABASE_URL/auth/v1/settings"
+          # Adapt only the throwaway review checkout. Fail on changed entry points.
+          grep -Fq "import App from '../../App';" src/app/index.js
+          grep -Fq 'const publishableKey = process.env.EXPO_PUBLIC_PHASE3_SUPABASE_ANON_KEY?.trim();' supabase.js
+          sed -i "s|import App from '../../App';|import App from '../../scripts/ReviewSetup';|" src/app/index.js
+          sed -i "s|^const publishableKey = .*|const publishableKey = require('./scripts/ReviewSetup').reviewKey();|" supabase.js
+          ! grep -q EXPO_PUBLIC_PHASE3_SUPABASE_ANON_KEY supabase.js
+          node -e "require('./app.config.js')({config:{android:{}}})"
           ./node_modules/.bin/expo prebuild --platform android --no-install
           grep -q 'com.seventhreehub.review' android/app/build.gradle
           # Replace only the newly generated template keystore on this ephemeral runner.

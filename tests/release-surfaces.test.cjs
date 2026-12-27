@@ -128,3 +128,14 @@ test('reviewed JPEG keeps binary bytes, sends scoped credentials and fails close
     null,
   );
 });
+
+test('private Android workflow provisions on device and never receives GitHub credentials',()=>{
+ const workflow=read('.github/workflows/android-review.yml');
+ assert.doesNotMatch(workflow,/secrets\.|review\.enc|qa\/input/);
+ assert.match(workflow,/ReviewSetup/);
+ const setup=read('scripts/ReviewSetup.js');
+ assert.match(setup,/https:\/\/djinsuxoqmbuxorfiqzd\.supabase\.co\/auth\/v1\/settings/);
+ assert(!setup.includes('iluasrnckksqpabfhgyg'));
+ assert(setup.indexOf('if (ready)')<setup.indexOf("require('../App')"));
+ assert(setup.includes('if (!valid(value))'));
+});
