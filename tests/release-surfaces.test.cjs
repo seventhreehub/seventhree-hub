@@ -55,3 +55,13 @@ test('legacy auth is invalidated, failed encryption has no plaintext fallback an
   await Promise.all([store.setItem('a', 'new'), store.removeItem('a')]);
   assert.equal(await store.getItem('a'), null);
 });
+test('cutover review overlays cannot replace push and separate account and draft keys', () => {
+  const files = require('../scripts/cutover-review.cjs')();
+  assert(!Object.keys(files).some((k) => k.includes('send-push')));
+  assert(!JSON.stringify(files).includes('send-push-acceptance'));
+  assert.match(files['supabase.js'], /approved-live/);
+  assert.match(files['supabase.js'], /sth-live-v1/);
+  assert.match(files['src\/scoring\/scoreVault.js'], /sth-live-score/);
+  for (const path of ['App.js', 'src/safety/Access.js'])
+    assert.match(files[path], /invoke\('delete-account'/);
+});

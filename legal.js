@@ -1,69 +1,50 @@
 import { SUPPORT_EMAIL } from './theme';
 
-// Plain-English privacy notice and terms shown inside the app.
-// NOTE FOR THE OWNER: these describe what the app actually does today.
-// Have the Cycle Speedway Federation read them (and confirm the name of the
-// organisation responsible for the app) before the app goes into a public store.
-
-export const LEGAL_LAST_UPDATED = '2 December 2026';
+// Candidate wording. Controller, purposes, transfers and retention still need approval.
+export const LEGAL_LAST_UPDATED = '24 December 2026 · draft';
 
 export const PRIVACY_SECTIONS = [
   {
-    heading: '1. Who we are',
+    heading: 'Who can use SevenThree',
     body:
-      'SevenThree Hub is a community app for Cycle Speedway, run by the SevenThree Hub team. ' +
-      `Questions about your data: ${SUPPORT_EMAIL}.`,
+      'Version 1.0 accounts are for eligible adults aged 18 and over. Registration may be closed or invitation only. Guests can follow public sport without registering. For privacy, safety, access or deletion help contact ' +
+      SUPPORT_EMAIL,
   },
   {
-    heading: '2. What we collect',
-    body:
-      'Your name and email address; your password (stored securely by our login provider, we cannot read it); ' +
-      'the roles and clubs you choose or are approved for; clubs and matches you follow, your result-notification preferences and Going / Not Going replies; ' +
-      'posts, comments, photos, marketplace listings and match records you add; ' +
-      'your phone\u2019s push-notification address if you allow notifications; and any reports, blocks or suggestions you send us.',
+    heading: 'Accounts and devices',
+    body: 'Our login provider processes your email, password and session information. We use your name, adult declaration, club roles, permissions, account status and invitation details to manage access. This build stores encrypted session information and may keep encrypted unfinished scores on your device. Keep your device locked and sign out before sharing it.',
   },
   {
-    heading: '3. Why we use it',
-    body:
-      'To run the app: sign you in, show fixtures and results, manage club membership, let you take part in forums and the marketplace, ' +
-      'send alerts you have asked for, and keep the community safe by reviewing reports. ' +
-      'We do not sell your data and we do not show adverts.',
+    heading: 'Who sees what',
+    body: 'Public information can include officials’ names, clubs, fixtures, results and sporting names. Eligible members may see names and roles. Shared club activities can show membership and availability to approved teammates and authorised officials. Membership requests and administration records are restricted by role.',
   },
   {
-    heading: '4. Who can see what',
-    body:
-      'Your account email address is visible only to app administrators. Marketplace listings and photos are public. ' +
-      'Signed-in members can contact sellers through listing comments and see any contact details the seller chooses to provide in the optional contact box. ' +
-      'Do not put contact details in public listing text or photos. Your push-notification address is never shown to other members. Your match follows and result-notification preferences are not visible to other members. Approved club logos are public artwork, not private account images. ' +
-      'Signed-in members can see names, basic roles and posts. Approved club members can see approved teammates\u2019 club roles and availability for shared events. Authorised club managers can see membership requests for the clubs they manage, and global administrators can review all memberships and availability. ' +
-      'Guests can see public club information, fixtures, results, tables and public forum posts without names; ' +
-      'club secretary and manager names are public so people can get in touch with clubs.',
+    heading: 'My Hub',
+    body: 'Personal Bests, visit history, timing methods and notes are private account data. Linked competition results may also form part of public sporting records. Sharing a summary takes a copy outside the app. Check the preview before sharing.',
   },
   {
-    heading: '5. Young people',
-    body:
-      'Riders under 18 should use the app with a parent or carer\u2019s knowledge. Club officials must have parent or carer ' +
-      'consent before posting photos or details of under-18s, in line with Cycle Speedway safeguarding expectations. ' +
-      'Report anything that worries you using the Report button or by emailing us.',
+    heading: 'Community and Marketplace',
+    body: 'When enabled, eligible adults may see listings, comments and discussions. Club discussions have membership checks. Seller contact details entered in the contact box may be visible to eligible buyers. Leave out personal details from posts, listing descriptions and photos.',
   },
   {
-    heading: '6. Services we rely on',
-    body:
-      'Supabase (database, login and photo storage, hosted in the UK/EU); Expo (delivers push notifications); ' +
-      'OpenStreetMap Nominatim (suggests addresses when a fixture venue is typed in).',
+    heading: 'Photos and official records',
+    body: 'Submitted photos may be processed to reduce file size and remove metadata. Authorised reviewers can inspect them. Restricted photos require permission to retrieve. Withdrawal cannot erase downloaded copies. Public club logos and older published images may still be accessible elsewhere. Scoresheets and match photos are managed against fixtures and may require redaction before removal. Only submit authorised material. Never include private details about children.',
   },
   {
-    heading: '7. Keeping and deleting your data',
-    body:
-      'We keep your account while you use the app. You can delete your account at any time in Settings \u2192 Profile \u2192 ' +
-      'Delete My Account. This removes your profile, posts, comments, listings, availability, memberships, match follows and personal uploaded photos. Approved public club branding is managed separately by the app team. ' +
-      'Admin activity logs are kept but your name in them is replaced with \u201CDeleted user\u201D.',
+    heading: 'Reports and safety',
+    body: 'We use reports, blocks, restricted case records and decision history to investigate concerns, manage appeals and enforce restrictions. Safeguarding matters require authorised review. Suspensions and bans may involve keeping limited enforcement evidence. Report concerns in the app or contact support. Contact emergency services if someone is in immediate danger.',
   },
   {
-    heading: '8. Your rights',
-    body:
-      'Under UK GDPR you can ask to see, correct or delete your data, and object to how it is used. ' +
-      `Email ${SUPPORT_EMAIL}. You can also complain to the Information Commissioner\u2019s Office (ico.org.uk).`,
+    heading: 'Services and international use',
+    body: 'Supabase provides login, database and storage. Alerts can use device identifiers, notification preferences, Expo and platform services. Test delivery is simulated. Map searches can send venue queries to external providers. Opening third-party content may share device and network information with its provider. Processing may take place outside your country.',
+  },
+  {
+    heading: 'Deletion and retention',
+    body: 'Use Settings → Profile → Delete My Account or contact support. Deletion covers the login, personal profile, private journal and personal uploads. If cleanup is interrupted or an old attachment is part of a match record, support may need to complete the request. Sporting results, safety evidence and audit history may remain separately, with identifying information removed where appropriate. Backup copies may persist. Retention and international arrangements are subject to review.',
+  },
+  {
+    heading: 'Your choices',
+    body: 'Contact support about access, correction, restriction, objection or deletion. Rights vary by jurisdiction. You can contact your local data protection authority, including the Information Commissioner’s Office in the UK.',
   },
 ];
 
