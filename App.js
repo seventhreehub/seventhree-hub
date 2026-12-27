@@ -615,12 +615,10 @@ function MainApp({ sharedContent,access }) {
 
   async function handleShareLink(title, summary, routePath) {
     const deepLink = buildAppDeepLink(routePath);
-    const webLink=process.env.EXPO_PUBLIC_PHASE3_TEST!=='1'&&routePath.startsWith('match/')
-      ? '\nView fixture: https://seventhree-hub-web.stripedsnipe17.chatgpt.site/#matches/'+encodeURIComponent(routePath.slice(6)) : '';
     try {
       await Share.share({
         title,
-        message: `${title}\n${summary ? `${summary}\n` : ''}Open in SevenThree Hub: ${deepLink}${webLink}`,
+        message: `${title}\n${summary ? `${summary}\n` : ''}Open in SevenThree Hub: ${deepLink}`,
         url: deepLink,
       });
     } catch (_err) {}
@@ -640,36 +638,35 @@ function MainApp({ sharedContent,access }) {
     });
   }
 
+  const venueLookup = useRef({last:0});
   async function searchVenueAddress(queryText) {
-    if (!queryText.trim()) return;
+    const term = queryText.trim();
+    if (!term || searchingVenue) return;
+    const cached = venueLookup.current;
+    const now = Date.now();
+    if (cached.term === term && now - cached.at < 300000) {
+      setVenueSearchResults(cached.rows);
+      return;
+    }
+    if (now - cached.last < 1100) return Alert.alert('Address Lookup', 'Please wait a moment and try again.');
+    cached.last = now;
     setSearchingVenue(true);
     try {
       const url = `https://nominatim.openstreetmap.org/search?format=json&limit=4&q=${encodeURIComponent(
         queryText.trim()
       )}`;
       const res = await fetch(url, {
-        headers: { 'User-Agent': 'SevenThreeHubApp/1.0' },
+        headers: { 'User-Agent': 'SevenThreeHubApp/1.0 (+https://github.com/seventhreehub/seventhree-hub)' },
       });
-      const json = await res.json();
-      setVenueSearchResults(Array.isArray(json) ? json : []);
+      if (!res.ok) throw Error();
+      const rows = await res.json();
+      if (!Array.isArray(rows)) throw Error();
+      Object.assign(cached, {term, rows, at:now});
+      setVenueSearchResults(rows);
     } catch (_err) {
       Alert.alert('Address Lookup', 'Could not fetch address suggestions right now.');
     }
     setSearchingVenue(false);
-  }
-
-  async function recordAuditLog(action, entityType, entityId, details) {
-    try {
-      if (!session?.user?.id) return;
-      await supabase.from('audit_logs').insert({
-        actor_id: session.user.id,
-        actor_name: userProfile?.full_name || session.user.email || 'Member',
-        action,
-        entity_type: entityType,
-        entity_id: entityId ? String(entityId) : null,
-        details: details || null,
-      });
-    } catch (_err) {}
   }
 
   function openDrawer() {
@@ -997,7 +994,6 @@ function MainApp({ sharedContent,access }) {
     const column=table==='clubs'?'track_timezone':'fixture_timezone';
     const { data,error }=await supabase.from(table).update({[column]:zone||null}).eq('id',id).select('id').maybeSingle();
     if(error||!data) return Alert.alert('Could not save timezone',error?.message||'You do not have permission to update this setting.');
-    await recordAuditLog('update_fixture_timezone_default',table,id,zone||'Default cleared');
     if(table==='clubs') {
       setClubs(current=>current.map(club=>club.id===id?{...club,track_timezone:zone||null}:club));
       setManagingClub(current=>current?.id===id?{...current,track_timezone:zone||null}:current);
@@ -1015,7 +1011,6 @@ function MainApp({ sharedContent,access }) {
           const request=remove?table.delete():table.update({archived_at:action==='archive'?new Date().toISOString():null});
           const {data,error}=await request.eq('id',league.id).select('id').maybeSingle();
           if (error || !data) return Alert.alert('Could not change league',error?.message||'Access has changed or this league is unavailable.');
-          await recordAuditLog(action+'_league','league',league.id,league.name);
           await fetchLeagueCatalog();
         }},
       ]);
@@ -1036,7 +1031,6 @@ function MainApp({ sharedContent,access }) {
       }).select('id,name,standings_group,region,in_standings,fixture_timezone,archived_at').single();
       if (authIdentity.current.revision !== revision) return;
       if (error || !data) return Alert.alert('Could not create league', error?.message || 'Please try again.');
-      await recordAuditLog('create_league', 'league', data.id, data.name);
       await fetchLeagueCatalog();
       if (authIdentity.current.revision !== revision) return;
       setLeagueNameDraft('');
@@ -1193,7 +1187,6 @@ function MainApp({ sharedContent,access }) {
               await fetchAdminSuggestions('open', 0);
               return;
             }
-            await recordAuditLog('dismiss_suggestion', 'app_suggestion', suggestion.id, 'Moved to Dismissed');
             if (authIdentity.current.revision !== revision) return;
             await fetchAdminSuggestions('open', 0);
           } catch (error) {
@@ -1233,7 +1226,6 @@ function MainApp({ sharedContent,access }) {
       }).select('id').single();
       if(authIdentity.current.revision!==revision)return;
       if(error||!data)return Alert.alert('Could not post',error?.message||'Please try again.');
-      await recordAuditLog('post_news','news_post',data.id,'Audience: '+newsAudience);
       if(authIdentity.current.revision!==revision)return;
       let pushError=false;
       if(push){
@@ -1256,7 +1248,6 @@ function MainApp({ sharedContent,access }) {
         Alert.alert('Could not delete', error.message);
         return;
       }
-      await recordAuditLog('delete_news', 'news_post', post.id, post.title);
       await fetchNews();
     });
   }
@@ -1939,7 +1930,6 @@ function MainApp({ sharedContent,access }) {
           await fetchClubEventsAndAvailability();
           return Alert.alert('Fixture save not confirmed','Your draft is still open. Refresh the fixture before retrying.');
         }
-        if(!training)await recordAuditLog('edit_fixture', 'club_event', current.id, 'Updated fixture details');
         if (authIdentity.current.revision !== revision) return;
         setEditingFixtureDetails(null);
         setShowDatePicker(false);
@@ -1994,12 +1984,6 @@ function MainApp({ sharedContent,access }) {
       if (error||!data) {
         Alert.alert('Fixture save not confirmed','Check the connection and retry this same fixture. Its save reference is kept while this form is open.');
       } else {
-        if(effectiveType==='match')await recordAuditLog(
-          `create_${effectiveType}`,
-          'club_event',
-          createdRow?.id,
-          `${newEventTitle.trim()} (${formattedDateTime})`
-        );
 
         if(authIdentity.current.revision!==revision)return;
         fixtureCreateAttempt.current=null;
@@ -2065,7 +2049,6 @@ function MainApp({ sharedContent,access }) {
               Alert.alert('Could not delete', 'The fixture may have changed or now contains a result. Refresh it.');
               return;
             }
-            await recordAuditLog('delete_fixture', 'club_event', matchObj.id, matchObj.title);
             setViewingMatchId(null);
             setEditingMatchReport(false);
             await fetchClubEventsAndAvailability();
@@ -2117,12 +2100,6 @@ function MainApp({ sharedContent,access }) {
       return;
     }
 
-    await recordAuditLog(
-      'assign_scorekeeper',
-      'club_event',
-      activeMatch.id,
-      `Assigned ${matchedProfile.full_name} to ${activeMatch.title}`
-    );
     setScorekeeperSearchInput('');
     await fetchClubEventsAndAvailability();
     Alert.alert('Scorekeeper Added', `${matchedProfile.full_name} can now update live scores for this event.`);
@@ -2273,7 +2250,6 @@ function MainApp({ sharedContent,access }) {
         : await supabase.from('league_standings').insert({...fields,season_year:season,region_group:selectedStandingsRegion,league_name:league}).select('id').single();
       if(authIdentity.current.revision!==revision)return;
       if(result.error||!result.data)return Alert.alert('Save failed',result.error?.message||'The row was not saved. Refresh your permissions and try again.');
-      await recordAuditLog('update_standings','league_standings',result.data.id,'['+season+'] '+(editRow?'Edited ':'Added ')+fields.team_name+' ('+points+' pts)');
       if(authIdentity.current.revision!==revision)return;
       resetStandingDraft();
       await fetchLeagueStandings({ includeCatalog: false });
@@ -2531,7 +2507,6 @@ function MainApp({ sharedContent,access }) {
 
       // Editing public listing fields does not overwrite private contact details.
       if (editTarget) {
-        await recordAuditLog('edit_listing', 'marketplace_listing', createdListing.id, 'Updated public listing details');
         if (authIdentity.current.revision !== authRevision) return;
         resetListingForm();
         await fetchMarketplaceListings();
@@ -2552,12 +2527,6 @@ function MainApp({ sharedContent,access }) {
       }
       if (authIdentity.current.revision !== authRevision) return;
 
-      await recordAuditLog(
-        'create_listing',
-        'marketplace_listing',
-        createdListing?.id,
-        `${itemTitle.trim()} (${formattedPrice})`
-      );
 
       resetListingForm();
       await fetchMarketplaceListings();
@@ -2596,7 +2565,6 @@ function MainApp({ sharedContent,access }) {
             Alert.alert('Could not delete listing', error?.message || 'Listing not found or permission denied.');
             return;
           }
-          await recordAuditLog('delete_listing', 'marketplace_listing', listing.id, 'Seller deleted listing');
           if (authIdentity.current.revision !== authRevision) return;
           closeListingDetail();
           resetListingForm();
@@ -2878,12 +2846,6 @@ function MainApp({ sharedContent,access }) {
           ? error.message : 'Please try again.');
         return;
       }
-      await recordAuditLog(
-        'create_topic',
-        'discussion_thread',
-        threadData.id,
-        `${newThreadTitle.trim()} (${channel.title})`
-      );
       if (authIdentity.current.revision !== revision) return;
       setNewThreadTitle('');
       setNewThreadFirstPost('');
@@ -3354,7 +3316,6 @@ function MainApp({ sharedContent,access }) {
         Alert.alert('Could not delete', error.message);
         return;
       }
-      await recordAuditLog('delete_topic', 'discussion_thread', thread.id, thread.title);
       closeDiscussionThread();
       if (selectedChannel) await openChannel(selectedChannel);
     });

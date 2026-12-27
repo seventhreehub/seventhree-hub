@@ -56,6 +56,23 @@ const run=async()=>{
  await db.exec(`begin;${audit}`);
  assert.equal((await db.query('select count(*)::int n from discussion_threads')).rows[0].n,0);
  const actor="94d3e1ba-f2cc-4c9d-901c-000000000006";
+ const tables=['discussion_channels','discussion_threads','discussion_posts','thread_reactions',
+   'marketplace_listings','marketplace_comments','listing_contacts'];
+ await db.exec(`begin;select set_config('request.jwt.claims',json_build_object('sub',user_id,'session_id',id)::text,true)
+ from auth.sessions where user_id='${actor}';set local role authenticated;`);
+ for(const table of tables) {
+   await db.exec('insert into '+table+'(id) values(gen_random_uuid())');
+   assert.ok((await db.query('update '+table+' set id=id returning id')).rows.length);
+ }
+ await db.exec('reset role;update app_private.admission set community=false,marketplace=false;set local role authenticated');
+ for(const table of tables) {
+   await db.exec('savepoint denied');
+   await assert.rejects(db.exec('insert into '+table+'(id) values(gen_random_uuid())'),{code:'42501'});
+   await db.exec('rollback to denied');
+   assert.equal((await db.query('update '+table+' set id=id returning id')).rows.length,0);
+ }
+ await db.exec('rollback');
+ console.log('PASS: all seven surfaces enabled writes, closed insert denial and invisible updates');
  const asset="40000000-0000-4000-8000-000000000008";
  await db.query("insert into app_private.media values($1,$2,'listing',gen_random_uuid(),'pending',now())",[asset,actor]);
  const fetch=async purpose=>(await db.query("select public.media_authorise($1,$2,$3,null,false,(select id::text from auth.sessions where user_id=$1)) path",[actor,asset,purpose])).rows[0].path;
@@ -63,6 +80,27 @@ const run=async()=>{
  assert.equal(await fetch('queue'),actor+'/'+asset+'.jpg');
  await db.exec("update app_private.media set status='approved'");
  assert.equal(await fetch('queue'),null);
+ await db.exec(`
+ create table audit_logs(actor_id uuid,actor_name text,action text,entity_type text,entity_id text,details text);
+ alter table audit_logs enable row level security;
+ grant insert on audit_logs to authenticated;
+ create policy "Authenticated users insert audit logs" on audit_logs for insert with check(auth.uid() is not null);
+ create table clubs(id uuid,track_timezone text);
+ create table leagues(id uuid default gen_random_uuid());
+ create table news_posts(id uuid);
+ create table app_suggestions(id uuid);
+ create table league_standings(id uuid);
+ create table club_events(id uuid,event_type text,scorekeeper_ids uuid[],score_revision int);
+ grant insert on leagues,club_events to authenticated;
+ `);
+ await db.exec(read('migrations/20261227120000_server_audit'));
+ await db.exec(`set request.jwt.claims='{"sub":"${actor}"}';set role authenticated;`);
+ await assert.rejects(db.exec("insert into audit_logs(action)values('forged')"),{code:'42501'});
+ await db.exec("insert into leagues default values;insert into club_events(id,event_type)values(gen_random_uuid(),'match');reset role;");
+ assert.deepEqual((await db.query("select action from audit_logs where actor_id=$1 order by action",[actor])).rows,[{action:'create_league'},{action:'create_match'}]);
+ await db.exec("begin;set local role authenticated;insert into leagues default values;rollback;");
+ assert.equal((await db.query('select count(*)::int n from audit_logs')).rows[0].n,2);
+ console.log('PASS: direct audit denial, server actor and rollback');
  console.log('PASS: restrictive policy matrix, rollback, closure and explicit pending queue');
  } finally {await db.close()}
 };

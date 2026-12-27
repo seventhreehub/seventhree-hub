@@ -31,7 +31,7 @@ Deno.serve(async (req) => {
   try {
     const token = req.headers.get('Authorization')?.match(/^Bearer (.+)$/i)?.[1];
     const claims = JSON.parse(atob((token?.split('.')[1] ?? '').replace(/-/g, '+').replace(/_/g, '/')));
-    if (typeof claims.session_id !== 'string') return json({ error: 'Please sign in again.' }, 401);
+    if (typeof claims.session_id !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(claims.session_id)) return json({ error: 'Please sign in again.' }, 401);
     sessionClaim = claims.session_id;
   } catch {
     return json({ error: 'Please sign in again.' }, 401);

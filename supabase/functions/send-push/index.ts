@@ -122,7 +122,7 @@ Deno.serve(async (req) => {
       .select('club_id, participating_club_ids, competition').eq('id', eventId).maybeSingle();
     if (error) return json({ error: 'Could not verify event' }, 503);
     if (!ev) return json({ error: 'Event not found' }, 404);
-    if (ev.club_id !== clubId && !ev.participating_club_ids.includes(clubId)) {
+    if (ev.club_id !== clubId && !(Array.isArray(ev.participating_club_ids) && ev.participating_club_ids.includes(clubId))) {
       return json({ error: 'That club is not part of this event' }, 400);
     }
 
