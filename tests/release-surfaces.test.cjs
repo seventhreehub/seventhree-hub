@@ -65,27 +65,66 @@ test('cutover review overlays cannot replace push and separate account and draft
   for (const path of ['App.js', 'src/safety/Access.js'])
     assert.match(files[path], /invoke\('delete-account'/);
 });
-test('marketplace never mounts seller URL arrays and page size matches bounded cover RPC',async()=>{
- const app=read('App.js');
- assert(!app.includes('.image_urls'));
- assert(app.includes('access.photos && clubId'));
- const {marketplacePageSize}=await import('../src/mobileQuality.mjs');
- assert.equal(marketplacePageSize,16);
- const sql=read('supabase/migrations/20261224180000_mobile_surface_gates.sql');
- assert(sql.includes('and app_private.media_readable(m,false)'));
- assert(sql.includes('before insert or update of image_urls'));
+test('marketplace never mounts seller URL arrays and page size matches bounded cover RPC', async () => {
+  const app = read('App.js');
+  assert(!app.includes('.image_urls'));
+  assert(app.includes('access.photos && clubId'));
+  const { marketplacePageSize } = await import('../src/mobileQuality.mjs');
+  assert.equal(marketplacePageSize, 16);
+  const sql = read('supabase/migrations/20261224180000_mobile_surface_gates.sql');
+  assert(sql.includes('and app_private.media_readable(m,false)'));
+  assert(sql.includes('before insert or update of image_urls'));
 });
-test('review APK fails closed and uses a distinct app id and scheme',()=>{
- const review=require('../app.config.js');
- const original=process.env;
- try{
-  process.env={SEVENTHREE_REVIEW_APK:'1'};
-  assert.throws(()=>review({config:{}}),/isolated/);
-  Object.assign(process.env,{EXPO_PUBLIC_PHASE3_TEST:'1',EXPO_PUBLIC_PHASE3_SUPABASE_URL:'https://djinsuxoqmbuxorfiqzd.supabase.co'});
-  const result=review({config:{android:{}}});
-  assert.equal(result.android.package,'com.seventhreehub.review');
-  assert.equal(result.updates.enabled,false);
-  process.env.EXPO_PUBLIC_SUPABASE_URL='https://example.invalid';
-  assert.throws(()=>review({config:{}}),/isolated/);
- }finally{process.env=original;}
+test('review APK fails closed and uses a distinct app id and scheme', () => {
+  const review = require('../app.config.js');
+  const original = process.env;
+  try {
+    process.env = { SEVENTHREE_REVIEW_APK: '1' };
+    assert.throws(() => review({ config: {} }), /isolated/);
+    Object.assign(process.env, {
+      EXPO_PUBLIC_PHASE3_TEST: '1',
+      EXPO_PUBLIC_PHASE3_SUPABASE_URL: 'https://djinsuxoqmbuxorfiqzd.supabase.co',
+    });
+    const result = review({ config: { android: {} } });
+    assert.equal(result.android.package, 'com.seventhreehub.review');
+    assert.equal(result.updates.enabled, false);
+    process.env.EXPO_PUBLIC_SUPABASE_URL = 'https://example.invalid';
+    assert.throws(() => review({ config: {} }), /isolated/);
+  } finally {
+    process.env = original;
+  }
+});
+test('reviewed JPEG keeps binary bytes, sends scoped credentials and fails closed', async () => {
+  const { readPhoto } = await import('../src/safety/photoRead.mjs');
+  const bytes = Uint8Array.from([255, 216, 255, 192, 0, 250, 255, 217]);
+  const read = (photo, request, token = 'fixture') =>
+    readPhoto('https://example.invalid', 'example', token, photo, new AbortController().signal, request);
+  const blob = await read({ asset: 'reference', official: true }, (url, options) => {
+    assert.equal(url, 'https://example.invalid/functions/v1/reviewed-media');
+    assert.equal(options.headers.get('purpose'), 'official');
+    assert.equal(options.headers.get('authorization'), 'Bearer fixture');
+    assert.equal(options.cache, 'no-store');
+    assert.equal(options.redirect, 'error');
+    return new Response(bytes, { headers: { 'Content-Type': 'image/jpeg' } });
+  });
+  assert.deepEqual(new Uint8Array(await blob.arrayBuffer()), bytes);
+  assert.equal(
+    await read(
+      { asset: 'x' },
+      () => {
+        throw Error('unauthorised request');
+      },
+      '',
+    ),
+    null,
+  );
+  assert.equal(await read({ caseTicket: 'y' }, () => new Response('denied', { status: 403 })), null);
+  assert.equal(await read({ asset: 'z' }, () => new Response('html')), null);
+  assert.equal(
+    await read(
+      { asset: 'z' },
+      () => new Response(new Uint8Array(1048577), { headers: { 'Content-Type': 'image/jpeg' } }),
+    ),
+    null,
+  );
 });

@@ -1,9 +1,15 @@
 // Serialise key creation and persistence. Fail closed on an unreadable key or payload.
+/**
+ * @param {{getItem:(key:string)=>Promise<string|null>, setItem:(key:string,value:string)=>Promise<void>, removeItem:(key:string)=>Promise<void>}} storage
+ * @param {{open:(key:string,value:string)=>Promise<string|null>, seal:(key:string,value:string)=>Promise<string>}} cipher
+ * @returns {{getItem:(key:string)=>Promise<string|null>, setItem:(key:string,value:string)=>Promise<void>, removeItem:(key:string)=>Promise<void>}}
+ */
 export function sessionStore(storage, cipher) {
   let queue = Promise.resolve();
+  /** @template T @param {()=>Promise<T>} action */
   function enqueue(action) {
     const result = queue.then(action);
-    queue = result.catch(() => {});
+    queue = result.then(() => {}, () => {});
     return result;
   }
   const prefix = 'sealed-v1.';

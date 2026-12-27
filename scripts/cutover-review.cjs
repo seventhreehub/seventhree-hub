@@ -6,7 +6,7 @@ const releaseRef = 'iluasrnckksqpabfhgyg';
 function overlays() {
   const result = {};
   function copy(path, changes = []) {
-    let s = readFileSync(join(__dirname, '..', path), 'utf8');
+    let s = readFileSync(require.resolve('../' + path), 'utf8');
     for (const [from, to] of changes) {
       if (s.split(from).length !== 2) throw Error('Review changed mapping in ' + path);
       s = s.replace(from, to);

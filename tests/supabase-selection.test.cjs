@@ -22,6 +22,7 @@ function setupClient(env) {
   const modules = {
     'react-native-url-polyfill/auto': {},
     './src/safety/mobileAuth': {mobileAuth: () => ({})},
+    './src/safety/photoRead.mjs': {},
     '@supabase/supabase-js': { createClient: (url, key) => ({ url, key }) },
   };
   const exports = {};

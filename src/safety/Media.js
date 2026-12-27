@@ -3,7 +3,7 @@ import React,{useEffect,useState} from 'react';
 import {Alert,Image,Modal,ScrollView,Text,TextInput,View} from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import {ImageManipulator,SaveFormat} from 'expo-image-manipulator';
-import {supabase} from '../../supabase';
+import {supabase,reviewedImage} from '../../supabase';
 import {useTheme} from '../../theme';
 
 function Photo(props){
@@ -18,11 +18,12 @@ function PhotoAttempt({cover,retry,avatar,asset,review,reason,refresh,report,off
  const [ratio,setRatio]=useState(1);
  useEffect(()=>{
   let active=true;
+  const controller=new AbortController();
   async function read(){
    try{
-    const {data,error}=await supabase.functions.invoke('reviewed-media',{headers:caseTicket?{'case-ticket':caseTicket}:official?{asset,purpose:'official'}:{asset},body:{}});
+    const data=await reviewedImage({asset,caseTicket,official},controller.signal);
     if(!active)return;
-    if(error||!data){setSource(null);return;}
+    if(!data){setSource(null);return;}
     const reader=new FileReader();
     reader.onerror=()=>{if(active)setSource(null);};
     reader.onload=()=>{if(active)setSource(String(reader.result));};
@@ -30,8 +31,8 @@ function PhotoAttempt({cover,retry,avatar,asset,review,reason,refresh,report,off
    }catch{ if(active)setSource(null); }
   }
   void read();
-  const timer=setTimeout(()=>{active=false;setSource(null);},60000);
-  return ()=>{active=false;clearTimeout(timer);};
+  const timer=setTimeout(()=>{active=false;controller.abort();setSource(null);},60000);
+  return ()=>{active=false;controller.abort();clearTimeout(timer);};
  },[asset,official,caseTicket]);
  if(cover)return source?<Image source={{uri:source}} accessible={false} resizeMethod="resize" style={styles.marketplaceCardImage}/>:
   <View style={[styles.marketplaceCardImage,{justifyContent:'center',alignItems:'center'}]}>

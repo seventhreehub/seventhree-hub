@@ -1,3 +1,4 @@
+import { readPhoto } from './src/safety/photoRead.mjs';
 import 'react-native-url-polyfill/auto';
 import { mobileAuth } from './src/safety/mobileAuth';
 import { createClient } from '@supabase/supabase-js';
@@ -39,4 +40,10 @@ export function scoreSessionClient(session) {
     accessToken: async () => session.access_token,
     auth: {persistSession: false, autoRefreshToken: false, detectSessionInUrl: false},
   });
+}
+
+export async function reviewedImage(photo,signal){
+  const {data,error}=await supabase.auth.getSession();
+  if(error||!data.session||signal.aborted)return null;
+  return readPhoto(phase3Origin,publishableKey,data.session.access_token,photo,signal);
 }
