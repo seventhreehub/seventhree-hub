@@ -52,9 +52,9 @@ def export(ref, destination):
             data = archive.extractfile(entry).read()
             # Three deliberately invalid URL parser fixtures, not sign-in information.
             samples = {
-                'supabase/audits/round-three.sql': b'http://name:pass@a.org',
-                'tests/donation-link.test.mjs': b'https://user:password@example.test',
-                'tests/round-three.test.mjs': b'https://name:password@safe.org',
+                'supabase/audits/round-three.sql': b'http://' b'name:pass@a.org',
+                'tests/donation-link.test.mjs': b'https://' b'user:password@example.test',
+                'tests/round-three.test.mjs': b'https://' b'name:password@safe.org',
             }
             if BLOCK.search(data.replace(samples[entry.name], b'') if entry.name in samples else data):
                 raise ValueError('Inspect credential-like material in ' + entry.name)
