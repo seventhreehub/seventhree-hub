@@ -1,6 +1,6 @@
 # SevenThree Hub — release gates (24 December 2026)
 
-**27 December · unmerged mobile review.** [Candidate and evidence](release/OVERHAUL.md) · [security](release/SECURITY.md) · [third review intake](release/SH-register.csv). The previous freeze below describes main. No production approval. Candidate checks and the APK are separate gates. The latest database delta is not staged. No device acceptance claimed.
+**27 December · unmerged mobile review.** [Candidate and evidence](release/OVERHAUL.md) · [security](release/SECURITY.md) · [SH-01 to SH-29 register](release/SH-register.csv). The previous freeze below describes main. No production approval. Candidate checks and the APK are separate gates. The latest database delta is not staged. No device acceptance claimed.
 
 **HOLD external distribution and production writes.** Application candidate `1dc385bbcdd9b32a4d00176cd068b6061ad813f5` remains frozen; subsequent changes in this audit are documentation only. [CI #248](https://github.com/seventhreehub/seventhree-hub/actions/runs/51139791979) logged 124 tests, 124 pass, zero fail; Expo Doctor, package checks, Android and iOS JS bundle exports passed. Not a signed-device pass.
 

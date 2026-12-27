@@ -63,3 +63,11 @@ Isolated guest REST check with zero returned rows requested the launcher's club_
 - [ ] Verify missing, oversized, malformed and metadata-bearing files, inspected JPEG bytes, withdrawal and denial after revocation. Confirm both orphan directions and account deletion interrupted before and after login removal.
 - [ ] Confirm signed-device key storage, protected offline drafts and draft conflict resolution. Check notification privacy, blocked recipients, replay and no outbound delivery.
 - [ ] Reassess link redirects and WebViews, existing throttles, service logs, database grants, advisor warnings and deployment secrets independently. Review of selected flows here is not a penetration test or full policy certification.
+
+### Third review controls
+
+Use [the register](SH-register.csv) for remaining restrictions. Require an uninvolved reviewer for migrations, account checks, privileged routines, uploaded content, release environments and signing. Record reviewer, commit, negative tests and unresolved objections. SH-05 removes client-supplied audit identities. Audit events record a server-determined operation, ID and authenticated actor without copying titles, names or free text. Never rely on historical actor labels as proof. Legitimate high-volume changes can still generate many rows.
+
+Listing comments retain seller-only notification scope. Buyer participation does not authorise disclosing another buyer's identity or sending alerts outside existing preferences. Genuine delivery remains disabled.
+
+The [Supabase pricing table](https://supabase.com/pricing) lists 500,000 included Free Edge invocations. At 20 protected image requests per active person per day for 30 days, five people use 3,000 (0.6%), ten use 6,000 (1.2%) and 500 use 300,000 (60%). At 40 per day the latter uses 600,000 (120%). These are scenarios before uploads, retries, other functions and projects. Check actual shared usage and egress weekly, pause expansion at 70% projected use and investigate before raising any limit. Preserve permission checks on every retrieval.

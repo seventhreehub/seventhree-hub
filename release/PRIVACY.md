@@ -36,3 +36,11 @@ SevenThree Hub is testing a Cycle Speedway app with invited adults. Use fictiona
 Before sending, add controller identity, bases and recipients, retention, transfers, the reviewed rights and safeguarding wording and live policy links. Correct the current claims about suggested addresses, block scope, deletion exceptions, third-party services, possible advertising, and sporting retention. This summary cannot replace the full notice.
 
 [Apple privacy details](https://developer.apple.com/app-store/app-privacy-details/) · [Play Data safety](https://support.google.com/googleplay/android-developer/answer/10787469) · [Play deletion](https://support.google.com/googleplay/android-developer/answer/13327111) · [ICO Children's Code](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/childrens-information/childrens-code-guidance-and-resources/age-appropriate-design-a-code-of-practice-for-online-services/)
+
+### Additional provider wording for approval before distribution
+
+When you choose to play an enabled YouTube video, the app opens a privacy-enhanced YouTube player. Google may receive network, device and viewing information and may show advertising. Instagram opens externally in this candidate. Following external links takes you to another provider whose privacy and cookie choices apply. Withdrawing a link cannot recall previously downloaded copies.
+
+D3 remains open. Public scores and competition entries can contain sporting names even where an export uses numbered riders. An adult registration gate does not establish a rider's age. Decide whether names must be withheld, pseudonymised or supported by explicit publication evidence. Test anonymous database reads, RPCs, downloads and exports before approval.
+
+For legacy erasure, record the request date and reviewer, restrict access, reconcile each attachment against the sporting record, agree a redaction or lawful retention basis, detach identity where approved and confirm erasure to the requester. Assign the response deadline and escalation owner before rollout. Do not automate purge while subject access, safeguarding holds and retention remain undecided.

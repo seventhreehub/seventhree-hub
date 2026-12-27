@@ -58,6 +58,14 @@ PRs 26, 27 and 29 are integrated. Treat 23–25 and 28 as historical, superseded
 
 9701c65 adds guards before resolving deep links and notification targets, restricts privileged review and media paths and keeps moderation withdrawal available. The local SQL contract passed after this revision. Hosted testing of this final delta is open. See the [security findings](SECURITY.md) for the independently established issues.
 
-[SH-01 through SH-29](SH-register.csv) awaits the third review text. Triage SH-01, SH-05, SH-02 and SH-04 first. Preserve the original wording on receipt. For each row trace the affected source, reproduce with synthetic inputs, record changed paths and evidence including negative controls and record any remaining gate. Do not infer numbering from earlier B findings or equate test coverage with closure.
+[SH-01 through SH-29](SH-register.csv) records verification, files, tests and restrictions. The first four rows follow the requested priority. Earlier evidence above is retained as a checkpoint.
 
 Run `python3 scripts/export-review.py HEAD /tmp/new-review-directory` for a clean committed snapshot and separate UTF-8 root review copy. Check the full commit in both manifests. Keep the app entry point intact in the build. The line-range pieces are for review only.
+
+### Third review checkpoint
+
+9475789 and 55194da incorporate the audit, sharing, external provider, session, journal, address lookup and notification changes. 141 tests passed after the initial local subprocess restriction was resolved by running in the permitted test environment. Changed JS lint passed. Both PGlite rehearsals passed, including all seven surface gates, trigger rollback, session denial, journal capacity and preservation of official results. The hosted database was inspected read-only for audit grants and columns. The combined write rehearsal confirmation expired. Do not describe this as a staged update.
+
+[Checks](https://github.com/seventhreehub/seventhree-hub/actions/runs/52139808785) and [internal Android](https://github.com/seventhreehub/seventhree-hub/actions/runs/52139808728) succeeded. SHA-256 of the 55194da APK matches the runner, 0aed12c40907c34837892f3b9d8022acee9a316b140408a5da0ec51710de4192. Installation, native behaviour and signed release acceptance remain open. Do not test administrative writes until server audit is staged.
+
+External links always ask before opening a report. The internal roadmap is hidden unless EXPO_PUBLIC_INTERNAL_ROADMAP is 1. Leave unset. Instagram is external only. The earlier browser images precede these changes. The test APK still uses draft notice text. The additional privacy worksheet needs approval before integration.
