@@ -21,7 +21,7 @@ const phase3 = {
 function setupClient(env) {
   const modules = {
     'react-native-url-polyfill/auto': {},
-    '@react-native-async-storage/async-storage': {},
+    './src/safety/mobileAuth': {mobileAuth: () => ({})},
     '@supabase/supabase-js': { createClient: (url, key) => ({ url, key }) },
   };
   const exports = {};

@@ -1,5 +1,5 @@
 import 'react-native-url-polyfill/auto';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { mobileAuth } from './src/safety/mobileAuth';
 import { createClient } from '@supabase/supabase-js';
 
 const phase3Origin = 'https://djinsuxoqmbuxorfiqzd.supabase.co';
@@ -15,10 +15,11 @@ if (configuredOrigin.replace(/\/$/, '') !== phase3Origin || !/^sb_publishable_[A
 }
 
 const authStorageKey = 'sth-acceptance-20261211';
+const sessionStorage = mobileAuth(authStorageKey);
 
 export const supabase = createClient(phase3Origin, publishableKey, {
   auth: {
-    storage: AsyncStorage,
+    storage: sessionStorage,
     storageKey: authStorageKey,
     autoRefreshToken: true,
     persistSession: true,
@@ -29,7 +30,7 @@ export const supabase = createClient(phase3Origin, publishableKey, {
 // This copy is used only to identify an offline scoring session when Auth
 // cannot refresh. The server still verifies every protected operation.
 export async function readStoredScoringSession() {
-  try { return JSON.parse(await AsyncStorage.getItem(authStorageKey)); }
+  try { return JSON.parse(await sessionStorage.getItem(authStorageKey)); }
   catch { return null; }
 }
 
