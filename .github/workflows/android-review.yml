@@ -66,6 +66,8 @@ jobs:
           NODE_ENV: production
         run: |
           node scripts/check-eas-test-backend.cjs
+          # Reject a stale key or a key for any other project before compiling.
+          curl --fail --silent --show-error --retry 2 -o /dev/null -H "apikey: $EXPO_PUBLIC_PHASE3_SUPABASE_ANON_KEY" "$EXPO_PUBLIC_PHASE3_SUPABASE_URL/auth/v1/settings"
           ./node_modules/.bin/expo prebuild --platform android --no-install
           grep -q 'com.seventhreehub.review' android/app/build.gradle
           # Replace only the newly generated template keystore on this ephemeral runner.
@@ -101,6 +103,8 @@ jobs:
           apk=app/build/outputs/apk/release/app-release.apk
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$tools/apksigner" verify "$apk"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging"
+          grep "^package: name='com.seventhreehub.review'" "$RUNNER_TEMP/badging"
           sha256sum "$apk"
           openssl cms -encrypt -binary -aes-256-cbc -outform DER -in "$apk" -out "$RUNNER_TEMP/review.cms" ../release/android-review.pem
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
