@@ -41,3 +41,25 @@ All inspected ordinary public-schema tables had RLS enabled. This alone cannot p
 - Leaked-password protection is flagged off. No paid upgrade. Verify current password strength, email verification, recovery throttles and abuse monitoring before expansion. Do not claim compromised-password screening.
 
 Isolated guest REST check with zero returned rows requested the launcher's club_id and app's club_id,full_name,roles projections. Both returned HTTP 200. A request for user_id returned HTTP 401. No names or IDs were collected.
+
+## 27 December 2026 · v1 branch findings
+
+| Finding | Disposition | Residual review |
+| --- | --- | --- |
+| B1 high, switches | Confirmed missing surface checks. Candidate migration 49 makes both policies restrictive for all ordinary operations across seven tables. Read and write checks also apply to admins operating as authenticated clients. The client requires explicit adult and enabled flags. | Hosted rehearsal rolled back. Apply only after approval. Recheck definer functions, service role, moderator access and legacy links separately. |
+| Junior access | Existing admission band already fails closed for juniors while disabled. Additional database constraint prevents activation in 1.0. Registration has adult declaration only. | Self-declaration alone cannot establish age. Verify invitations, age disputes, applicable minimum ages and personal review. |
+| B2 high, environments | Acceptance functions and client were deliberately isolated and could not be promoted unchanged. Offline overlay preparation and canonical mappings in CUTOVER.md. | Keep real notification dispatch blocked. A reviewed production build and rehearsal are still required. |
+| B3 high, disclosures | The prior public-photo and junior wording conflicted with intended access. Revised legal.js is draft text only. | Controller, publisher, Federation role, territories, lawful bases, transfers, retention, complaints and store disclosures need review. |
+| Auth persistence | Plain AsyncStorage replaced by authenticated encryption with a device-only SecureStore key and per-slot associated data. Legacy unsealed values invalidated on read. Offline scoring reads the same session store. | Test upgrade, reauthentication, sign-out while locked, reinstall and local deletion. Revocation must be verified on reconnect. An offline phone cannot discover a new suspension immediately. |
+| Media / account deletion | Legacy fixture references block deletion intentionally to prevent silent loss. Keep manual redaction and review paths. Routine cleanup stops on folders, failed deletes or unchanged batches. A failed upload can leave unfinalised private bytes. | Reconcile each bucket against reservations and official references with access paused. Never delete on an ambiguous timeout. Obtain a retention decision and preserve sporting records. No production cleanup authorised. |
+| Notification input | Body validation already rejected null and arrays. Defensive clipping and token extraction now tolerate null values. Seller comment claims use caller RLS and the Marketplace flag. | No new recipient or reply subscription. Check opt-ins, blocks, age, quotas, deduplication and denial on real deployment candidate with simulated delivery. |
+| Dependency audit | 37 moderate baseline entries, 3 remaining with the candidate lock, zero high or critical. The remaining dependency path is Expo, fingerprint and minimatch. Two upstream advisories are discussed above. | No evidence of a member-controlled glob reaching fingerprint. Restrict build inputs and monitor compatible patches. Avoid unrelated forced upgrades. |
+
+### Security review before promotion
+
+- [ ] Retest invitation replay, closed registration, missing or disputed age, suspended and banned sessions. Verify no protected data persists after account switch, foregrounding or deletion.
+- [ ] Verify grant and role revocation with stale JWTs across unrelated clubs. Confirm roster, application history, moderation confidentiality, conflicts and appeal authority.
+- [ ] Check every switch independently by PostgREST, RPC, Storage and Edge. Include privileged reads, background refresh, cached signed links, inactive sessions and hidden media. Test moderator cleanup without ordinary access.
+- [ ] Verify missing, oversized, malformed and metadata-bearing files, inspected JPEG bytes, withdrawal and denial after revocation. Confirm both orphan directions and account deletion interrupted before and after login removal.
+- [ ] Confirm signed-device key storage, protected offline drafts and draft conflict resolution. Check notification privacy, blocked recipients, replay and no outbound delivery.
+- [ ] Reassess link redirects and WebViews, existing throttles, service logs, database grants, advisor warnings and deployment secrets independently. Review of selected flows here is not a penetration test or full policy certification.

@@ -1,5 +1,7 @@
 # Integrated signed-device acceptance
 
+**27 December · no device pass for this branch.** The ARM64 review APK uses `com.seventhreehub.review` and a separate scheme. It cannot verify production deep-link association or remote delivery. The package named below applies to normal internal profiles. Follow the branch delta at the end alongside the existing steps.
+
 This combined round supersedes the mobile checklists in CLUB_ADMINISTRATION and MOBILE_QUALITY. Use the [build and beta gates](MOBILE_INTEGRATION.md). Run once on signed iOS and Android, using the exact release candidate and synthetic Phase 3 data. Record the Git commit, EAS build ID, OS, device, result and issue reference. Keep names, login details, verification codes, case material and tokens out of screenshots and feedback.
 
 ## Prepare the test round
@@ -64,3 +66,11 @@ Run only against the isolated project with fictional adult accounts. Keep a real
 - iPhone: take a normal HEIC/HEIF camera photo (and a rotated image if available), select from Photos and repeat the same checks. Verify conversion to baseline JPEG, no EXIF/GPS in server response, orientation, approved read, withdrawal, no public fallback and deletion. If any native encoder outputs progressive JPEG or the app fails server validation, block photo activation until corrected.
 
 Also test Featured image resizing and privileged club-logo upload separately; these are distinct media paths, not proof of reviewed-photo encoding. Keep photo uploads disabled in production until both devices pass and moderation cover is approved.
+
+## Branch delta · integrate into the corresponding steps above
+
+1. On an internal ARM64 Android phone check the APK hash, package and build identity. Temporarily permit installation from the chosen source, then turn that permission off. Provision SevenThree Test locally with the Phase 3 publishable key only. Never share the key in feedback. Use a fresh synthetic adult. Different temporary signatures may require reinstalling, so reconcile outstanding drafts first. Check upgrade separately with matching signing identities on each platform.
+2. Confirm legacy unencrypted sessions require login. Test offline restart, biometric or device lock interruption where applicable, sign-out, suspension on reconnect and account switch. No stale avatar, photo, draft or previous account data should be available to a different account.
+3. With features closed, try a saved link and simulated notification on cold and warm start, then disable during viewing in a disposable test. Expect no protected content or writes. Repeat with enabled eligible access. Confirm adult and moderator distinctions and junior denial. Test app links and remote push only under separate signed-test approval.
+4. Use VoiceOver and TalkBack, largest text, both themes and reduced motion. Check tab focus, request expansion, Home shortcut, schedule, keyboard clearance, return offset, edge swipe, Android Back and haptic preference. Interrupt a save and verify the retained draft before retry.
+5. Grant and deny camera and library access. Use a synthetic photographed sheet and listing. Verify legibility, orientation, slow loading, timeout, retry, backgrounding, removal and immediate subsequent access denial. Exercise protected attachment review on deletion. Confirm moderation and sporting records survive.

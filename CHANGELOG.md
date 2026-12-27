@@ -1,5 +1,9 @@
 # SevenThree Hub development changelog
 
+## Unmerged 1.0.0 branch · 27 December 2026
+
+Mobile interaction and release security work on `release/mobile-interaction-security`. Includes restricted entry checks, session encryption, authenticated JPEG handling, explicit moderator queue access, screen return behaviour and an isolated Android review build. See [scope and evidence](release/OVERHAUL.md).
+
 PR 29 • Consolidated mobile visual refinements and My Hub, isolated timing series by method and context, clarified linked statistics, added map visit entry and tested the optional platform-neutral live adapter. See [acceptance evidence](release/MY_HUB.md).
 
 ## Android acceptance update · 13 December 2026

@@ -1,5 +1,10 @@
 # Owner decisions · controlled beta
 
+## Mobile branch review · 27 December
+
+- Supply the independent SH-01 to SH-29 source wording. The numbered intake is open. Review launch territories, the separate community, Marketplace and photo decisions, independent moderation cover and the draft legal text. Keep junior access disabled.
+- Review the proposed [change controls](release/CUTOVER.md) and [ordered phone checks](release/SIGNED_DEVICE_ACCEPTANCE.md). Access to the production inventory and a separately approved recovery rehearsal are prerequisites. No authorisation to merge, change production, spend or distribute follows from this review.
+
 1.0.0 • Approve the [proposed privacy and retention policy](release/MY_HUB_PRIVACY_REVIEW.md), confirm signing, complete the consolidated Phase 3 device round and decide on controlled production beta separately. Leave both native score channels disabled until individually approved.
 
 ## Android acceptance update · 13 December 2026

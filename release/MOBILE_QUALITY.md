@@ -1,5 +1,7 @@
 # Mobile usability, accessibility and performance handover
 
+**Current branch addendum** — [Interaction decisions and evidence](OVERHAUL.md). The earlier PR references and acceptance counts below are historical.
+
 Baseline `89caf19b4cf71e0f60e3b2fc111c554e3e6e3ab0` from draft PR #23. Development is on `feature/mobile-usability-accessibility`, separate from the existing release and club administration drafts. The charcoal and orange palette, primary navigation, layout conventions and safeguarding rules remain in place. This change requires no migration, dependency or native build.
 
 ## Screen review and changes

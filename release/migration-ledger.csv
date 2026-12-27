@@ -42,6 +42,12 @@ local_version,isolated_version,migration,status
 20261212200100,20261212214752,ordinary_website_links,name only
 20261212222000,20261212233359,marketplace_block_privacy,name only
 20261212234000,20261212234530,minimise_public_officers,name only
+20261213150000,20261219160109,controlled_access,name only
+20261218140000,20261219160121,match_write_reliability,name only
+20261219112355,20261219160129,club_administration_workflow,name only
+20261220170000,,my_hub,function present without named ledger entry
+20261220171000,,live_preview,function present without named ledger entry
+20261224180000,,mobile_surface_gates,branch only
 ,20261202213203,phase3_test_schema_baseline,isolated only
 ,20261204092733,tighten_public_photo_uploads,isolated only
 ,20261204092812,consolidate_announcement_and_marketplace_policies,isolated only

@@ -1,5 +1,7 @@
 # Privacy review and draft disclosure worksheet
 
+**27 December · approval pending.** Review the branch's legal.js with Danny, the controller and relevant Federation representatives. Reconcile the 18+ policy, controlled admission, photos and official attachment audiences, bans, deletion and manual retention exceptions, confidential case handling, the My Hub journal, local encrypted session and draft data, international transfers and processor disclosures. Confirm rights contact, lawful bases and exact retention or review periods before issue. The review APK stores only its extra Phase 3 configuration in SecureStore alongside the regular device key material. No hosted legal pages changed.
+
 **Current direction, 13 December** · [Controlled production beta](CONTROLLED_BETA.md) and [safety drafts](CONTROLLED_SAFETY.md) supersede conflicting earlier instructions below. [Evidence and open gates](CONTROLLED_EVIDENCE.md). No distribution.
 
 **Review required before invitation.** Draft for the controller, not a published notice or legal certification. The in-app legal.js and repository privacy page predate the latest workflows. Identify the actual controller, address, privacy contact and any joint responsibilities independently of publisher and CSF sponsorship. Keep the existing public support inbox. Verify processor terms, regions, transfers, subprocessors and incident contacts. Do not promise UK/EU-only processing without evidence.
