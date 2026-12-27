@@ -12,6 +12,11 @@ begin
   set local role authenticated;
   insert into public.marketplace_listings(id,seller_id,title,price,condition,description)
     values(listing,a,'Synthetic fixture',12,'Used','Rollback only');
+  if exists(select from public.listing_covers(array[listing])) then raise exception 'Unexpected cover'; end if;
+  begin
+   update public.marketplace_listings set image_urls=array['https://example.invalid/unreviewed.jpg'] where id=listing;
+   raise exception 'Unexpected legacy image';
+  exception when insufficient_privilege then null; end;
   reset role;
   update app_private.admission set marketplace=false;
   if not app_private.surface_enabled('community') or app_private.surface_enabled('marketplace') then raise exception 'Independent switches'; end if;

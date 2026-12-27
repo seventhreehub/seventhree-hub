@@ -11,7 +11,7 @@ function Photo(props){
  const {asset,caseTicket,official}=props;
  return <PhotoAttempt key={JSON.stringify([asset,caseTicket,official,attempt])} {...props} retry={()=>retry(n=>n+1)}/>;
 }
-function PhotoAttempt({retry,avatar,asset,review,reason,refresh,report,official=false,caseTicket}){
+function PhotoAttempt({cover,retry,avatar,asset,review,reason,refresh,report,official=false,caseTicket}){
  const {styles}=useTheme();
  const [source,setSource]=useState(undefined);
  const [zoom,setZoom]=useState(null);
@@ -33,6 +33,10 @@ function PhotoAttempt({retry,avatar,asset,review,reason,refresh,report,official=
   const timer=setTimeout(()=>{active=false;setSource(null);},60000);
   return ()=>{active=false;clearTimeout(timer);};
  },[asset,official,caseTicket]);
+ if(cover)return source?<Image source={{uri:source}} accessible={false} resizeMethod="resize" style={styles.marketplaceCardImage}/>:
+  <View style={[styles.marketplaceCardImage,{justifyContent:'center',alignItems:'center'}]}>
+   <Text style={styles.cardSub}>{source===undefined?'Loading photo…':'Preview unavailable'}</Text>
+  </View>;
  if(avatar)return source?<Image source={{uri:source}} accessibilityLabel="Your profile photograph" style={{width:64,height:64,borderRadius:32}}/>:null;
  async function decide(approve){
   const {error}=await supabase.rpc('moderate_media',{asset,approve,reason_text:(reason||'').trim()});
@@ -215,4 +219,33 @@ export function OfficialFixturePhotos({fixture,canManage,editing,resultKey}){
    </>}
   </React.Fragment>)}
  </View>;
+}
+
+
+// One bounded metadata read per visible page. Only mounted covers fetch image bytes.
+export function useListingCovers(rows,revision,limit,enabled){
+ const ids=enabled?rows.slice(0,limit).map(item=>item.id).join(','):'';
+ const [result,setResult]=useState(null);
+ useEffect(()=>{
+  if(!ids)return;
+  let active=true;
+  const timer=setTimeout(async()=>{
+   const keys=ids.split(',');
+   const covers={};
+   try {
+    for(let i=0;active&&i<keys.length;i+=16){
+     const {data,error}=await supabase.rpc('listing_covers',{listing_ids:keys.slice(i,i+16)});
+     if(error)break;
+     for(const row of data||[])covers[row.listing_id]=row.asset;
+    }
+   }catch{ /* The listing remains usable offline. */ }
+   if(active)setResult({ids,revision,covers});
+  },180);
+  return ()=>{active=false;clearTimeout(timer);};
+ },[ids,revision]);
+ return ids&&result?.ids===ids&&result.revision===revision?result.covers:{};
+}
+
+export function ListingCover({asset}){
+ return <Photo cover asset={asset}/>;
 }

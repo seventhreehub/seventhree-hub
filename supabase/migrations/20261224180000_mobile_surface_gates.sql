@@ -49,4 +49,26 @@ returns boolean language sql stable security definer set search_path='' as $$
     else app_private.my_band()='adult' or exists(select from public.junior_discussion(c.id,t.id) j where j.id=p.id) end))
   else false end
 $$;
+-- A page of authorised asset IDs, never direct object URLs. Edge rechecks every byte request.
+create function public.listing_covers(listing_ids uuid[])
+returns table(listing_id uuid, asset uuid) language sql stable security definer set search_path='' as $$
+ select distinct on (m.subject) m.subject,m.id from app_private.media m
+ where cardinality(listing_ids) between 1 and 16 and m.kind='listing' and m.subject=any(listing_ids)
+   and app_private.surface_enabled('marketplace') and app_private.media_readable(m,false)
+ order by m.subject,m.rights_at desc,m.id
+$$;
+revoke all on function public.listing_covers(uuid[]) from public,anon;
+grant execute on function public.listing_covers(uuid[]) to authenticated;
+
+-- Preserve older references but prohibit attaching unreviewed remote URLs.
+create function app_private.lock_listing_photos() returns trigger language plpgsql set search_path='' as $$
+begin
+ if (case when tg_op='INSERT' then coalesce(cardinality(new.image_urls),0)>0
+     else new.image_urls is distinct from old.image_urls end)
+ then raise exception 'Use reviewed photos' using errcode='42501'; end if;
+ return new;
+end $$;
+revoke all on function app_private.lock_listing_photos() from public,anon,authenticated;
+create trigger reviewed_listing_photos before insert or update of image_urls on public.marketplace_listings
+ for each row execute function app_private.lock_listing_photos();
 commit;

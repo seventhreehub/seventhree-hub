@@ -65,3 +65,13 @@ test('cutover review overlays cannot replace push and separate account and draft
   for (const path of ['App.js', 'src/safety/Access.js'])
     assert.match(files[path], /invoke\('delete-account'/);
 });
+test('marketplace never mounts seller URL arrays and page size matches bounded cover RPC',async()=>{
+ const app=read('App.js');
+ assert(!app.includes('.image_urls'));
+ assert(app.includes('access.photos && clubId'));
+ const {marketplacePageSize}=await import('../src/mobileQuality.mjs');
+ assert.equal(marketplacePageSize,16);
+ const sql=read('supabase/migrations/20261224180000_mobile_surface_gates.sql');
+ assert(sql.includes('and app_private.media_readable(m,false)'));
+ assert(sql.includes('before insert or update of image_urls'));
+});

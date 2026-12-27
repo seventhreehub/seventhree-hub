@@ -8,7 +8,7 @@ import {authorDirectory,createLatestReads,marketplacePageSize,minimumTouchTarget
 import {randomUUID} from 'expo-crypto';
 import {boundedMatchRequest,captureMatchRevisions,matchHasScore} from './matchEdits.mjs';
 import {MatchScoreEditor} from './src/scoring/MatchScoreEditor';
-import Media, { OfficialFixturePhotos, ReplyMedia } from './src/safety/Media';
+import Media, { useListingCovers, ListingCover, OfficialFixturePhotos, ReplyMedia } from './src/safety/Media';
 import Support, {contactSupport} from './src/safety/Support';
 import {Gate,Registration,CaseReview,CaseReceipts,AccountReview,PrivateLookup,JuniorSpace} from './src/safety/Access';
 import React, { useState, useEffect, useEffectEvent, useMemo, useRef } from 'react';
@@ -149,18 +149,6 @@ function ListFeedback({state,label,empty,onRetry}){
       {['58%','94%','72%'].map(width=><View key={width} style={{height:12,width,borderRadius:4,backgroundColor:BRAND.border}}/>)}
     </View>
     <Text style={styles.cardSub}>Loading {label.toLowerCase()}…</Text>
-  </View>;
-}
-
-function MarketplacePreview({uri}){
-  const {styles,BRAND}=useTheme();
-  const [failed,setFailed]=useState(null);
-  if(uri&&failed!==uri)return <Image accessible={false} source={{uri}} resizeMethod="resize"
-    style={styles.marketplaceCardImage} onError={()=>setFailed(uri)}/>;
-  return <View accessible={false} style={{minHeight:108,backgroundColor:BRAND.surfaceElevated,borderRadius:16,
-    marginBottom:10,alignItems:'center',justifyContent:'center',padding:10}}>
-    <HubIcon name="market" color={BRAND.muted} size={30}/>
-    <Text style={styles.cardSub}>{uri?'Preview unavailable':'No listing photos'}</Text>
   </View>;
 }
 
@@ -448,7 +436,7 @@ function MainApp({ sharedContent,access }) {
   const [rawListings, setListings] = useState([]);
   const blockListRevision = useRef(0);
   const [blockedUserIds, setBlockedUserIds] = useState([]);
-  const listings = rawListings.filter((l) => !blockedUserIds.includes(l.seller_id));
+  const listings = useMemo(()=>rawListings.filter((l) => !blockedUserIds.includes(l.seller_id)),[rawListings,blockedUserIds]);
   const [marketplaceFilter, setMarketplaceFilter] = useState('available');
   const [marketplaceSearch, setMarketplaceSearch] = useState('');
   const [marketplaceLimit,setMarketplaceLimit]=useState(marketplacePageSize);
@@ -2916,7 +2904,9 @@ function MainApp({ sharedContent,access }) {
       return;
     }
     const clubId = channel.scope === 'club' ? channel.club_id : null;
-    const resolved = await resolveDiscussionPhotos(data || [], clubId, supabase.storage);
+    const resolved = access.photos && clubId
+      ? await resolveDiscussionPhotos(data || [], clubId, supabase.storage)
+      : (data||[]).map(row=>({...row,image_url:null}));
     if (!current()) return;
     setPosts(resolved);
     setPostsRead('ready');
@@ -3631,6 +3621,8 @@ function MainApp({ sharedContent,access }) {
 
   const filteredListings=useMemo(()=>filterMarketplace(listings,marketplaceFilter,marketplaceSearch),
     [listings,marketplaceFilter,marketplaceSearch]);
+  const listingCovers=useListingCovers(filteredListings,rawListings,marketplaceLimit,
+    activeSection==='marketplace'&&marketOpen&&access.photos&&!selectedListing);
 
   const myClubIds = userClubMemberships.filter((m) => m.status === 'approved').map((m) => m.club_id);
   const myNotifiedEvents = clubEvents.filter(
@@ -5293,11 +5285,11 @@ function MainApp({ sharedContent,access }) {
                     </Text>
                   </View>
                 ) : (
-                  upcomingMonthGroups.map((group) => (
+                  upcomingMonthGroups.map((group,index) => (
                     <View key={group.monthLabel} style={{ marginBottom: 14 }}>
-                      <MonthHeader label={group.monthLabel} count={group.cards.length} expanded={!!expandedMonths['upcoming:'+group.monthLabel]} reduceMotion={reduceMotion} hapticsEnabled={hapticsEnabled}
-                        onPress={()=>setExpandedMonths(prev=>({...prev,['upcoming:'+group.monthLabel]:!prev['upcoming:'+group.monthLabel]}))}/>
-                      {expandedMonths['upcoming:'+group.monthLabel]&&group.cards.map(({fixture:m, championship})=> championship ? (
+                      <MonthHeader label={group.monthLabel} count={group.cards.length} expanded={expandedMonths['upcoming:'+group.monthLabel]??(index===0)} reduceMotion={reduceMotion} hapticsEnabled={hapticsEnabled}
+                        onPress={()=>setExpandedMonths(prev=>({...prev,['upcoming:'+group.monthLabel]:!(prev['upcoming:'+group.monthLabel]??(index===0))}))}/>
+                      {(expandedMonths['upcoming:'+group.monthLabel]??(index===0))&&group.cards.map(({fixture:m, championship})=> championship ? (
                         <ChampionshipCard key={'championship:'+championship.id} edition={championship} meetings={championshipIndex.meetings}
                           events={allMatchEvents} open={openChampionship} styles={styles}/>
                       ) : (
@@ -6023,21 +6015,21 @@ function MainApp({ sharedContent,access }) {
                   marketplaceFilter==='sold'?'No sold listings.':marketplaceFilter==='available'?'Nothing is listed for sale.':'No Marketplace listings yet.'}
                 onRetry={fetchMarketplaceListings}/>}
               {filteredListings.slice(0,marketplaceLimit).map(item=>{
-                const photos=item.image_urls||[];
+                const cover=listingCovers[item.id];
                 const seller=getAuthorInfo(item.seller_id);
                 const isOwner=activeUserId===item.seller_id||isGlobalAdmin;
                 return <View key={item.id} style={styles.card}>
                   <TouchableOpacity accessibilityRole="button"
                     accessibilityLabel={[item.title,item.price,item.is_sold?'Sold':'For sale','Seller '+seller.name].filter(Boolean).join(', ')}
                     accessibilityHint="Opens listing details" onPress={()=>openListingDetail(item)} activeOpacity={0.82}>
-                    <MarketplacePreview uri={photos[0]}/>
+                    {cover&&<ListingCover asset={cover}/>}
                     <View style={[styles.rowBetween,{flexWrap:'wrap',gap:8}]}>
                       <View style={styles.priceBadge}><Text style={styles.priceBadgeText}>{item.price}</Text></View>
                       {item.is_sold?<View style={styles.soldBadge}><Text style={styles.soldBadgeText}>SOLD</Text></View>:
                         <Text style={styles.cardTag}>{item.condition?.toUpperCase()}</Text>}
                     </View>
                     <Text style={[styles.cardTitle,{marginTop:4,marginBottom:6,fontSize:19}]}>{item.title}</Text>
-                    {photos.length>1&&<Text style={styles.cardSub}>{photos.length} photos in listing details</Text>}
+
                     <Text style={styles.cardSub} numberOfLines={fontScale>1.25?undefined:2}>{item.description}</Text>
                     <View style={[styles.rowBetween,{flexWrap:'wrap',gap:8,marginTop:8}]}>
                       <Text style={styles.cardSub}>Seller · {seller.name}</Text>
@@ -6104,18 +6096,6 @@ function MainApp({ sharedContent,access }) {
                 <Text style={[styles.sectionTitle, { marginTop: 10, marginBottom: 6 }]}>
                   {selectedListing.title}
                 </Text>
-                {(selectedListing.image_urls || []).length > 0 && (
-                  <ScrollView horizontal showsHorizontalScrollIndicator={selectedListing.image_urls.length>1} style={{ marginVertical: 10 }}>
-                    {selectedListing.image_urls.map((url, idx) => (
-                      <Image
-                        key={`${url}-${idx}`}
-                        source={{ uri: url }}
-                        accessibilityLabel={selectedListing.title+', photo '+(idx+1)+' of '+selectedListing.image_urls.length}
-                        style={[styles.marketplaceDetailImage,{width:Math.min(width-72,600),marginRight:10}]}
-                      />
-                    ))}
-                  </ScrollView>
-                )}
                 <Text style={[styles.postBody, { marginTop: 8 }]}>{selectedListing.description}</Text>
                 {access.photos&&<Media key={selectedListing.id} purpose="listing" subject={selectedListing.id} upload={selectedListing.seller_id===activeUserId}/>}
 
