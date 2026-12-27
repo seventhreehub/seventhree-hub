@@ -1,0 +1,96 @@
+name: Private Android review
+on:
+  push:
+    paths: ['.github/workflows/android-review.yml', 'release/android-review.pem']
+    branches: [release/mobile-interaction-security]
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    name: ${{ github.ref_name }} Android review
+    if: github.repository == 'seventhreehub/seventhree-hub' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      EXPO_NO_DOTENV: '1'
+      EXPO_NO_TELEMETRY: '1'
+      MAESTRO_CLI_NO_ANALYTICS: '1'
+      EXPO_PUBLIC_PHASE3_TEST: '1'
+      SEVENTHREE_TEST_SUPABASE_REF: djinsuxoqmbuxorfiqzd
+      EXPO_PUBLIC_PHASE3_SUPABASE_URL: https://djinsuxoqmbuxorfiqzd.supabase.co
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Verify release tests and toolchain
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          npm ci
+          npm test
+      - name: Select isolated publishable key
+        env:
+          KEY: ${{ secrets.PHASE3_PUBLISHABLE_KEY }}
+          QA_INPUT: ${{ secrets.ANDROID_PHASE3_QA }}
+        run: |
+          if [[ -z "$KEY" && -n "$QA_INPUT" ]]; then
+            KEY=$(python -c 'import os,json,base64; print(json.loads(base64.b64decode(os.environ["QA_INPUT"]))["key"])')
+          fi
+          [[ "$KEY" =~ ^sb_publishable_[a-zA-Z0-9_-]+$ ]] || { echo "Missing Phase 3 publishable key"; exit 1; }
+          echo "::add-mask::$KEY"
+          echo "EXPO_PUBLIC_PHASE3_SUPABASE_ANON_KEY=$KEY" >> "$GITHUB_ENV"
+      - name: Build private ARM64 APK
+        env:
+          SEVENTHREE_REVIEW_APK: '1'
+          EAS_BUILD_PROFILE: phase3-android-smoke
+          EAS_BUILD_PLATFORM: android
+          NODE_ENV: production
+        run: |
+          node scripts/check-eas-test-backend.cjs
+          ./node_modules/.bin/expo prebuild --platform android --no-install
+          grep -q 'com.seventhreehub.review' android/app/build.gradle
+          # Replace only the newly generated template keystore on this ephemeral runner.
+          keytool -genkeypair -keystore "$RUNNER_TEMP/ephemeral.jks" -storepass android -keypass android -alias androiddebugkey -dname CN=Testing -keyalg RSA -keysize 3072 -validity 90
+          cp "$RUNNER_TEMP/ephemeral.jks" android/app/debug.keystore
+          # Use Google's Central mirror on shared runners. Preserve Google and plugin repositories.
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/central.gradle <<'GRADLE'
+          def mirror = { repos ->
+              repos.all { repo ->
+                  if (repo instanceof org.gradle.api.artifacts.repositories.MavenArtifactRepository &&
+                      repo.url.host == 'repo.maven.apache.org') {
+                      repo.setUrl('https://maven-central.storage-download.googleapis.com/maven2/')
+                  }
+              }
+          }
+          beforeSettings { s ->
+              s.pluginManagement.repositories.maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+              s.pluginManagement.repositories.google()
+              s.pluginManagement.repositories.gradlePluginPortal()
+              mirror(s.pluginManagement.repositories)
+              mirror(s.dependencyResolutionManagement.repositories)
+          }
+          beforeProject { p ->
+              p.buildscript.repositories.maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+              mirror(p.buildscript.repositories)
+              mirror(p.repositories)
+          }
+          GRADLE
+          curl -sSL -o /dev/null -w "Central response %{http_code}\n" https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/jvm/org.jetbrains.kotlin.jvm.gradle.plugin/2.2.0/org.jetbrains.kotlin.jvm.gradle.plugin-2.2.0.pom
+          cd android
+          ./gradlew -Porg.gradle.java.installations.auto-download=false --no-daemon --max-workers=2 :app:assembleRelease -PreactNativeArchitectures=arm64-v8a
+          apk=app/build/outputs/apk/release/app-release.apk
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify "$apk"
+          sha256sum "$apk"
+          openssl cms -encrypt -binary -aes-256-cbc -outform DER -in "$apk" -out "$RUNNER_TEMP/review.cms" ../release/android-review.pem
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: encrypted-review
+          path: ${{ runner.temp }}/review.cms
+          if-no-files-found: error
+          retention-days: 1

@@ -75,3 +75,17 @@ test('marketplace never mounts seller URL arrays and page size matches bounded c
  assert(sql.includes('and app_private.media_readable(m,false)'));
  assert(sql.includes('before insert or update of image_urls'));
 });
+test('review APK fails closed and uses a distinct app id and scheme',()=>{
+ const review=require('../app.config.js');
+ const original=process.env;
+ try{
+  process.env={SEVENTHREE_REVIEW_APK:'1'};
+  assert.throws(()=>review({config:{}}),/isolated/);
+  Object.assign(process.env,{EXPO_PUBLIC_PHASE3_TEST:'1',EXPO_PUBLIC_PHASE3_SUPABASE_URL:'https://djinsuxoqmbuxorfiqzd.supabase.co'});
+  const result=review({config:{android:{}}});
+  assert.equal(result.android.package,'com.seventhreehub.review');
+  assert.equal(result.updates.enabled,false);
+  process.env.EXPO_PUBLIC_SUPABASE_URL='https://example.invalid';
+  assert.throws(()=>review({config:{}}),/isolated/);
+ }finally{process.env=original;}
+});
