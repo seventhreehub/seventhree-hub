@@ -139,3 +139,9 @@ test('private Android workflow provisions on device and never receives GitHub cr
  assert(setup.indexOf('if (ready)')<setup.indexOf("require('../App')"));
  assert(setup.includes('if (!valid(value))'));
 });
+
+test('Expo 58 review build retains the compatible native Worklets API pair', () => {
+  const deps = require('../package-lock.json').packages;
+  assert.equal(deps['node_modules/react-native-reanimated'].peerDependencies['react-native-worklets'], '0.14.x');
+  assert.match(deps['node_modules/react-native-worklets'].version, /^0\.14\./);
+});
