@@ -32,13 +32,28 @@ jobs:
           echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
           npm ci
           npm test
+      - name: Generate one-run encryption key
+        run: |
+          umask 077
+          openssl genrsa -out "$RUNNER_TEMP/unseal" 3072
+          openssl rsa -in "$RUNNER_TEMP/unseal" -pubout -out "$RUNNER_TEMP/android.pub"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: android-public-key
+          path: ${{ runner.temp }}/android.pub
+          retention-days: 1
       - name: Select isolated publishable key
         env:
           KEY: ${{ secrets.PHASE3_PUBLISHABLE_KEY }}
-          QA_INPUT: ${{ secrets.ANDROID_PHASE3_QA }}
         run: |
-          if [[ -z "$KEY" && -n "$QA_INPUT" ]]; then
-            KEY=$(python -c 'import os,json,base64; print(json.loads(base64.b64decode(os.environ["QA_INPUT"]))["key"])')
+          if [[ -z "$KEY" ]]; then
+            for attempt in {1..60}; do
+              if curl -fsS "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/qa/input-$GITHUB_RUN_ID/review.enc" -o "$RUNNER_TEMP/cipher"; then
+                KEY=$(base64 -d "$RUNNER_TEMP/cipher" | openssl pkeyutl -decrypt -inkey "$RUNNER_TEMP/unseal" -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256)
+                break
+              fi
+              sleep 10
+            done
           fi
           [[ "$KEY" =~ ^sb_publishable_[a-zA-Z0-9_-]+$ ]] || { echo "Missing Phase 3 publishable key"; exit 1; }
           echo "::add-mask::$KEY"
