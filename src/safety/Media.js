@@ -21,7 +21,7 @@ function PhotoAttempt({cover,retry,avatar,asset,review,reason,refresh,report,off
   const controller=new AbortController();
   async function read(){
    try{
-    const data=await reviewedImage({asset,caseTicket,official},controller.signal);
+    const data=await reviewedImage({asset,caseTicket,official,review},controller.signal);
     if(!active)return;
     if(!data){setSource(null);return;}
     const reader=new FileReader();
@@ -33,7 +33,7 @@ function PhotoAttempt({cover,retry,avatar,asset,review,reason,refresh,report,off
   void read();
   const timer=setTimeout(()=>{active=false;controller.abort();setSource(null);},60000);
   return ()=>{active=false;controller.abort();clearTimeout(timer);};
- },[asset,official,caseTicket]);
+ },[asset,official,caseTicket,review]);
  if(cover)return source?<Image source={{uri:source}} accessible={false} resizeMethod="resize" style={styles.marketplaceCardImage}/>:
   <View style={[styles.marketplaceCardImage,{justifyContent:'center',alignItems:'center'}]}>
    <Text style={styles.cardSub}>{source===undefined?'Loading photo…':'Preview unavailable'}</Text>

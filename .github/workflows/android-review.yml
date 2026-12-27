@@ -1,7 +1,7 @@
 name: Private Android review
 on:
   push:
-    paths: ['.github/workflows/android-review.yml', 'release/android-review.pem', 'package-lock.json', 'scripts/ReviewSetup.js']
+    paths: ['.github/workflows/android-review.yml', 'release/android-review.pem', 'package-lock.json', 'scripts/ReviewSetup.js', 'App.js', 'src/safety/**', 'shareLinks.js', 'supabase.js']
     branches: [release/mobile-interaction-security]
 permissions:
   contents: read

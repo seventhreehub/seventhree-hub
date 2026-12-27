@@ -4,7 +4,7 @@
  * @param {string} origin
  * @param {string} key
  * @param {string} token
- * @param {{asset?:string,caseTicket?:string,official?:boolean}} photo
+ * @param {{asset?:string,caseTicket?:string,official?:boolean,review?:boolean}} photo
  * @param {AbortSignal} signal
  * @param {typeof fetch} request
  */
@@ -15,6 +15,7 @@ export async function readPhoto(origin, key, token, photo, signal, request = fet
   else if (photo.asset) {
     headers.set('asset', photo.asset);
     if (photo.official) headers.set('purpose', 'official');
+    else if (photo.review) headers.set('purpose', 'queue');
   }
   const response = await request(origin + '/functions/v1/reviewed-media', {
     method: 'POST',

@@ -1,3 +1,4 @@
+import { allowedSurfaceLink } from './shareLinks';
 import TouchableOpacity from './src/Action';
 import {sectionPath} from './src/interaction.mjs';
 import {useSectionMotion} from './src/useSectionMotion';
@@ -1424,6 +1425,7 @@ function MainApp({ sharedContent,access }) {
   }
 
   function fetchMarketplaceListings() {
+    if(!marketOpen)return;
     return readList('marketplace',()=>supabase.from('marketplace_listings')
       .select('*').order('created_at',{ascending:false}),setListings);
   }
@@ -1610,6 +1612,7 @@ function MainApp({ sharedContent,access }) {
   }
 
   function canAccessChannel(channel) {
+    if(!forumOpen||!channel)return false;
     if (channel.scope !== 'club') return true;
     return isApprovedMemberOfClub(channel.club_id);
   }
@@ -2466,6 +2469,7 @@ function MainApp({ sharedContent,access }) {
   }
 
   function beginEditListing(listing) {
+    if(!marketOpen)return;
     if (!session?.user?.id || isGuest || listing.seller_id !== session.user.id || listingWriteInProgress.current) return;
     closeListingDetail();
     setEditingListing(listing);
@@ -2478,6 +2482,7 @@ function MainApp({ sharedContent,access }) {
   }
 
   async function handleCreateMarketplaceListing() {
+    if(!marketOpen)return;
     if (listingWriteInProgress.current) return;
     if (!session?.user?.id || isGuest) {
       Alert.alert('Session Expired', 'Please sign out and sign back in before publishing a listing.');
@@ -2573,6 +2578,7 @@ function MainApp({ sharedContent,access }) {
   }
 
   function confirmDeleteListing(listing) {
+    if(!marketOpen)return;
     const sellerId = session?.user?.id;
     const authRevision = authIdentity.current.revision;
     if (!sellerId || isGuest || listing.seller_id !== sellerId || listingWriteInProgress.current) return;
@@ -2626,7 +2632,7 @@ function MainApp({ sharedContent,access }) {
   /** @param {string} listingId @param {{sellerOnly?: boolean, current?: () => boolean}} [options] */
   async function openListingById(listingId, { sellerOnly = false, current = () => true } = {}) {
     const revision = authIdentity.current.revision;
-    if (!marketOpen||!session?.user?.id||isGuest) return false;
+    if (!allowedSurfaceLink(access,'marketplace',listingId)||!session?.user?.id||isGuest) return false;
     const { data: listing, error } = await supabase.from('marketplace_listings')
       .select('*').eq('id', listingId).maybeSingle();
     if (!current() || authIdentity.current.revision !== revision || error || !listing) return false;
@@ -2639,6 +2645,7 @@ function MainApp({ sharedContent,access }) {
   }
 
   async function openListingDetail(listingObj,{preserveDrafts=false}={}) {
+    if(!marketOpen)return;
     if(!preserveDrafts)resetListingForm();
     const loadedContact=listingContact?.contact||'';
     const request = ++listingDetailRequest.current;
@@ -2676,6 +2683,7 @@ function MainApp({ sharedContent,access }) {
   }
 
   async function saveListingContact() {
+    if(!marketOpen)return;
     const listing = selectedListing;
     const sellerId = session?.user?.id;
     const contact = contactDraft.trim();
@@ -2709,6 +2717,7 @@ function MainApp({ sharedContent,access }) {
   }
 
   async function handleSendListingComment() {
+    if(!marketOpen)return;
     if (!newListingComment.trim() || !selectedListing || !session?.user || isGuest) return;
     const listing = selectedListing;
     const authRevision = authIdentity.current.revision;
@@ -2743,6 +2752,7 @@ function MainApp({ sharedContent,access }) {
 
   // --- DISCUSSIONS, EMOJI REACTIONS & THREADED REPLIES ---
   async function openChannel(channel) {
+    if(!forumOpen)return;
     if (!canAccessChannel(channel)) {
       const clubName = clubs.find((c) => c.id === channel.club_id)?.name || 'this club';
       showPermissionWarning({
@@ -2849,6 +2859,7 @@ function MainApp({ sharedContent,access }) {
   }
 
   async function handleCreateThread() {
+    if(!forumOpen)return;
     const channel = selectedChannel;
     const userId = session?.user?.id;
     if (!newThreadTitle.trim() || !newThreadFirstPost.trim() || !userId || !channel || loading) return;
@@ -2887,6 +2898,7 @@ function MainApp({ sharedContent,access }) {
   }
 
   async function fetchThreadPosts(thread, channel) {
+    if(!forumOpen)return;
     if (!channel || thread.channel_id !== channel.id || !canAccessChannel(channel)) return;
     if (channel.scope === 'club' && !channel.club_id) return;
     const request = ++threadReadRequest.current;
@@ -2914,6 +2926,7 @@ function MainApp({ sharedContent,access }) {
   }
 
   async function openThread(thread, channel = selectedChannel) {
+    if(!forumOpen)return;
     if (!channel || !canAccessChannel(channel)) return;
     setSelectedThread(thread);
     setReplyingToPost(null);
@@ -2922,6 +2935,7 @@ function MainApp({ sharedContent,access }) {
   }
 
   async function openThreadById(threadId, current) {
+    if(!allowedSurfaceLink(access,'thread',threadId)||!activeUserId||isGuest||!current())return false;
     const { data, error } = await supabase.from('discussion_threads')
       .select('id,channel_id,author_id,title,created_at,discussion_channels(*)')
       .eq('id', threadId)
@@ -2938,7 +2952,7 @@ function MainApp({ sharedContent,access }) {
   }
 
   const routeNotification = useEffectEvent(response => {
-    const data = response.notification.request.content.data;
+    const data = response?.notification?.request?.content?.data;
     if (data?.news) {
       setActiveSection('news');
       fetchNews();
@@ -2954,7 +2968,7 @@ function MainApp({ sharedContent,access }) {
     } else if (activeUserId && typeof data?.eventId === 'string') {
       if (data.matchResult) openMatchById(data.eventId);
       else setActiveSection('hub');
-    } else if (activeUserId && typeof data?.listingId === 'string') {
+    } else if (activeUserId && allowedSurfaceLink(access,'marketplace',data?.listingId)) {
       openListingById(data.listingId, { sellerOnly: true });
     }
   });
@@ -2995,7 +3009,8 @@ function MainApp({ sharedContent,access }) {
     if (authIdentity.current.userId !== activeUserId) return;
     const response = notificationResponse ?? Notifications.getLastNotificationResponse();
     if (!response) return;
-    const request = response.notification.request;
+    const request = response.notification?.request;
+    if(!request?.identifier)return;
     if (handledNotification.current === request.identifier) return;
     const frame = requestAnimationFrame(() => {
       if (authIdentity.current.userId !== activeUserId) return;
@@ -3007,6 +3022,7 @@ function MainApp({ sharedContent,access }) {
   }, [authReady, homeDataLoading, notificationResponse, activeUserId, clubs]);
 
   async function handleSendReply() {
+    if(!forumOpen)return;
     const userId = session?.user?.id;
     const thread = selectedThread;
     const channel = selectedChannel;
@@ -3356,6 +3372,7 @@ function MainApp({ sharedContent,access }) {
   }
 
   function handleDeleteListingComment(comment) {
+    if(!marketOpen)return;
     confirmDelete('comment', async () => {
       const { error } = await supabase.from('marketplace_comments').delete().eq('id', comment.id);
       if (error) {
@@ -3423,6 +3440,7 @@ function MainApp({ sharedContent,access }) {
   }
 
   async function refreshListingDetail(id) {
+    if(!marketOpen)return;
     const current=beginRead('listing-detail-refresh');
     const detail=listingDetailRequest.current;
     const {data,error}=await supabase.from('marketplace_listings').select('*').eq('id',id).maybeSingle();

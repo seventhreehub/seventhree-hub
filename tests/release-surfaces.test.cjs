@@ -145,3 +145,17 @@ test('Expo 58 review build retains the compatible native Worklets API pair', () 
   assert.equal(deps['node_modules/react-native-reanimated'].peerDependencies['react-native-worklets'], '0.14.x');
   assert.match(deps['node_modules/react-native-worklets'].version, /^0\.14\./);
 });
+
+test('direct moderation is limited to the pending queue while case tickets remain separate', async () => {
+  const {readPhoto}=await import('../src/safety/photoRead.mjs');
+  for (const [photo,purpose] of [[{asset:'a'},null],[{asset:'a',review:true},'queue'],[{caseTicket:'c',review:true},null]]) {
+    await readPhoto('https://example.invalid','fixture','fixture',photo,new AbortController().signal,(url,options)=>{
+      assert.equal(options.headers.get('purpose'),purpose);
+      return new Response('Unavailable',{status:403});
+    });
+  }
+  const sql=read('supabase/migrations/20261224180000_mobile_surface_gates.sql');
+  assert.match(sql,/purpose is not distinct from 'queue' and public.can_moderate/);
+  assert.match(sql,/not moderator or m.status<>'pending'/);
+  assert.match(sql,/revoke all on function public.media_authorise.*from public,anon,authenticated/);
+});
