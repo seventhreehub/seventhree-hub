@@ -248,3 +248,41 @@ export async function submitScoreDraft({record, identity, authorize, send, vault
   }
   return {state: 'confirmed', record: null, data};
 }
+
+// One renewal budget per submission. Never transfer a queued command to another login.
+export function renewableSubmission({session, current, renew, check, send}) {
+  let active = session;
+  let renewed = false;
+  const expected = scoringIdentity(active);
+  const matches = candidate => {
+    const id = scoringIdentity(candidate);
+    return !!expected && expected.owner === id?.owner && expected.sessionId === id.sessionId;
+  };
+  async function retry() {
+    if (renewed || !matches(current())) return {state:'denied'};
+    renewed = true;
+    try {
+      const fresh = await renew(active);
+      if (!matches(fresh) || !matches(current())) return {state:'denied'};
+      active = fresh;
+      return await check(active);
+    } catch { return {state:'unavailable'}; }
+  }
+  return {
+    async authorize() {
+      if (!matches(current())) return {state:'denied'};
+      const access = await check(active);
+      return access.status === 401 ? retry() : access;
+    },
+    async send(args) {
+      const denied = {error:{status:403}};
+      if (!matches(current())) return denied;
+      const result = await send(active,args);
+      if (result.error?.status !== 401) return result;
+      const access = await retry();
+      if (access.state === 'denied' || !matches(current())) return denied;
+      if (access.state !== 'ready') return {};
+      return send(active,args);
+    },
+  };
+}

@@ -82,11 +82,17 @@ export default function FixtureReports({ eventId, canEdit, styles, brand }) {
         <View key={report.id} style={styles.sectionRow}>
           <TouchableOpacity accessibilityRole="link" style={styles.backBtn} accessibilityHint="Opens the original article in your browser" onPress={async () => {
             const url = websiteUrl(report.url);
-            try { if (!url) throw new Error(); await Linking.openURL(url); }
+            try {
+              if (!url) throw Error();
+              Alert.alert('Open external article?', new URL(url).hostname, [
+                {text:'Cancel',style:'cancel'},
+                {text:'Open browser',onPress:()=>Linking.openURL(url).catch(()=>Alert.alert('Could not open this article'))},
+              ]);
+            }
             catch { Alert.alert('Could not open this article'); }
           }}>
             <Text style={styles.byline}>{report.title} ↗</Text>
-            <Text style={styles.cardSub}>{[report.publisher, kinds[report.content_type], dateLabel(report.published_on)].filter(Boolean).join(' · ')}</Text>
+            <Text style={styles.cardSub}>{[report.publisher, websiteUrl(report.url)?.split('/')[2], kinds[report.content_type], dateLabel(report.published_on)].filter(Boolean).join(' · ')}</Text>
           </TouchableOpacity>
           {!!report.description && <Text style={styles.postBody}>{report.description}</Text>}
           {canEdit && <View style={{flexDirection:'row',gap:16}}>

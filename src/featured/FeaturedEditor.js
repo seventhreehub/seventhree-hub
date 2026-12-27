@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffectEvent, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Switch, Text, TextInput, View } from 'react-native';
 import { CalendarTimeField } from '../CalendarField';
 import { dateTimeLabel } from '../displayDates.mjs';
@@ -56,30 +56,12 @@ async function uploadPhoto() {
   return uploadCoverBytes(await (await fetch(result.uri)).arrayBuffer());
 }
 
-async function approvedYouTubeCover(url) {
-  const video=videoSource('youtube',url);
-  if (!video) return null;
-  const metadata=await fetch('https://www.youtube.com/oembed?format=json&url='+encodeURIComponent(video.url),{credentials:'omit'});
-  if (!metadata.ok) return null;
-  const data=await metadata.json();
-  const address=typeof data.thumbnail_url==='string' ? data.thumbnail_url : '';
-  if (!/^https:\/\/i\.ytimg\.com\/vi(?:_webp)?\/[A-Za-z0-9_-]{11}\/[A-Za-z0-9_-]+\.jpg$/.test(address) ||
-    !address.includes('/'+video.id+'/')) return null;
-  const image=await fetch(address,{credentials:'omit'});
-  if (!image.ok || image.headers.get('content-type')?.split(';')[0]!=='image/jpeg') return null;
-  const bytes=await image.arrayBuffer();
-  const header=new Uint8Array(bytes,0,Math.min(3,bytes.byteLength));
-  if (header[0]!==255 || header[1]!==216 || header[2]!==255) return null;
-  return uploadCoverBytes(bytes);
-}
-
 export default function FeaturedEditor({ isAdmin, Picker, clubs, matches, leagues, onBack, scrollTop, editPostId }) {
   const { styles, BRAND } = useTheme();
   const [allowed,setAllowed] = useState(null);
   const [posts,setPosts] = useState([]);
   const [settings,setSettings] = useState(null);
   const [form,setForm] = useState(null);
-  const [thumbnailApproved,setThumbnailApproved] = useState(false);
   const [schedule,setSchedule] = useState(false);
   const [preview,setPreview] = useState(null);
   const [photoCaption,setPhotoCaption] = useState('');
@@ -148,7 +130,7 @@ export default function FeaturedEditor({ isAdmin, Picker, clubs, matches, league
 
   function start(post) {
     setMessage('');
-    setSchedule(false);setThumbnailApproved(false);
+    setSchedule(false);
     setPhotoCaption('');
     setForm(post ? {...post,body:articleText(post.article),display_order:String(post.display_order),
       publish_at:post.publish_at ? new Date(post.publish_at).toISOString() : '',
@@ -156,6 +138,7 @@ export default function FeaturedEditor({ isAdmin, Picker, clubs, matches, league
     scrollTop();
   }
 
+  const startFromLink = useEffectEvent(start);
   async function edit(id) {
     await run(async () => {
       const { data,error } = await supabase.from('featured_posts').select('*').eq('id',id).single();
@@ -165,12 +148,13 @@ export default function FeaturedEditor({ isAdmin, Picker, clubs, matches, league
   }
 
   useEffect(() => {
+
     if (!editPostId || !allowed) return;
     let current=true;
     supabase.from('featured_posts').select('*').eq('id',editPostId).single().then(({data,error})=>{
       if (!current) return;
       if (error || !data) setMessage('That post could not be opened. Check your editorial access.');
-      else start(data);
+      else startFromLink(data);
     });
     return ()=>{current=false;};
   }, [editPostId,allowed]);
@@ -184,12 +168,6 @@ export default function FeaturedEditor({ isAdmin, Picker, clubs, matches, league
       if (type === 'schedule' && !form.publish_at) throw new Error('Enter a future publication date to schedule this post.');
       const values = editorialValues(form,status,now,type === 'immediate');
       if (type === 'immediate') values.publish_at='now';
-      let thumbnailUnavailable=false;
-      if (status==='published' && !form.cover_path && thumbnailApproved && form.format==='youtube') {
-        try { values.cover_path=await approvedYouTubeCover(form.source_url); }
-        catch { values.cover_path=null; }
-        thumbnailUnavailable=!values.cover_path;
-      }
       const query = form.id
         ? supabase.from('featured_posts').update(values).eq('id',form.id).eq('updated_at',form.updated_at)
         : supabase.from('featured_posts').insert(values);
@@ -197,7 +175,7 @@ export default function FeaturedEditor({ isAdmin, Picker, clubs, matches, league
       if (error || !data) throw new Error('The post could not be saved. Check your access, or reopen the post if another editor changed it.');
       setPosts(current => [...current.filter(item => item.id !== data.id),data].sort((a,b) => a.display_order-b.display_order));
       start(data);
-      setMessage(publicationLabel(data) + ' · Changes saved' + (thumbnailUnavailable ? ' · YouTube thumbnail unavailable' : ''));
+      setMessage(publicationLabel(data) + ' · Changes saved');
     });
   }
 
@@ -279,8 +257,6 @@ export default function FeaturedEditor({ isAdmin, Picker, clubs, matches, league
         <View style={[styles.card,{gap:8}]}>
           <Text style={styles.cardTitle}>Cover photo</Text>
           <Action disabled={busy} onPress={() => addPhoto(true)}>{form.cover_path ? 'Replace cover photo' : 'Upload cover photo'}</Action>
-          {form.format==='youtube' && !form.cover_path && <Toggle label="Use the YouTube thumbnail. I have permission to display it."
-            value={thumbnailApproved} onValueChange={setThumbnailApproved}/>}
           {!!form.cover_path && <Action onPress={() => update('cover_path',null)}>Remove cover photo</Action>}
           <Field inputRef={node=>{fields.current.cover_alt=node;}} label="Cover image alt text (optional)" value={form.cover_alt} onChangeText={value => update('cover_alt',value)} maxLength={180} />
         </View>
@@ -332,7 +308,6 @@ export default function FeaturedEditor({ isAdmin, Picker, clubs, matches, league
           <Text style={styles.cardTitle}>Public settings</Text>
           <Toggle label="Show Featured to the public" value={settings.enabled} onValueChange={value => changeSetting('enabled',value)} />
           <Toggle label="Enable YouTube embedded playback" value={settings.youtube_enabled} onValueChange={value => changeSetting('youtube_enabled',value)} />
-          <Toggle label="Enable Instagram embedded playback" value={settings.instagram_enabled} onValueChange={value => changeSetting('instagram_enabled',value)} />
         </View>}
         {posts.map(post => <View key={post.id} style={[styles.card,{gap:7,marginBottom:0}]}>
           <Text style={styles.cardTag}>{publicationLabel(post)}{post.is_headline ? ' · Headline choice' : ''} · Order {post.display_order}</Text>

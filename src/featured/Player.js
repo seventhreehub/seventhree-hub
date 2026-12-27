@@ -16,7 +16,7 @@ export default function Player({ post }) {
         source={{ html: playerDocument(post), baseUrl: referrer }}
         originWhitelist={['*']}
         onShouldStartLoadWithRequest={request => request.url === 'about:blank' || request.url === referrer
-          || (request.isTopFrame === false && request.url.startsWith('https://'))}
+          || (request.isTopFrame === false && /^https:\/\/www\.youtube-nocookie\.com\/embed\/[A-Za-z0-9_-]{11}(?:\?|$)/.test(request.url))}
         onError={() => setFailed(true)}
         allowsFullscreenVideo
         allowsInlineMediaPlayback

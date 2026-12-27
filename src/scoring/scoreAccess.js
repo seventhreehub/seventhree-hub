@@ -13,7 +13,7 @@ function matchRequest(session, build) {
 }
 function failed(response) {
   if (isScoreNetworkFailure(response)) return {state: 'offline'};
-  if ([401, 403].includes(response.status) || response.error?.code === '42501') return {state: 'denied'};
+  if ([401, 403].includes(response.status) || response.error?.code === '42501') return {state: 'denied', status:response.status};
   return {state: 'unavailable'};
 }
 export function checkScoringAccount(session) {

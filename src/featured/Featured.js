@@ -43,7 +43,7 @@ export function FeaturedDetail({ post, settings, urls, onRelated, preview = fals
   const external = sourceUrl(post.format, post.source_url);
   const video = videoSource(post.format, post.source_url);
   const provider = post.format === 'youtube' ? 'YouTube' : 'Instagram';
-  const embed = !preview && canEmbed(post,settings);
+  const embed = !preview && post.format === 'youtube' && canEmbed(post,settings);
   async function open(url) {
     try {
       setLinkError(false);

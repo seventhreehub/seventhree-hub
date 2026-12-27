@@ -622,7 +622,9 @@ export default function MyHub({
       if (result.error) {
         if (result.error.code === '23505')
           return Alert.alert('Already recorded', 'That visit is already in your passport.');
-        if (result.error.message === 'Check track and visit date')
+        if (result.error.code === '54000')
+          return Alert.alert('Journal full', 'You can still edit and remove existing entries.');
+        if (result.error.code === '22007')
           return Alert.alert('Check date', 'Choose a track and a date no later than today at the track.');
         throw Error();
       }
@@ -924,12 +926,12 @@ export default function MyHub({
         <>
           {!!owner && rider && fixturePanel}
           <View style={s.card}>
-            <Action
+            {process.env.EXPO_PUBLIC_INTERNAL_ROADMAP === '1' && <Action
               title="Training Diary, Achievements and Connected Apps"
               icon="directory"
               hint="Coming soon · Devices and future plans"
               onPress={() => show('Coming soon')}
-            />
+            />}
             <Action
               title="Settings and support"
               icon="settings"
@@ -939,7 +941,7 @@ export default function MyHub({
           </View>
         </>
       )}
-      {page === 'Coming soon' && (
+      {process.env.EXPO_PUBLIC_INTERNAL_ROADMAP === '1' && page === 'Coming soon' && (
         <>
           <Text style={s.notice}>
             Planned only. No devices are connected and no health data is requested.

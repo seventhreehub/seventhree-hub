@@ -1,3 +1,4 @@
+import {supabase} from '../../supabase';
 import TouchableOpacity from '../Action';
 import React, {useEffect, useEffectEvent, useRef, useState} from 'react';
 import {randomUUID} from 'expo-crypto';
@@ -7,7 +8,7 @@ import {authorizeScoring, sendScoreRequest} from './scoreAccess';
 import {scoreVault} from './scoreVault';
 import {
   CorruptScoreDraftsError, newScoreDraft, offlineScoreAllowed, sameScoreRevision, scoreAction,
-  scoreDraftChanged, scoringIdentity, submitScoreDraft,
+  scoreDraftChanged, scoringIdentity, submitScoreDraft, renewableSubmission,
 } from './drafts.mjs';
 
 const messages = {
@@ -126,8 +127,19 @@ export function MatchScoreEditor({id, session, editing, offlineOnly, connection,
     try {
       const outcome = await submitScoreDraft({
         record: value, identity: scoringIdentity(captured),
-        authorize: () => authorizeScoring(captured, id),
-        send: args => sendScoreRequest(captured, args), vault: scoreVault, makeId: randomUUID,
+        ...renewableSubmission({
+          session:captured, current:()=>life.current === operation ? latestSession.current : null,
+          check:active=>authorizeScoring(active,id), send:sendScoreRequest,
+          renew:async previous=>{
+            const {data,error}=await supabase.auth.getSession();
+            if (error) throw error;
+            if (data.session?.access_token !== previous.access_token) return data.session;
+            const refreshed=await supabase.auth.refreshSession();
+            if (refreshed.error) throw refreshed.error;
+            return refreshed.data.session;
+          },
+        }),
+        vault: scoreVault, makeId: randomUUID,
         stillActive: () => life.current === operation && scoringIdentity(latestSession.current)?.sessionId === identity.sessionId,
       });
       if (life.current !== operation) return;

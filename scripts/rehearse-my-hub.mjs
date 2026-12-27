@@ -7,7 +7,7 @@ const db = new PGlite();
 const migration = (name) =>
   readFileSync(new URL('../supabase/migrations/' + name + '.sql', import.meta.url), 'utf8');
 const access = migration('20261213150000_controlled_access');
-const sql = migration('20261220170000_my_hub');
+const sql = migration('20261220170000_my_hub') + migration('20261227121000_bound_journal');
 const uid = (i) => '40000000-0000-4000-8000-' + String(i).padStart(12, '0');
 const a = uid(1),
   b = uid(2),
@@ -49,7 +49,7 @@ try {
  create table championship_result_rows(entry_id int,result_id int,outcome text,points numeric);
  insert into championship_result_rows values(8,5,'finished',9),(8,6,'finished',0);
  `);
-  await db.exec(sql.replace('commit;', 'rollback;'));
+  await db.exec(sql.replace(/commit;\s*begin;/, '').replace('commit;', 'rollback;'));
   assert.equal((await run("select to_regclass('app_private.hub_records') r"))[0].r, null);
   await db.exec(sql);
   await db.exec('set role anon');
@@ -110,7 +110,7 @@ try {
   const visit = { track, day: '2025-11-03', kind: 'trained' };
   await write(visit);
   await assert.rejects(write(visit), { code: '23505' });
-  await assert.rejects(write({ ...visit, day: '2999-01-01' }));
+  await assert.rejects(write({ ...visit, day: '2999-01-01' }), { code:'22007' });
   const time = {
     ...visit,
     kind: 'standing',
@@ -144,6 +144,11 @@ try {
     await db.exec('reset role;update app_private.accounts set ' + state + ';set role authenticated');
     await assert.rejects(read(), { code: '42501' });
   }
+  await db.exec(`reset role;update app_private.accounts set media_deletion_started_at=null;insert into app_private.hub_records(owner_id,track,day,kind,ms,method,context)
+    select '${a}','${track}',current_date-1,'standing',14000,'manual','training'
+    from generate_series(1,5000-(select count(*)::int from app_private.hub_records where owner_id='${a}'))`);
+  await login(a);
+  await assert.rejects(write(time), {code:'54000'});
   await db.exec("reset role;delete from auth.users where id='" + a + "'");
   assert.equal((await run('select * from app_private.hub_records')).length, 0);
   assert.equal((await run('select * from championship_result_rows')).length, 2);
