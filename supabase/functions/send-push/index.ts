@@ -13,7 +13,10 @@ const json = (body: unknown, status = 200) =>
 const isToken = (t: unknown): t is string =>
   typeof t === 'string' && /^Expo(nent)?PushToken\[.+\]$/.test(t);
 
-const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+const clip = (value: unknown, n: number) => {
+  const s = typeof value === "string" ? value : "";
+  return (s.length > n ? s.slice(0, n - 1) + '…' : s);
+};
 
 const isId = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 
@@ -67,7 +70,7 @@ Deno.serve(async (req) => {
         p_club_id: clubId, p_caller: caller, p_roles: roles,
       }).order('token').range(offset, offset + 999);
       if (error) return null;
-      tokens.push(...(data ?? []).map((row: { token: string }) => row.token).filter(isToken));
+      tokens.push(...(data ?? []).map((row: { token: string }) => row?.token).filter(isToken));
       if (!data || data.length < 1000) return tokens;
     }
   };
@@ -160,7 +163,7 @@ Deno.serve(async (req) => {
     for(let from=0;from<20000;from+=1000){
       const {data:page,error}=await db.rpc('news_push_tokens',{p_news_id:post.id}).range(from,from+999);
       if(error)return json({error:'Could not resolve audience'},503);
-      all.push(...(page??[]).map((r:{token:string})=>r.token).filter(isToken));
+      all.push(...(page??[]).map((r:{token:string})=>r?.token).filter(isToken));
       if(!page||page.length<1000)break;
     }
     const {error:claimError}=await db.from('news_push_claims').insert({news_id:post.id});
@@ -184,7 +187,7 @@ Deno.serve(async (req) => {
     for(let from=0;from<20000;from+=1000){
       const {data:page,error}=await db.rpc('match_result_push_tokens',{p_event_id:eventId}).range(from,from+999);
       if(error)return json({error:'Could not resolve result subscribers'},503);
-      all.push(...(page??[]).map((r:{token:string})=>r.token).filter(isToken));
+      all.push(...(page??[]).map((r:{token:string})=>r?.token).filter(isToken));
       if(!page||page.length<1000)break;
     }
     const {data:claim,error:claimError}=await db.from('match_result_publications').update({claimed_at:new Date().toISOString()})
@@ -217,7 +220,7 @@ Deno.serve(async (req) => {
       const { data: batch, error } = await db.rpc('championship_notification_tokens', { p_notice:notice.id })
         .range(offset, offset + 999);
       if (error) return json({ error: 'Could not resolve championship subscribers' }, 503);
-      all.push(...(batch ?? []).map((row: { token: string }) => row.token).filter(isToken));
+      all.push(...(batch ?? []).map((row: { token: string }) => row?.token).filter(isToken));
       if (!batch || batch.length < 1000) break;
     }
     const { data: claim, error: claimError } = await db.from('championship_notifications')
@@ -229,13 +232,14 @@ Deno.serve(async (req) => {
     message = content[noticeKind];
     data = { championshipId:editionId };
   } else if (kind === 'listing_comment') {
+    if (access.marketplace !== true) return json({ error: 'Marketplace unavailable' }, 403);
     // Only the author of a specific recent comment may request one alert.
     const commentId = String(body.comment_id ?? '');
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(commentId)) {
       return json({ error: 'Valid comment ID required' }, 400);
     }
     const since = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-    const { data: comment, error: commentError } = await db
+    const { data: comment, error: commentError } = await userClient
       .from('marketplace_comments')
       .select('id, listing_id, author_id')
       .eq('id', commentId)
@@ -243,7 +247,7 @@ Deno.serve(async (req) => {
       .gte('created_at', since)
       .maybeSingle();
     if (commentError || !comment) return json({ error: 'No authorised recent comment found' }, 404);
-    const { data: listing, error: listingError } = await db
+    const { data: listing, error: listingError } = await userClient
       .from('marketplace_listings')
       .select('id, seller_id')
       .eq('id', comment.listing_id)

@@ -247,6 +247,8 @@ async function setDevicePushBinding(userId, token, register) {
 function MainApp({ sharedContent,access }) {
   const junior=access.band==='junior';
   const adult=access.band==='adult';
+  const marketOpen=adult&&access.marketplace===true;
+  const forumOpen=adult&&access.community===true;
   const [ageBand,setAgeBand]=useState(null);
   const [juniorRows,setJuniorRows]=useState([]);
   const {BRAND,styles,mode}=useTheme();
@@ -885,13 +887,19 @@ function MainApp({ sharedContent,access }) {
     if(authReady)void loadForIdentity(activeUserId,authIdentity.current.revision);
   }, [authReady,activeUserId]);
 
+  const resetSurfaces=useEffectEvent(()=>{
+    if(!marketOpen){closeListingDetail();resetListingForm();setListings([]);}
+    if(!forumOpen){channelReadRequest.current++;closeDiscussionThread();setSelectedChannel(null);setChannels([]);}
+  });
+  useEffect(()=>{resetSurfaces();},[marketOpen,forumOpen,activeUserId]);
+
   const loadListForScreen=useEffectEvent(section=>{
     if(section==='standings')void fetchLeagueStandings();
-    if(section==='marketplace'&&adult)void fetchMarketplaceListings();
+    if(section==='marketplace'&&marketOpen)void fetchMarketplaceListings();
   });
   useEffect(()=>{
     if(authReady)loadListForScreen(activeSection);
-  },[authReady,activeSection,activeUserId,adult]);
+  },[authReady,activeSection,activeUserId,marketOpen]);
 
   async function registerForPushNotificationsAsync(userId) {
     const revision=authIdentity.current.revision;
@@ -966,7 +974,7 @@ function MainApp({ sharedContent,access }) {
     const [clubsResult, logosResult, channelsResult, leadersResult, profilesResult, rolesResult] = await Promise.all([
       supabase.from('clubs').select('*').order('name'),
       supabase.from('club_logos').select('club_id,object_path'),
-      supabase.from('discussion_channels').select('*').order('scope').order('title'),
+      forumOpen ? supabase.from('discussion_channels').select('*').order('scope').order('title') : {data:[]},
       supabase.from('club_leaders_public').select('club_id,full_name,roles'),
       signedIn ? supabase.rpc('app_list_profiles') : null,
       signedIn ? supabase.from('user_roles').select('id,user_id,club_id,roles,status,membership_revision') : null,
@@ -2614,7 +2622,7 @@ function MainApp({ sharedContent,access }) {
   }
 
   async function toggleListingSoldStatus(listingObj) {
-    if(!adult||!activeUserId||listingWriteInProgress.current)return;
+    if(!marketOpen||!activeUserId||listingWriteInProgress.current)return;
     const revision=authIdentity.current.revision;
     listingWriteInProgress.current=true;
     try {
@@ -2633,7 +2641,7 @@ function MainApp({ sharedContent,access }) {
   /** @param {string} listingId @param {{sellerOnly?: boolean, current?: () => boolean}} [options] */
   async function openListingById(listingId, { sellerOnly = false, current = () => true } = {}) {
     const revision = authIdentity.current.revision;
-    if (!adult||!session?.user?.id||isGuest) return false;
+    if (!marketOpen||!session?.user?.id||isGuest) return false;
     const { data: listing, error } = await supabase.from('marketplace_listings')
       .select('*').eq('id', listingId).maybeSingle();
     if (!current() || authIdentity.current.revision !== revision || error || !listing) return false;
@@ -3177,7 +3185,7 @@ function MainApp({ sharedContent,access }) {
           Alert.alert('Password too short', 'Please use at least 8 characters.');
           return;
         }
-        if (!ageBand) return Alert.alert('Age declaration required','Select the applicable age group to register.');
+        if (ageBand!=='adult') return Alert.alert('Age declaration required','Select the applicable age group to register.');
         if (!acceptedTerms) {
           Alert.alert('Terms of Use', 'Please tick the box to accept the Terms of Use and Privacy Notice.');
           return;
@@ -3413,15 +3421,15 @@ function MainApp({ sharedContent,access }) {
       case 'news': return fetchNews();
       case 'standings': return fetchLeagueStandings();
       case 'automaticStandings': return setAutomaticRefresh(value=>value+1);
-      case 'marketplace': return adult?fetchMarketplaceListings():null;
-      case 'openListing': return adult&&selectedListing?refreshListingDetail(selectedListing.id):null;
+      case 'marketplace': return marketOpen?fetchMarketplaceListings():null;
+      case 'openListing': return marketOpen&&selectedListing?refreshListingDetail(selectedListing.id):null;
       case 'openMatch': return viewingMatchId?refreshActiveMatch(viewingMatchId).then(Boolean):null;
       case 'followedClubs': return fetchFollowedClubs(userId);
       case 'matchFollows': return fetchMatchFollows(userId);
       case 'featured': return setFeaturedRefresh(value=>value+1);
       case 'regulations': return setRegulationsRefresh(value=>value+1);
       case 'championships': return setChampionshipRefresh(value=>value+1);
-      case 'discussion': return !adult?null:selectedThread?fetchThreadPosts(selectedThread,selectedChannel):selectedChannel?openChannel(selectedChannel):null;
+      case 'discussion': return !forumOpen?null:selectedThread?fetchThreadPosts(selectedThread,selectedChannel):selectedChannel?openChannel(selectedChannel):null;
       case 'reports': return fetchAdminReports();
       case 'audit': return fetchAdminAuditLogs();
     }
@@ -4157,7 +4165,7 @@ function MainApp({ sharedContent,access }) {
       ['Fixtures','Upcoming and live matches',0,true],
       ['Availability','Respond to outstanding requests',sessions.filter(awaiting).length,member],
       ['Members','Approved club roster',0,member&&adult],
-      ['Club discussions','Private club conversations',0,!!clubDiscussion&&(adult||access.community)],
+      ['Club discussions','Private club conversations',0,!!clubDiscussion&&forumOpen],
       ['Photos','Match photos and scoresheets',0,!!photos.length],
       ['Membership requests','Review applications',requests.length,canManageMemberships(viewingClub.id)],
       ['Club management','Manage this club',0,canOpenClubAdmin(viewingClub.id)],
@@ -5831,9 +5839,9 @@ function MainApp({ sharedContent,access }) {
               leagues={leagueCatalog} brand={BRAND} styles={styles} SearchPicker={SearchPicker}/>
           )}
 
-          {activeSection==='marketplace'&&!adult&&(junior&&access.marketplace?
-            <JuniorSpace photos={access.photos} market report={setReportTarget}/>:<Text style={styles.cardSub}>Marketplace is available to eligible signed-in members.</Text>)}
-          {activeSection === 'marketplace' && adult && !selectedListing && (
+          {activeSection==='marketplace'&&!marketOpen&&(junior&&access.marketplace?
+            <JuniorSpace photos={access.photos} market report={setReportTarget}/>:<Text style={styles.cardSub}>{adult?'Marketplace is currently closed.':'Marketplace requires an eligible adult account.'}</Text>)}
+          {activeSection === 'marketplace' && marketOpen && !selectedListing && (
             <View>
               <View style={styles.rowBetween}>
                 <Text style={styles.sectionTitle}>CS Marketplace</Text>
@@ -5999,7 +6007,7 @@ function MainApp({ sharedContent,access }) {
             </View>
           )}
 
-          {activeSection === 'marketplace' && adult && selectedListing && (
+          {activeSection === 'marketplace' && marketOpen && selectedListing && (
             <View>
               <View style={styles.rowBetween}>
                 <TouchableOpacity style={styles.backBtn} onPress={closeListingDetail}>
@@ -6180,10 +6188,10 @@ function MainApp({ sharedContent,access }) {
           )}
 
           {/* SECTION 6: DISCUSSIONS WITH EMOJI REACTIONS & THREADED REPLIES */}
-          {activeSection==='forums'&&!adult&&(!junior||!access.community)&&<Text style={styles.cardSub}>Discussions are available to eligible signed-in members.</Text>}
+          {activeSection==='forums'&&!forumOpen&&(!junior||!access.community)&&<Text style={styles.cardSub}>{adult?'Discussions are currently closed.':'Discussions require an eligible adult account.'}</Text>}
           {activeSection==='forums'&&junior&&access.community&&selectedChannel&&
             <JuniorSpace photos={access.photos} club={selectedChannel.scope==='club'} key={selectedChannel.id} channel={selectedChannel.id} report={setReportTarget} back={()=>setSelectedChannel(null)}/>}
-          {activeSection === 'forums' && (adult||(junior&&access.community)) && !selectedChannel && (
+          {activeSection === 'forums' && forumOpen && !selectedChannel && (
             <View>
               <Text style={styles.sectionTitle}>Discussions</Text>
               {visibleChannels.map((ch) => {
@@ -6210,14 +6218,14 @@ function MainApp({ sharedContent,access }) {
             </View>
           )}
 
-          {activeSection === 'forums' && adult && selectedChannel && !canAccessChannel(selectedChannel) && (
+          {activeSection === 'forums' && forumOpen && selectedChannel && !canAccessChannel(selectedChannel) && (
             <TouchableOpacity style={styles.card} onPress={() => navigateToSection('forums')}>
               <Text style={styles.cardTitle}>Club members only</Text>
               <Text style={styles.backBtnText}>← Back to Discussions</Text>
             </TouchableOpacity>
           )}
 
-          {activeSection === 'forums' && adult && selectedChannel && canAccessChannel(selectedChannel) && !selectedThread && (
+          {activeSection === 'forums' && forumOpen && selectedChannel && canAccessChannel(selectedChannel) && !selectedThread && (
             <View>
               <TouchableOpacity style={styles.backBtn} onPress={() => navigateToSection('forums')}>
                 <Text style={styles.backBtnText}>← Back to Channels</Text>
@@ -6364,7 +6372,7 @@ function MainApp({ sharedContent,access }) {
             </View>
           )}
 
-          {activeSection === 'forums' && adult && selectedChannel && canAccessChannel(selectedChannel) && selectedThread && (
+          {activeSection === 'forums' && forumOpen && selectedChannel && canAccessChannel(selectedChannel) && selectedThread && (
             <View>
               <View style={styles.rowBetween}>
                 <TouchableOpacity style={styles.backBtn} onPress={closeDiscussionThread}>

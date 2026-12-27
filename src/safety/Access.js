@@ -106,7 +106,7 @@ export function Gate({children}){
     if(error){setAccess({band:'unavailable'});Alert.alert('Offline scoring locked','Reconnect to complete sign-out.');}
    }}/>
  </View>;
- if(!['guest','adult','junior'].includes(access.band))return <ScrollView style={styles.container} contentContainerStyle={{padding:24,paddingTop:70}}>
+ if(!['guest','adult'].includes(access.band))return <ScrollView style={styles.container} contentContainerStyle={{padding:24,paddingTop:70}}>
   <Text style={styles.sectionTitle}>Account access paused</Text>
   <Text style={styles.postBody}>We could not confirm your access. Contact support for a review, safety concern or deletion request.</Text>
   {!!access.deletion_pending&&<Button label={deleting?'Deleting account…':'Retry account deletion'} disabled={deleting} onPress={retryDeletion}/>}
@@ -122,9 +122,9 @@ export function Registration({value,change}){
  useEffect(()=>{let live=true;supabase.rpc('registration_options').then(({data})=>{if(live)setOptions(data);});return()=>{live=false;};},[]);
  if(!options||options.mode==='closed')return <Text style={styles.cardSub}>Registration currently unavailable.</Text>;
  return <View>
-  <Text style={styles.cardTitle}>{options.mode==='invited'?'By invitation only · use your invited email':'Select your age group'}</Text>
-  <Text style={styles.cardSub}>You must meet the minimum age in your country. Otherwise continue as a guest.</Text>
-  {[['adult','I am 18 or over'],...(options.juniors?[['junior','I am aged 13–17']]:[])].map(([key,label])=>
+  <Text style={styles.cardTitle}>{options.mode==='invited'?'By invitation only · use your invited email':'Confirm your eligibility'}</Text>
+  <Text style={styles.cardSub}>Registration is for adults aged 18 or over and subject to local requirements. Otherwise continue as a guest.</Text>
+  {[['adult','I am 18 or over']].map(([key,label])=>
    <TouchableOpacity accessibilityRole="radio" accessibilityState={{checked:key===value}} key={key} style={styles.manageClubBtn} onPress={()=>change(key)}>
     <Text style={styles.manageClubBtnText}>{key===value?'✓ ':'○ '}{label}</Text>
    </TouchableOpacity>)}
