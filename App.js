@@ -1,3 +1,5 @@
+import {NewsFeed,NewsComposer} from './src/NewsFeed';
+import {categories as NEWS_CATEGORIES} from './src/newsDisplay.mjs';
 import {Masthead,Banner,Credits} from './src/Trackside';
 import GrantHistory from './src/clubs/GrantHistory';
 import MembershipPanel, {ClubAdminButton} from './src/clubs/MembershipPanel';
@@ -195,7 +197,7 @@ const REACTION_EMOJIS = [
 const CURRENT_YEAR = new Date().getFullYear();
 const STANDINGS_SEASONS = [CURRENT_YEAR - 1, CURRENT_YEAR, CURRENT_YEAR + 1];
 
-const NEWS_CATEGORIES = ['General', 'Rules', 'Events', 'Cancellations'];
+
 const REMINDER_PREFIX = 'sth-reminder:';
 
 const DONATION_PAGE = getPreviewDonationPage(
@@ -4997,12 +4999,13 @@ function MainApp({ sharedContent,access }) {
             <View>
               <View style={styles.rowBetween}>
                 <Masthead kicker="Trackside">News & notices</Masthead>
-                <TouchableOpacity onPress={fetchNews}>
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel="Refresh news" style={{minHeight:46,justifyContent:'center'}} onPress={fetchNews}>
                   <Text style={styles.backBtnText}>↻ Refresh</Text>
                 </TouchableOpacity>
               </View>
 
               {canPostNews && !isGuest && (
+                <NewsComposer busy={postingNews}>
                 <View style={styles.card}>
                   <Text style={styles.cardTag}>POST NEWS</Text>
                   <SearchPicker label="Category" selected={newsCategory} options={NEWS_CATEGORIES.map(c=>({id:c,label:c}))} onSelect={setNewsCategory} />
@@ -5056,6 +5059,7 @@ function MainApp({ sharedContent,access }) {
                     )}
                   </TouchableOpacity>
                 </View>
+                </NewsComposer>
               )}
 
               {!!(!newsPosts.length&&listRead.news!=='ready')&&<ListFeedback state={listRead.news} label="News" onRetry={fetchNews}/>}
@@ -5066,23 +5070,10 @@ function MainApp({ sharedContent,access }) {
                   <Text style={styles.cardSub}>Official news, rule changes and cancellations will appear here.</Text>
                 </View>
               )) : (
-                newsPosts.map((post,index) => (
-                  <View key={post.id} style={[styles.card,{gap:6}]}>
-                    <View style={styles.rowBetween}>
-                      <Text style={[styles.cardTag, { flexShrink: 1 }]}>
-                        {post.category.toUpperCase()} • {dateTimeLabel(post.created_at,clock.zone,true)}
-                      </Text>
-                      {canPostNews && !isGuest && post.author_id === session?.user?.id && (
-                        <TouchableOpacity accessibilityRole="button" style={styles.backBtn} onPress={() => handleDeleteNews(post)}>
-                          <Text style={styles.cardSub}>Delete</Text>
-                        </TouchableOpacity>
-                      )}
-                    </View>
-                    {post.audience_type&&post.audience_type!=='public'&&<Text style={styles.cardSub}>Restricted notice · {post.audience_type}</Text>}
-                    <Text style={[styles.cardTitle,index===0&&{fontSize:27,lineHeight:31,letterSpacing:-0.8}]}>{post.title}</Text>
-                    <Text style={[styles.postBody, { marginTop: 6 }]}>{post.body}</Text>
-                  </View>
-                ))
+                <NewsFeed posts={newsPosts} formatDate={iso=>dateTimeLabel(iso,clock.zone,true)}
+                  canDelete={post=>canPostNews&&!isGuest&&!!session?.user?.id&&post.author_id===session.user.id}
+                  onDelete={handleDeleteNews}/>
+
               )}
             </View>
           )}

@@ -1,3 +1,4 @@
+import {NewsItem} from './src/NewsFeed';
 import Svg,{Path} from 'react-native-svg';
 import {Cover,Score} from './src/Trackside';
 import {compactSportsLayout, scoreCaption, matchPresentation} from './src/sportsPresentation.mjs';
@@ -165,7 +166,8 @@ export function HomeDashboard({viewerZone,guest,name,match,matchNames,matchLogos
       </Pressable>)}
     </View>
     <View style={s.between}><Text accessibilityRole="header" style={s.sectionHeading}>Latest news</Text><Pressable accessibilityRole="button" accessibilityLabel="View all news" onPress={()=>openSection('news')} style={s.actionTouch}><Text style={s.action}>View all →</Text></Pressable></View>
-    {latestNews.length?<View style={s.newsStack}>{latestNews.map(post=><Pressable key={post.id} accessibilityRole="button" onPress={()=>openSection('news')} style={({pressed})=>[s.news,{opacity:pressed?0.75:1}]}><View style={{flex:1,gap:4}}><Text style={s.eyebrow}>{(post.category||'News').toUpperCase()}</Text><Text style={s.shortTitle}>{post.title}</Text><Text style={s.caption}>{post.created_at?new Date(post.created_at).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}):''}</Text></View><HubIcon name="arrow" color={BRAND.muted} size={18}/></Pressable>)}</View>:<View style={s.empty}><Text style={s.shortTitle}>{newsState==='error'?'News unavailable':newsState==='ready'?"You're up to date.":'Loading news…'}</Text><Text style={s.caption}>{newsState==='error'?'Open News to try again.':'New notices for your audience will appear here.'}</Text></View>}
+    {latestNews.length?<View style={s.newsStack}>{latestNews.map(post=><NewsItem key={post.id} post={post} onOpen={()=>openSection('news')}
+      date={post.created_at?new Date(post.created_at).toLocaleDateString('en-GB',{day:'numeric',month:'short'}):''}/>)}</View>:<View style={s.empty}><Text style={s.shortTitle}>{newsState==='error'?'News unavailable':newsState==='ready'?"You're up to date.":'Loading news…'}</Text><Text style={s.caption}>{newsState==='error'?'Open News to try again.':'New notices for your audience will appear here.'}</Text></View>}
     <Pressable accessibilityRole="button" onPress={()=>openSection('forums')} style={({pressed})=>[s.news,{opacity:pressed?0.75:1}]}><View style={s.shortIcon}><HubIcon name="chat" color={BRAND.accent}/></View><View style={{flex:1}}><Text style={s.shortTitle}>Join the conversation</Text><Text style={s.caption}>Discuss everything Cycle Speedway.</Text></View><HubIcon name="arrow" color={BRAND.muted}/></Pressable>
   </View>;
 }
