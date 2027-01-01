@@ -16,3 +16,17 @@ export function standingsLayout(width, fontScale, rows) {
   const stacked = width < 86 + 157 * scale + pointsWidth + playedWidth;
   return {stacked, pointsWidth, playedWidth};
 }
+
+// Only unambiguous two-team integer summaries become a two-column scoreboard.
+// Free-form summaries and individual championship scores remain untouched.
+export function matchPresentation({ live = false, summary, paired = false, past = false } = {}) {
+  const raw = typeof summary === 'string' ? summary : summary == null ? '' : String(summary);
+  const result = raw.trim() ? raw : '';
+  const parts = paired && result.match(/^\s*(\d{1,4})\s*[-–:]\s*(\d{1,4})\s*$/);
+  return {
+    status: live ? 'Live · provisional' : result ? 'Final result' : past ? 'Result pending' : 'Upcoming',
+    scores: parts ? [parts[1], parts[2]] : null,
+    summary: result,
+    live: Boolean(live),
+  };
+}

@@ -95,14 +95,14 @@ export function FeaturedDetail({ post, settings, urls, onRelated, preview = fals
 }
 
 function Cover({ post, urls, headline }) {
-  const { styles, BRAND } = useTheme();
+  const { BRAND } = useTheme();
   return urls[post.cover_path] ? (
     <Image source={{uri:urls[post.cover_path]}} accessible accessibilityLabel={post.cover_alt}
-      style={{width:'100%',aspectRatio:headline ? 16/9 : 2.15,borderRadius:12,backgroundColor:BRAND.bg}} />
+      style={{width:'100%',aspectRatio:headline ? 16/9 : 2.15,borderRadius:16,backgroundColor:BRAND.bg}} />
   ) : (
-    <View style={{height:headline ? 96 : 4,justifyContent:'center',paddingHorizontal:16,borderRadius:12,
-      borderLeftWidth:headline ? 5 : 0,borderLeftColor:BRAND.orange,backgroundColor:headline ? BRAND.bg : BRAND.orange}} accessible={false}>
-      {headline && <Text style={[styles.headerLogo,{fontSize:25,color:BRAND.orange}]}>SevenThree Hub</Text>}
+    <View style={{height:4,justifyContent:'center',borderRadius:12,
+      backgroundColor:BRAND.accent}} accessible={false}>
+
     </View>
   );
 }
@@ -179,9 +179,9 @@ export function Featured({ canManage, onManage, onEdit, onRelated, scrollTop, re
       {page && !posts.length && <Text style={styles.cardSub}>There are no features to read right now.</Text>}
       {posts.map((post,i) => (
         <View key={post.id}><TouchableOpacity activeOpacity={0.85} accessibilityRole="button" accessibilityLabel={['Open '+post.title,post.attribution,post.description].filter(Boolean).join(', ')}
-          style={[styles.card,i===0&&styles.featureCard,{marginBottom:0,gap:11}]} onPress={() => { setSelection(post.id); setError(false); scrollTop(); }}>
+          style={[styles.card,i===0&&styles.featureCard,{marginBottom:0,gap:12,padding:i===0?14:16}]} onPress={() => { setSelection(post.id); setError(false); scrollTop(); }}>
           <Cover post={post} urls={urls} headline={i===0} />
-          {i===0 && <Text style={styles.cardTag}>HEADLINE FEATURE</Text>}
+
           <Text accessibilityRole="header" style={[styles.cardTitle,i===0 && {fontSize:27,lineHeight:32,letterSpacing:-0.65}]}>{post.title}</Text>
           <Text style={styles.postBody}>{post.description}</Text>
           <Text style={styles.byline}>{post.attribution}</Text>

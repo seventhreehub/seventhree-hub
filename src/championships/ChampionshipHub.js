@@ -188,8 +188,12 @@ export default function ChampionshipHub({ id, userId, nowMs, close, openFixture,
             .map(d=>[m.fixture?.title || m.group_name || 'Meeting',d.riding_number,entries.get(d.entry_id)])),
         footer:'Confirmed draw',
       }}/>}
-      {view==='Progression' && stages.map(stage=><View key={stage.id} style={styles.card}>
-        <Text style={styles.cardTag}>STAGE {stage.stage_no}</Text>
+      {view==='Progression' && stages.map((stage,index)=><View key={stage.id} style={{flexDirection:'row',gap:10,alignItems:'stretch'}}>
+        <View accessible={false} style={{width:30,alignItems:'center'}}>
+          <View style={{minWidth:28,paddingHorizontal:3,paddingVertical:6,borderRadius:10,backgroundColor:brand.orangeSoft,borderWidth:1,borderColor:brand.highlightBorder,alignItems:'center'}}><Text style={{color:brand.accent,fontWeight:'900'}}>{stage.stage_no}</Text></View>
+          {index<stages.length-1&&<View style={{width:2,flex:1,backgroundColor:brand.featureBorder}}/>}
+        </View>
+        <View style={[styles.card,{flex:1,minWidth:0}]}>
         <Text accessibilityRole="header" style={styles.cardTitle}>{stage.title}</Text>
         {matches.filter(m=>m.stage_id===stage.id).map(meetingLink)}
         {(data.routes || []).filter(r=>r.target_stage_id===stage.id).map(r=>{
@@ -199,9 +203,12 @@ export default function ChampionshipHub({ id, userId, nowMs, close, openFixture,
             <Text style={styles.cardTitle}>{r.title}</Text>
             <Text style={styles.cardSub}>{routeMethods[r.method]} · {r.places} {r.places===1?'place':'places'}</Text>
             {!!sources.length && <Text style={styles.cardSub}>From {sources.join(', ')}</Text>}
-            <Text style={styles.byline}>{confirmed.length ? 'Confirmed · '+confirmed.map(q=>entries.get(q.entry_id)).join(', ') : 'Qualification awaiting confirmation'}</Text>
+            <View style={{padding:10,borderRadius:12,backgroundColor:confirmed.length?brand.greenSoft:brand.surfaceElevated}}>
+              <Text style={[styles.byline,{color:confirmed.length?brand.green:brand.muted}]}>{confirmed.length ? 'Confirmed · '+confirmed.map(q=>entries.get(q.entry_id)).join(', ') : 'Qualification awaiting confirmation'}</Text>
+            </View>
           </View>;
         })}
+        </View>
       </View>)}
       {view==='Overview' && edition.status==='published' && matches.some(m=>m.status==='scheduled' && m.fixture &&
         stages.some(s=>s.id===m.stage_id && s.kind==='final')) && <ResultsExports styles={styles} brand={brand} report={{

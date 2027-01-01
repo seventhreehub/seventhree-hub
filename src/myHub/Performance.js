@@ -43,8 +43,10 @@ export function Numbers({ items }) {
           style={{
             flex: 1,
             flexBasis: 88,
-            padding: 9,
-            borderRadius: 12,
+            padding: 13,
+            borderRadius: 17,
+            borderWidth: 1,
+            borderColor: i ? b.border : b.primary,
             backgroundColor: i ? b.surfaceElevated : b.primary,
           }}
         >
@@ -76,11 +78,11 @@ export function Tile({ icon, title, detail, value, press }) {
       style={{
         flexGrow: 1,
         flexBasis: 148,
-        borderRadius: 16,
+        borderRadius: 20,
         borderWidth: 1,
         borderColor: b.border,
-        padding: 14,
-        gap: 5,
+        padding: 16,
+        gap: 8,
         backgroundColor: b.surface,
       }}
     >
@@ -114,9 +116,9 @@ export function Plot({ rows, time = false }) {
     ' · ' +
     r.detail;
   return (
-    <View style={{ marginVertical: 10 }}>
+    <View style={{marginVertical:10,padding:12,borderRadius:18,borderWidth:1,borderColor:b.border,backgroundColor:b.bg}}>
       <Text style={s.cardTag}>{time ? 'TIME RANGE · LOWER IS FASTER' : 'CUMULATIVE POINTS'}</Text>
-      <Text style={[s.membershipClub, { marginVertical: 7 }]} accessibilityLiveRegion="polite">
+      <Text style={[s.membershipClub,{marginVertical:7,color:b.white,fontSize:16}]} accessibilityLiveRegion="polite">
         {label(current)}
       </Text>
       <ScrollView horizontal contentContainerStyle={{ flexGrow: 1 }}>
@@ -133,15 +135,18 @@ export function Plot({ rows, time = false }) {
               <View
                 style={{
                   width: '78%',
-                  height: 90,
+                  height: 108,
                   backgroundColor: b.surfaceElevated,
-                  borderRadius: 7,
+                  borderRadius: 8,
+                  borderWidth: current === r ? 1 : 0,
+                  borderColor: b.accent,
+                  overflow:'hidden',
                   justifyContent: 'flex-end',
                 }}
               >
                 <View
                   style={{
-                    height: (time ? 14 : 3) + ((time ? 76 : 87) * (r.total - lo)) / (hi - lo || 1),
+                    height: (time ? 14 : 3) + ((time ? 90 : 101) * (r.total - lo)) / (hi - lo || 1),
                     backgroundColor: r === current ? b.primary : b.accent,
                     opacity: r === current ? 1 : 0.52,
                     borderRadius: 6,
