@@ -1,3 +1,5 @@
+import Svg,{Defs,LinearGradient,Stop,Path,Line,Circle} from 'react-native-svg';
+import {chartCoordinates} from '../trackMetrics.mjs';
 import React, { useState, useEffect } from 'react';
 import { Text, View, TouchableOpacity, Animated, ScrollView } from 'react-native';
 import { useTheme } from '../../theme';
@@ -43,8 +45,10 @@ export function Numbers({ items }) {
           style={{
             flex: 1,
             flexBasis: 88,
-            padding: 9,
-            borderRadius: 12,
+            padding: 13,
+            borderRadius: 17,
+            borderWidth: 1,
+            borderColor: i ? b.border : b.primary,
             backgroundColor: i ? b.surfaceElevated : b.primary,
           }}
         >
@@ -76,11 +80,11 @@ export function Tile({ icon, title, detail, value, press }) {
       style={{
         flexGrow: 1,
         flexBasis: 148,
-        borderRadius: 16,
+        borderRadius: 20,
         borderWidth: 1,
         borderColor: b.border,
-        padding: 14,
-        gap: 5,
+        padding: 16,
+        gap: 8,
         backgroundColor: b.surface,
       }}
     >
@@ -103,7 +107,9 @@ export function Tile({ icon, title, detail, value, press }) {
 export function Plot({ rows, time = false }) {
   const { BRAND: b, styles: s } = useTheme();
   const [id, pick] = useState(null);
-  if (!rows.length || rows.some((r) => r.total == null || !r.day)) return null;
+  const [plotWidth,setPlotWidth]=useState(0);
+  const fillId=React.useId().replace(/[^a-z0-9]/gi,"");
+  if (!rows.length || rows.some((r) => r.total == null || !Number.isFinite(Number(r.total)) || !r.day)) return null;
   const current = rows.find((r) => r.key === id) || rows[rows.length - 1];
   const lo = Math.min(...rows.map((r) => r.total), ...(time ? [] : [0])),
     hi = Math.max(...rows.map((r) => r.total));
@@ -113,41 +119,36 @@ export function Plot({ rows, time = false }) {
     (time ? (r.total / 1000).toFixed(3) + ' s' : r.total + ' pts') +
     ' · ' +
     r.detail;
+  const width=Math.max(rows.length*52,plotWidth);
+  const points=chartCoordinates(rows,time).map(({x,y})=>({x:x*width/(52*rows.length),y}));
+  const line=points.map(({x,y},i)=>(i?'L':'M')+x+' '+y).join(' ');
+  const inset=width/(2*rows.length);
   return (
-    <View style={{ marginVertical: 10 }}>
+    <View style={{marginVertical:10,padding:12,borderRadius:18,borderWidth:1,borderColor:b.border,backgroundColor:b.bg}}>
       <Text style={s.cardTag}>{time ? 'TIME RANGE · LOWER IS FASTER' : 'CUMULATIVE POINTS'}</Text>
-      <Text style={[s.membershipClub, { marginVertical: 7 }]} accessibilityLiveRegion="polite">
+      <Text style={[s.membershipClub,{marginVertical:7,color:b.white,fontSize:16}]} accessibilityLiveRegion="polite">
         {label(current)}
       </Text>
-      <ScrollView horizontal contentContainerStyle={{ flexGrow: 1 }}>
-        <View style={{ flex: 1, flexDirection: 'row', minWidth: rows.length * 52 }}>
+      <ScrollView horizontal onLayout={e=>setPlotWidth(e.nativeEvent.layout.width)} contentContainerStyle={{ flexGrow: 1 }}>
+        <View style={{ flex:1, minWidth:width, flexDirection:'row' }}>
+          <View pointerEvents="none" style={{position:'absolute',top:0,left:0,right:0,height:120}}>
+            <Svg width="100%" height="120" viewBox={'0 0 '+width+' 120'} preserveAspectRatio="none">
+              <Defs>
+                <LinearGradient id={fillId} x1="0%" y1="0%" x2="0%" y2="100%">
+                  <Stop offset="0%" stopColor={b.primary} stopOpacity={0.42}/>
+                  <Stop offset="100%" stopColor={b.primary} stopOpacity={0}/>
+                </LinearGradient>
+              </Defs>
+              {[10,60,110].map(y=><Line key={y} x1={0} x2={width} y1={y} y2={y} stroke={b.border} strokeDasharray="4 5"/>)}
+              <Path d={line+' L'+(width-inset)+' 119 L'+inset+' 119 Z'} fill={'url(#'+fillId+')'}/>
+              <Path d={line} fill="none" stroke={b.accent} strokeWidth={3} strokeLinejoin="round"/>
+              {points.map(({x,y},i)=><Circle key={rows[i].key} cx={x} cy={y} r={rows[i]===current?6:3} fill={b.bg} stroke={b.accent} strokeWidth={3}/>)}
+            </Svg>
+          </View>
           {rows.map((r, i) => (
-            <TouchableOpacity
-              key={r.key}
-              accessibilityLabel={label(r)}
-              accessibilityState={{ selected: current === r }}
-              accessibilityRole="button"
-              onPress={() => pick(r.key)}
-              style={{ flex: 1, minWidth: 52, alignItems: 'center', gap: 4, paddingVertical: 6 }}
-            >
-              <View
-                style={{
-                  width: '78%',
-                  height: 90,
-                  backgroundColor: b.surfaceElevated,
-                  borderRadius: 7,
-                  justifyContent: 'flex-end',
-                }}
-              >
-                <View
-                  style={{
-                    height: (time ? 14 : 3) + ((time ? 76 : 87) * (r.total - lo)) / (hi - lo || 1),
-                    backgroundColor: r === current ? b.primary : b.accent,
-                    opacity: r === current ? 1 : 0.52,
-                    borderRadius: 6,
-                  }}
-                />
-              </View>
+            <TouchableOpacity key={r.key} accessibilityLabel={label(r)}
+              accessibilityState={{selected:current===r}} accessibilityRole="button" onPress={()=>pick(r.key)}
+              style={{flex:1,minWidth:52,alignItems:'center',paddingTop:126,paddingBottom:8}}>
               <Text style={{ color: r === current ? b.accent : b.muted, fontSize: 12, fontWeight: '700' }}>
                 {current === r ? '✓ ' : ''}
                 {i + 1}
@@ -158,7 +159,7 @@ export function Plot({ rows, time = false }) {
       </ScrollView>
       <Text style={s.cardSub}>
         {time ? (lo / 1000).toFixed(3) + '–' + (hi / 1000).toFixed(3) + ' s · Attempts' : 'Meetings'} in date
-        order · Tap a bar to inspect
+        order · Tap a point to inspect
       </Text>
     </View>
   );

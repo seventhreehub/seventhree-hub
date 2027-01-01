@@ -1,3 +1,4 @@
+import {Masthead} from '../Trackside';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Modal, Platform, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { WebView } from 'react-native-webview';
@@ -70,8 +71,8 @@ export default function RegulationsLibrary({ leagues, styles, brand, SearchPicke
           allowFileAccess={false} originWhitelist={['https://*']} onShouldStartLoadWithRequest={request=>request.url===pdf}/>
       </View>}
     </Modal>
+    <Masthead kicker="Regulations">Rulebook</Masthead>
     <View style={styles.card}>
-      <Text accessibilityRole="header" style={styles.sectionTitle}>Rules &amp; Regulations</Text>
       <TextInput accessibilityLabel="Search regulations" placeholder="Search titles, issuers or versions" style={styles.input}
         placeholderTextColor={brand.muted} value={search} onChangeText={setSearch}/>
       <SearchPicker label="Country" options={[{id:'',label:'All countries'},...countryOptions.map(id=>({id,label:countryNames[id]||id}))]}

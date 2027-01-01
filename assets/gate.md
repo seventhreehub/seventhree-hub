@@ -1,0 +1,1 @@
+[Cycle speedway gate](https://commons.wikimedia.org/wiki/File:Cycle_speedway_gate.jpg) by Artur Pisarek (Artas), Wikimedia Commons, 960 px version. The photo and its presentation crop with gradient are licensed under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).

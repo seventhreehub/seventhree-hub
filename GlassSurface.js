@@ -40,10 +40,10 @@ export function GlassBackdrop({enabled,blurTarget,radius=28}){
   const {BRAND,mode}=useTheme();
   const native=enabled&&nativeGlassAvailable();
   const blur=enabled&&!native&&(Platform.OS==='ios'||(Platform.OS==='android'&&Number(Platform.Version)>=31));
-  const fill=[StyleSheet.absoluteFillObject,{borderRadius:radius,overflow:'hidden'}];
+  const fill=[StyleSheet.absoluteFill,{borderRadius:radius,overflow:'hidden'}];
   return <View pointerEvents="none" style={fill}>
-    <View style={[StyleSheet.absoluteFillObject,{backgroundColor:enabled&&(native||blur)?BRAND.dockBase:BRAND.dockFill}]}/>
+    <View style={[StyleSheet.absoluteFill,{backgroundColor:enabled&&(native||blur)?BRAND.dockBase:BRAND.dockFill}]}/>
     {native?<GlassView colorScheme={mode} glassEffectStyle="regular" style={fill}/>:blur?<BlurView tint={mode} intensity={72} blurTarget={blurTarget} blurMethod="dimezisBlurViewSdk31Plus" style={fill}/>:null}
-    {enabled&&(native||blur)&&<View style={[StyleSheet.absoluteFillObject,{backgroundColor:BRAND.dockOverlay}]}/>}
+    {enabled&&(native||blur)&&<View style={[StyleSheet.absoluteFill,{backgroundColor:BRAND.dockOverlay}]}/>}
   </View>;
 }
