@@ -1,3 +1,4 @@
+import {Masthead,Banner,Credits} from './src/Trackside';
 import GrantHistory from './src/clubs/GrantHistory';
 import MembershipPanel, {ClubAdminButton} from './src/clubs/MembershipPanel';
 import {filterClubEvents,membershipError,membershipRoleOptions,toggleClubRole} from './src/clubs/administration.mjs';
@@ -79,7 +80,7 @@ import LivePreview from './src/liveMatch/Preview';
 import MyHub from './src/myHub/MyHub';
 import {StandingsHeader, StandingsLine} from './StandingsTable';
 import {standingsLayout} from './src/sportsPresentation.mjs';
-import { ScorePanel, HomeDashboard, BottomDock, HubIcon, FixtureCard, MonthHeader, AuthBrand, DashboardSkeleton, SectionSkeleton, AppearancePicker, ClubBadge, ClubNotificationDot } from './HubUI';
+import { ClubRow, ScorePanel, HomeDashboard, BottomDock, HubIcon, FixtureCard, MonthHeader, AuthBrand, DashboardSkeleton, SectionSkeleton, AppearancePicker, ClubBadge, ClubNotificationDot } from './HubUI';
 import { BlurTargetView } from 'expo-blur';
 import { selectHaptic, useGlassPreferences } from './GlassSurface';
 import { PRIVACY_SECTIONS, TERMS_SECTIONS } from './legal';
@@ -151,7 +152,7 @@ function MarketplacePreview({uri}){
   const {styles,BRAND}=useTheme();
   const [failed,setFailed]=useState(null);
   if(uri&&failed!==uri)return <Image accessible={false} source={{uri}} resizeMethod="resize"
-    style={styles.marketplaceCardImage} onError={()=>setFailed(uri)}/>;
+    style={[styles.marketplaceCardImage,{aspectRatio:1.42,borderRadius:0}]} onError={()=>setFailed(uri)}/>;
   return <View accessible={false} style={{minHeight:108,backgroundColor:BRAND.surfaceElevated,borderRadius:16,
     marginBottom:10,alignItems:'center',justifyContent:'center',padding:10}}>
     <HubIcon name="market" color={BRAND.muted} size={30}/>
@@ -4181,8 +4182,8 @@ function MainApp({ sharedContent,access }) {
           <Text style={styles.backBtnText}>{clubPanel?'← Club Hub':backLabel}</Text>
         </TouchableOpacity>
 
-        <View style={[styles.card,styles.featureCard,styles.rowBetween,{gap:12,flexWrap:'wrap'}]}>
-          <View style={{flexGrow:1,flexBasis:210,flexDirection:'row',alignItems:'center',gap:12}}><ClubBadge name={viewingClub.name} logoUrl={clubLogoUrl(viewingClub.id)} size={64}/><Text accessibilityRole="header" style={[styles.sectionTitle,{marginBottom:0,flex:1}]}>{viewingClub.name}</Text></View>
+        <Banner kicker="Club Hub" name={viewingClub.name} logo={clubLogoUrl(viewingClub.id)}
+          crest={<ClubBadge name={viewingClub.name} logoUrl={clubLogoUrl(viewingClub.id)} size={64}/>}>
           {canOpenClubAdmin(viewingClub.id) && (
             <TouchableOpacity
               style={styles.smallOrangeBtn}
@@ -4191,7 +4192,7 @@ function MainApp({ sharedContent,access }) {
               <Text style={styles.smallOrangeBtnText}>Manage</Text>
             </TouchableOpacity>
           )}
-        </View>
+        </Banner>
 
         {!clubPanel && panels.filter(panel=>panel[3]).map(([name,description,count])=><TouchableOpacity key={name}
           accessibilityRole="button" style={styles.card} onPress={()=>{
@@ -4200,8 +4201,7 @@ function MainApp({ sharedContent,access }) {
             else if (name==='Membership requests') {openManageClubPanel(viewingClub);setClubTask('Membership requests');}
             else {setClubPanel(name);mainScroll.current?.scrollTo({y:0,animated:false});}
           }}>
-          <Text style={styles.cardTitle}>{name}{count>0 && <Text style={{color:BRAND.red}}> · {count} pending</Text>}</Text>
-          <Text style={styles.cardSub}>{description}</Text>
+          <ClubRow name={name} count={count} description={description}/>
         </TouchableOpacity>)}
         {clubPanel==='Announcements' && member && (announcements.length ? announcements.map(item=><View key={item.id} style={styles.card}>
           <Text style={styles.cardTitle}>{item.title}</Text><Text style={styles.postBody}>{item.body}</Text>
@@ -4209,7 +4209,7 @@ function MainApp({ sharedContent,access }) {
             <Text style={styles.backBtnText}>Mark as read</Text>
           </TouchableOpacity>
         </View>) : <Text style={styles.cardSub}>No unread club announcements.</Text>)}
-        {['Fixtures','Photos'].includes(clubPanel) && (clubPanel==='Photos'?photos:sessions.filter(event=>event.event_type==='match')).map(event=><FixtureCard
+        {['Fixtures','Photos'].includes(clubPanel) && (clubPanel==='Photos'?photos:sessions.filter(event=>event.event_type==='match')).map(event=><FixtureCard reduceMotion={reduceMotion}
           key={event.id} viewerZone={clock.zone} match={event} names={getParticipatingClubNames(event)} logos={getParticipatingClubLogos(event)}
           onOpen={()=>{navigateToSection('hub');openMatchDetail(event);}}
           onShare={()=>handleShareLink(event.title,fixtureShareTime(event),`match/${event.id}`)}/>)}
@@ -4961,7 +4961,7 @@ function MainApp({ sharedContent,access }) {
               refresh={personalRefresh} top={()=>mainScroll.current?.scrollTo({y:0,animated:false})}/>
           )}
           {activeSection === 'home' && (homeDataLoading ? <DashboardSkeleton reduceMotion={reduceMotion} /> : (
-            <HomeDashboard viewerZone={clock.zone}
+            <HomeDashboard reduceMotion={reduceMotion} viewerZone={clock.zone}
               guest={isGuest}
               name={userProfile?.full_name}
               match={homeMatch}
@@ -4996,7 +4996,7 @@ function MainApp({ sharedContent,access }) {
           {activeSection === 'news' && (
             <View>
               <View style={styles.rowBetween}>
-                <Text style={styles.sectionTitle}>News & Notices</Text>
+                <Masthead kicker="Trackside">News & notices</Masthead>
                 <TouchableOpacity onPress={fetchNews}>
                   <Text style={styles.backBtnText}>↻ Refresh</Text>
                 </TouchableOpacity>
@@ -5066,7 +5066,7 @@ function MainApp({ sharedContent,access }) {
                   <Text style={styles.cardSub}>Official news, rule changes and cancellations will appear here.</Text>
                 </View>
               )) : (
-                newsPosts.map((post) => (
+                newsPosts.map((post,index) => (
                   <View key={post.id} style={[styles.card,{gap:6}]}>
                     <View style={styles.rowBetween}>
                       <Text style={[styles.cardTag, { flexShrink: 1 }]}>
@@ -5079,7 +5079,7 @@ function MainApp({ sharedContent,access }) {
                       )}
                     </View>
                     {post.audience_type&&post.audience_type!=='public'&&<Text style={styles.cardSub}>Restricted notice · {post.audience_type}</Text>}
-                    <Text style={styles.cardTitle}>{post.title}</Text>
+                    <Text style={[styles.cardTitle,index===0&&{fontSize:27,lineHeight:31,letterSpacing:-0.8}]}>{post.title}</Text>
                     <Text style={[styles.postBody, { marginTop: 6 }]}>{post.body}</Text>
                   </View>
                 ))
@@ -5138,7 +5138,7 @@ function MainApp({ sharedContent,access }) {
               )}
 
               <View style={styles.rowBetween}>
-                <Text style={styles.sectionTitle}>Match Centre & Results</Text>
+                <Masthead kicker="Fixtures & results">Match Centre</Masthead>
                 {canCreateAnyFixture && (
                   <TouchableOpacity
                     style={styles.smallOrangeBtn}
@@ -5167,12 +5167,6 @@ function MainApp({ sharedContent,access }) {
                   allowTrainingToggle: false,
                 })}
 
-
-              <TouchableOpacity accessibilityRole="link" style={styles.backBtn}
-                onPress={()=>Linking.openURL('mailto:'+SUPPORT_EMAIL+'?subject=Championship%20information')
-                  .catch(()=>Alert.alert('Championship information','Email '+SUPPORT_EMAIL))}>
-                <Text style={styles.backBtnText}>Submit championship information by email</Text>
-              </TouchableOpacity>
 
               {/* Upcoming vs Past Matches Toggle */}
               <View style={styles.toggleRow}>
@@ -5227,7 +5221,7 @@ function MainApp({ sharedContent,access }) {
                         <ChampionshipCard key={'championship:'+championship.id} edition={championship} meetings={championshipIndex.meetings}
                           events={allMatchEvents} open={openChampionship} styles={styles}/>
                       ) : (
-                        <FixtureCard viewerZone={clock.zone} key={m.id} match={m} names={getParticipatingClubNames(m)} logos={getParticipatingClubLogos(m)} onOpen={()=>openMatchDetail(m)}
+                        <FixtureCard reduceMotion={reduceMotion} viewerZone={clock.zone} key={m.id} match={m} names={getParticipatingClubNames(m)} logos={getParticipatingClubLogos(m)} onOpen={()=>openMatchDetail(m)}
                           onShare={()=>handleShareLink(m.title,`${m.competition||'Fixture'} • ${fixtureShareTime(m)}`,`match/${m.id}`)}/>
                       ))}
                     </View>
@@ -5253,7 +5247,7 @@ function MainApp({ sharedContent,access }) {
                         <ChampionshipCard key={'championship:'+championship.id} edition={championship} meetings={championshipIndex.meetings}
                           events={allMatchEvents} open={openChampionship} styles={styles}/>
                       ) : (
-                          <FixtureCard viewerZone={clock.zone} key={m.id} match={m} names={getParticipatingClubNames(m)} logos={getParticipatingClubLogos(m)} past onOpen={()=>openMatchDetail(m)}
+                          <FixtureCard reduceMotion={reduceMotion} viewerZone={clock.zone} key={m.id} match={m} names={getParticipatingClubNames(m)} logos={getParticipatingClubLogos(m)} past onOpen={()=>openMatchDetail(m)}
                             onShare={()=>handleShareLink(`${m.title}${m.result_summary?' — '+m.result_summary:''}`,`${m.competition||'Match'} • ${fixtureShareTime(m)}`,`match/${m.id}`)}/>
                         ))}
                       </View>
@@ -5261,6 +5255,12 @@ function MainApp({ sharedContent,access }) {
                   )}
                 </View>
               )}
+              <TouchableOpacity accessibilityRole="link" style={styles.backBtn}
+                onPress={()=>Linking.openURL('mailto:'+SUPPORT_EMAIL+'?subject=Championship%20information')
+                  .catch(()=>Alert.alert('Championship information','Email '+SUPPORT_EMAIL))}>
+                <Text style={styles.backBtnText}>Submit championship information by email</Text>
+              </TouchableOpacity>
+
             </View>
           )}
 
@@ -5346,9 +5346,12 @@ function MainApp({ sharedContent,access }) {
                   {renderScheduleForm({ allowClubPick: true, allowTrainingToggle: false })}
                   {renderScorekeepers(activeViewingMatch)}
                 </>}
-                <Text style={[styles.sectionTitle, { marginTop: 10, marginBottom: 4 }]}>
-                  {activeViewingMatch.title}
-                </Text>
+                <Banner kicker={activeViewingMatch.competition||'Match Centre'} name={activeViewingMatch.title}>
+                  <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>
+                    {getParticipatingClubNames(activeViewingMatch).map((team,index)=>
+                      <ClubBadge key={index} name={team} size={40} logoUrl={getParticipatingClubLogos(activeViewingMatch)[index]} alternate={index%2===1}/>)}
+                  </View>
+                </Banner>
                 {!!activeViewingMatch.result_summary && <ScorePanel match={activeViewingMatch} reduceMotion={reduceMotion}/>}
                 <FixtureStart event={activeViewingMatch} viewer={clock.zone} />
                 {!!activeViewingMatch.event_timezone&&<TouchableOpacity accessibilityRole="button" style={styles.chip}
@@ -5500,7 +5503,7 @@ function MainApp({ sharedContent,access }) {
           {activeSection === 'standings' && (!toolId || managedLeagues.some(l=>l.name===selectedStandingsLeague)) && (
             <View>
               <View style={styles.rowBetween}>
-                <Text style={styles.sectionTitle}>League Standings</Text>
+                <Masthead kicker="League tables">Standings</Masthead>
                 <TouchableOpacity disabled={savingStandings} onPress={() => {
                   fetchLeagueStandings();
                   setAutomaticRefresh(value => value + 1);
@@ -5656,7 +5659,7 @@ function MainApp({ sharedContent,access }) {
           {/* SECTION 3: MY CLUBS */}
           {activeSection === 'my_clubs' && !viewingClub && !managingClub && (
             <View>
-              <Text style={styles.sectionTitle}>My Clubs & Squads</Text>
+              <Masthead kicker="Club Hub">My clubs & squads</Masthead>
               {pendingJoinRequestsByClub.size > 0 && <View style={{marginBottom:14}}>
                 <Text accessibilityRole="header" style={styles.sectionTitle}>Join requests</Text>
                 {clubs.filter(club=>pendingJoinRequestsByClub.has(club.id)).map(club=>
@@ -5758,7 +5761,7 @@ function MainApp({ sharedContent,access }) {
           {/* SECTION 4: CLUB DIRECTORY */}
           {activeSection === 'directory' && !selectedCountry && (
             <View>
-              <Text style={styles.sectionTitle}>Club Directory</Text>
+              <Masthead kicker="Explore">Club directory</Masthead>
               {[
                 { name: 'United Kingdom', sub: 'CSF regions and home nations squads' },
                 { name: 'Australia', sub: 'Cycle Speedway Australia' },
@@ -5836,7 +5839,7 @@ function MainApp({ sharedContent,access }) {
           {activeSection === 'marketplace' && adult && !selectedListing && (
             <View>
               <View style={styles.rowBetween}>
-                <Text style={styles.sectionTitle}>CS Marketplace</Text>
+                <Masthead kicker="Buy & sell">Marketplace</Masthead>
                 <TouchableOpacity
                   style={styles.smallOrangeBtn}
                   onPress={() => {
@@ -5961,14 +5964,17 @@ function MainApp({ sharedContent,access }) {
                   <TouchableOpacity accessibilityRole="button"
                     accessibilityLabel={[item.title,item.price,item.is_sold?'Sold':'For sale','Seller '+seller.name].filter(Boolean).join(', ')}
                     accessibilityHint="Opens listing details" onPress={()=>openListingDetail(item)} activeOpacity={0.82}>
-                    <MarketplacePreview uri={photos[0]}/>
+                    <View style={{marginHorizontal:-16,marginTop:-16,overflow:'hidden',borderTopLeftRadius:16,borderTopRightRadius:16}}>
+                      <MarketplacePreview uri={photos[0]}/>
+                      {photos.length>1&&<Text style={{position:'absolute',right:12,bottom:21,backgroundColor:'#081220dc',padding:7,borderRadius:8,fontWeight:'700',color:'#fff'}}>{photos.length} photos</Text>}
+                    </View>
                     <View style={[styles.rowBetween,{flexWrap:'wrap',gap:8}]}>
                       <View style={styles.priceBadge}><Text style={styles.priceBadgeText}>{item.price}</Text></View>
                       {item.is_sold?<View style={styles.soldBadge}><Text style={styles.soldBadgeText}>SOLD</Text></View>:
                         <Text style={styles.cardTag}>{item.condition?.toUpperCase()}</Text>}
                     </View>
                     <Text style={[styles.cardTitle,{marginTop:4,marginBottom:6,fontSize:19}]}>{item.title}</Text>
-                    {photos.length>1&&<Text style={styles.cardSub}>{photos.length} photos in listing details</Text>}
+
                     <Text style={styles.cardSub} numberOfLines={fontScale>1.25?undefined:2}>{item.description}</Text>
                     <View style={[styles.rowBetween,{flexWrap:'wrap',gap:8,marginTop:8}]}>
                       <Text style={styles.cardSub}>Seller · {seller.name}</Text>
@@ -6185,13 +6191,13 @@ function MainApp({ sharedContent,access }) {
             <JuniorSpace photos={access.photos} club={selectedChannel.scope==='club'} key={selectedChannel.id} channel={selectedChannel.id} report={setReportTarget} back={()=>setSelectedChannel(null)}/>}
           {activeSection === 'forums' && (adult||(junior&&access.community)) && !selectedChannel && (
             <View>
-              <Text style={styles.sectionTitle}>Discussions</Text>
+              <Masthead kicker="Community">Discussions</Masthead>
               {visibleChannels.map((ch) => {
                 const locked = !canAccessChannel(ch);
                 return (
                   <TouchableOpacity
                     key={ch.id}
-                    style={[styles.card, locked && { opacity: 0.7 }]}
+                    style={[styles.card, {borderLeftWidth:3,borderLeftColor:locked?BRAND.border:BRAND.primary},locked && { opacity: 0.7 }]}
                     onPress={() => openChannel(ch)}
                   >
                     <View style={styles.rowBetween}>
@@ -6573,7 +6579,7 @@ function MainApp({ sharedContent,access }) {
           {/* SECTION 7: SETTINGS & HELP */}
           {activeSection === 'settings' && settingsSubPage === 'menu' && (
             <View>
-              <Text style={styles.sectionTitle}>Settings & Support</Text>
+              <Masthead kicker="Account">Settings & support</Masthead>
               <Support/>
 
               <TouchableOpacity accessibilityRole="button" style={styles.card} onPress={() => setSettingsSubPage('profile')}>
@@ -6632,6 +6638,7 @@ function MainApp({ sharedContent,access }) {
                   <Text style={[styles.primaryBtnText,{color:BRAND.white}]}>Sign Out</Text>
                 </TouchableOpacity>
               )}
+              <Credits/>
             </View>
           )}
 

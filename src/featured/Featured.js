@@ -1,3 +1,4 @@
+import {Masthead} from '../Trackside';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, Image, Linking, Text, TouchableOpacity, View } from 'react-native';
 import { useTheme } from '../../theme';
@@ -171,7 +172,7 @@ export function Featured({ canManage, onManage, onEdit, onRelated, scrollTop, re
   return (
     <View style={{ gap:14, width:'100%',maxWidth:780,alignSelf:'center' }}>
       <View style={[styles.rowBetween,{alignItems:'center',flexWrap:'wrap'}]}>
-        <Text accessibilityRole="header" style={[styles.sectionTitle,{fontSize:30,lineHeight:36,marginBottom:0}]}>Featured</Text>
+        <Masthead kicker="Stories & creators">Featured</Masthead>
         {canManage && <Action onPress={onManage}>Manage Featured Content</Action>}
       </View>
       {error && <Text accessibilityRole="alert" style={styles.cardSub}>Featured is unavailable right now.</Text>}

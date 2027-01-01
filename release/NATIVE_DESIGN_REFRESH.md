@@ -5,17 +5,19 @@ This change is an isolated visual development pass on the current owner-acceptan
 ## Scope
 
 - Brand: navy/ink neutral surfaces, existing orange identity, accessible semantic colours, coherent spacing and rounded corners. Light and dark themes are both refreshed.
-- Home: prioritised race centre, direct access to the Match Centre, a compact bento-style group of shortcuts, and news with less visual duplication.
-- Match Centre: reusable team scoreboards that keep the score attached to the team at narrow widths. A live result is labelled provisional; a past fixture without a score is marked result pending. Free-text and individual results are not parsed into two-team scores.
-- Standings: stronger rank treatment, clearer league points versus race points, consistent exact values (including fractions and equal positions).
+- Home: prioritised race centre, direct access to the Match Centre, a real race photograph and four direct shortcuts, and news with less visual duplication.
+- Match Centre: a central score with separate club crests and a stacked layout at narrow widths. A live result is labelled provisional; a past fixture without a score is marked result pending. Free-text and individual results are not parsed into two-team scores.
+- Standings: stronger rank treatment, clearer league points versus race points, consistent exact values (including fractions and equal positions). Tap a row for the available per-meeting averages.
 - Championships: vertical stage progression and explicit confirmed/pending qualification sections. Existing route sources and rule-based qualification logic remain authoritative.
-- My Hub: clearer statistic tiles and selectable chart columns with stronger selection and contrast.
+- My Hub: clearer statistic tiles and selectable SVG line charts with stronger selection and contrast.
 - Featured: native editorial cards use existing authorised media; absent covers do not generate fake photos.
 - Shared components: refresh form, chip, header, card and action styling used by clubs, marketplace, discussions, settings and admin. Existing permissions and screen behaviours are intentionally preserved.
 
 ## Implementation approach
 
-The React Bits bento/pill navigation patterns and motion principles, curated UI libraries and sports-chart references inform the design. This is native React Native code rather than imported browser-only components. Existing Expo glass, accessibility and reduced-motion mechanisms remain in place. No app dependencies, new native modules or external image requests have been added.
+The React Bits bento/pill navigation patterns and motion principles, curated UI libraries and sports-chart references inform the design. This is native React Native code rather than imported browser-only components. Existing Expo glass, accessibility and reduced-motion mechanisms remain in place. The app now uses SDK-compatible Reanimated and Worklets for score transitions, React Native SVG for icons and performance charts, and Expo LinearGradient for covers. Run npm ci and use a build containing these native modules. The bundled photograph is credited in Settings and [the asset notes](../assets/gate.md). Club branding uses existing authorised logos. Scoresheets remain in the existing protected views.
+
+Component previews use illustrative data in a web harness with native effects disabled. They do not establish physical device performance. Verify chart scrolling, score updates, reduced transparency, and transitions on device.
 
 ## Owner acceptance before release
 

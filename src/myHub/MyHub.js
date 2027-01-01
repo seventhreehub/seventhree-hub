@@ -1,3 +1,4 @@
+import {Masthead} from '../Trackside';
 import React, { useEffect, useMemo, useState, useRef } from 'react';
 import { Alert, Keyboard, Share, Image, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useTheme } from '../../theme';
@@ -822,9 +823,7 @@ export default function MyHub({
       ) : (
         <>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <Text accessibilityRole="header" style={[s.sectionTitle, { flex: 1, marginBottom: 0 }]}>
-              My Hub
-            </Text>
+            <View style={{flex:1}}><Masthead kicker="Personal">My Hub</Masthead></View>
             <TouchableOpacity
               accessibilityRole="button"
               accessibilityLabel="Settings and support"

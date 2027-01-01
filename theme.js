@@ -19,7 +19,7 @@ function makeStyles(BRAND){return StyleSheet.create({
 
   card: {
     backgroundColor: BRAND.surface,
-    borderRadius: 20,
+    borderRadius: 16,
     padding: 16,
     marginBottom: 14,
     borderWidth: 1,
@@ -149,7 +149,7 @@ function makeStyles(BRAND){return StyleSheet.create({
   miniBadgeText: { color: BRAND.accent, fontSize: 9, fontWeight: '800' },
 
   content: { flex: 1, paddingHorizontal: 16, paddingTop: 14 },
-  sectionTitle: { color: BRAND.white, fontSize: 30, fontWeight: '900', marginBottom: 17, letterSpacing: -1.1, flexShrink: 1 },
+  sectionTitle: { color: BRAND.white, fontSize: 32, fontWeight: '900', marginBottom: 17, letterSpacing: -1.1, flexShrink: 1 },
   cardTag: { color: BRAND.accent, fontSize: 11, fontWeight: '800', marginBottom: 5, letterSpacing: 0.5 },
   lockedTag: { color: BRAND.muted, fontSize: 10, fontWeight: '800' },
   cardTitle: { color: BRAND.white, fontSize: 20, fontWeight: '800', lineHeight: 26, letterSpacing:-0.45, flexShrink: 1 },
@@ -286,7 +286,7 @@ function makeStyles(BRAND){return StyleSheet.create({
   postImage: { width: '100%', height: 210, borderRadius: 12, marginTop: 10, resizeMode: 'cover' },
 
   modalRoot: { flex: 1, flexDirection: 'row' },
-  modalBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.72)' },
+  modalBackdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.72)' },
   drawerContainer: {
     backgroundColor: BRAND.surface,
     height: '100%',

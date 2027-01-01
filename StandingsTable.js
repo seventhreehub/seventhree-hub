@@ -1,5 +1,6 @@
+import {perMeeting} from './src/trackMetrics.mjs';
 import React, {useMemo} from 'react';
-import {Text, View, useWindowDimensions} from 'react-native';
+import {Text, Pressable, View, useWindowDimensions} from 'react-native';
 import {ClubBadge} from './HubUI';
 import {useTheme} from './theme';
 import {standingsLayout} from './src/sportsPresentation.mjs';
@@ -26,7 +27,12 @@ export function StandingsLine({row, position, logoUrl, layout}) {
   const race = row.race_points;
   const label = [position != null && 'Position '+position, row.team_name, row.played+' played',
     race != null && race+' race points', row.league_points+' league points'].filter(Boolean).join(', ');
-  return <View accessible accessibilityLabel={label} style={[
+  const [open,toggle]=React.useState(false);
+  const league=perMeeting(row.league_points,row.played);
+  const average=perMeeting(race,row.played);
+  const detail=[league!=null&&league+' league pts',average!=null&&average+' race pts'].filter(Boolean).join(' · ');
+  return <View>
+    <Pressable accessibilityRole="button" accessibilityState={{expanded:open}} accessibilityHint="Shows average points per meeting" onPress={()=>toggle(!open)} accessible accessibilityLabel={label} style={[
     styles.tableLine, stacked && {flexDirection:'column', alignItems:'stretch'},
     {borderRadius:14,backgroundColor:leader?BRAND.highlight:BRAND.surfaceElevated,borderWidth:1,borderColor:leader?BRAND.highlightBorder:BRAND.border,paddingHorizontal:7,paddingVertical:10},
   ]}>
@@ -34,7 +40,7 @@ export function StandingsLine({row, position, logoUrl, layout}) {
       <View style={{minWidth:26,paddingHorizontal:4,paddingVertical:6,borderRadius:8,backgroundColor:leader?BRAND.orangeSoft:BRAND.bg,alignItems:'center'}}><Text style={[styles.tableNumber,{color:leader?BRAND.accent:BRAND.muted,textAlign:'center',fontWeight:'900'}]}>{position}</Text></View>
       <ClubBadge name={row.team_name} logoUrl={logoUrl} size={28}/>
       <View style={{flex:1}}>
-        <Text style={styles.membershipClub}>{row.team_name}</Text>
+        <Text style={styles.membershipClub}>{row.team_name} <Text style={{color:BRAND.accent}}>{open?'−':'+'}</Text></Text>
         {race != null && <Text style={styles.cardSub}>{race} race points</Text>}
       </View>
     </View>
@@ -42,5 +48,10 @@ export function StandingsLine({row, position, logoUrl, layout}) {
       <Text style={[styles.tableNumber, stacked ? {flexShrink:1} : {width:playedWidth}]}>{row.played}{stacked && ' played'}</Text>
       <Text style={[styles.tablePoints, stacked ? {flexShrink:1} : {width:pointsWidth},{color:leader?BRAND.accent:BRAND.white,fontWeight:'900'}]}>{row.league_points}{stacked && ' pts'}</Text>
     </View>
+    </Pressable>
+    {open&&<View style={{padding:12,backgroundColor:BRAND.bg,borderRadius:12}}>
+      <Text style={styles.cardTag}>PER MEETING</Text>
+      <Text style={styles.membershipClub}>{detail||'Average unavailable'}</Text>
+    </View>}
   </View>;
 }

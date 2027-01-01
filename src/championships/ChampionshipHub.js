@@ -1,3 +1,4 @@
+import {RouteMap} from '../Trackside';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Text, TouchableOpacity, View } from 'react-native';
 import { supabase } from '../../supabase';
@@ -202,7 +203,7 @@ export default function ChampionshipHub({ id, userId, nowMs, close, openFixture,
           return <View key={r.id} style={[styles.sectionRow,{paddingLeft:12,borderLeftWidth:3,borderLeftColor:brand.accent}]}>
             <Text style={styles.cardTitle}>{r.title}</Text>
             <Text style={styles.cardSub}>{routeMethods[r.method]} · {r.places} {r.places===1?'place':'places'}</Text>
-            {!!sources.length && <Text style={styles.cardSub}>From {sources.join(', ')}</Text>}
+            <RouteMap sources={sources} target={stage.title}/>
             <View style={{padding:10,borderRadius:12,backgroundColor:confirmed.length?brand.greenSoft:brand.surfaceElevated}}>
               <Text style={[styles.byline,{color:confirmed.length?brand.green:brand.muted}]}>{confirmed.length ? 'Confirmed · '+confirmed.map(q=>entries.get(q.entry_id)).join(', ') : 'Qualification awaiting confirmation'}</Text>
             </View>
