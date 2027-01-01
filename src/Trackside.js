@@ -1,3 +1,4 @@
+import {SectionCover} from './Insignia';
 import React from 'react';
 import {View,Text,Image,StyleSheet,Pressable,Linking,Alert} from 'react-native';
 import Svg,{Ellipse} from 'react-native-svg';
@@ -17,6 +18,7 @@ export function Score({value,reduced,style}){
 
 export function Masthead({children,kicker}){
   const {BRAND,styles}=useTheme();
+  if(kicker!=='Trackside'&&kicker!=='Personal')return <SectionCover kicker={kicker}>{children}</SectionCover>;
   return <View style={{flexShrink:1,marginBottom:14,gap:4}}>
     <View style={row}><View style={{width:22,height:3,backgroundColor:BRAND.primary}}/>
       <Text style={[label,{color:BRAND.accent,flexShrink:1}]}>{kicker}</Text></View>
@@ -27,10 +29,10 @@ export function Masthead({children,kicker}){
 export function Banner({kicker,name,crest,logo,children}){
   return <LinearGradient start={{x:0,y:0}} end={{x:1,y:1}} colors={['#243957','#101b2c','#351d1c']}
     style={{padding:20,borderRadius:18,overflow:'hidden',gap:14,marginBottom:14}}>
-    <View pointerEvents="none" style={{position:'absolute',right:-100,top:-55,transform:[{rotate:'-25deg'}]}}>
+    <View pointerEvents="none" style={{position:'absolute',right:-174,top:-64,transform:[{rotate:'-25deg'}]}}>
       <Svg width={340} height={220}>
         {[0,1,2,3,4,5].map(i=><Ellipse key={i} cx={170} cy={110} rx={160-i*10} ry={100-i*10}
-          fill="none" stroke={i===3?ember:'#c4dcff'} strokeOpacity={i===3?0.53:0.16} strokeWidth={i===3?3:1}/>)}
+          fill="none" stroke={i===3?ember:'#c4dcff'} strokeOpacity={i===3?0.33:0.13} strokeWidth={i===3?3:1}/>)}
       </Svg>
     </View>
     {!!logo&&<Image accessible={false} blurRadius={30} source={{uri:logo}} style={{position:'absolute',right:-25,top:-40,width:190,height:190,opacity:0.24}}/>}

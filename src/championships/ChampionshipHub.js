@@ -1,4 +1,4 @@
-import {RouteMap} from '../Trackside';
+import {Masthead,RouteMap} from '../Trackside';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Text, TouchableOpacity, View } from 'react-native';
 import { supabase } from '../../supabase';
@@ -143,8 +143,8 @@ export default function ChampionshipHub({ id, userId, nowMs, close, openFixture,
       <Text style={styles.backBtnText}>{error} Tap to retry.</Text>
     </TouchableOpacity>}
     {edition && <>
-      <View style={[styles.card,styles.featureCard]}>
-        <Text accessibilityRole="header" style={styles.sectionTitle}>{edition.name}</Text>
+      <View style={{marginBottom:14}}>
+        <Masthead kicker="Championship">{edition.name}</Masthead>
         <Text style={styles.cardSub}>{edition.season} · {edition.organiser} · {edition.status}</Text>
         <Text style={styles.cardSub}>{edition.starts_on}{edition.ends_on!==edition.starts_on?' to '+edition.ends_on:''}</Text>
         {userId && edition.status==='published' && <View style={{flexDirection:'row',gap:16,flexWrap:'wrap'}}>

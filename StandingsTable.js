@@ -42,6 +42,10 @@ export function StandingsLine({row, position, logoUrl, layout}) {
       <View style={{flex:1}}>
         <Text style={styles.membershipClub}>{row.team_name} <Text style={{color:BRAND.accent}}>{open?'−':'+'}</Text></Text>
         {race != null && <Text style={styles.cardSub}>{race} race points</Text>}
+        {layout.maxPoints>0&&Number(row.league_points)>=0&&row.league_points!=null&&
+          <View accessible={false} style={{height:4,backgroundColor:BRAND.border,marginTop:6,borderRadius:3}}>
+            <View style={{height:4,width:(100*Number(row.league_points)/layout.maxPoints)+'%',backgroundColor:leader?BRAND.primary:BRAND.muted,borderRadius:3}}/>
+          </View>}
       </View>
     </View>
     <View style={{flexDirection:'row', flexWrap:'wrap', alignItems:'baseline', justifyContent:'space-between'}}>

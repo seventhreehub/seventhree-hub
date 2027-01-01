@@ -14,7 +14,8 @@ export function standingsLayout(width, fontScale, rows) {
   const pointsWidth = Math.ceil((digits * 12 + 10) * scale);
   const playedWidth = Math.ceil(40 * scale);
   const stacked = width < 86 + 157 * scale + pointsWidth + playedWidth;
-  return {stacked, pointsWidth, playedWidth};
+  const maxPoints=rows.reduce((best,r)=>Math.max(best,Number(r.league_points)||0),0);
+  return {stacked, pointsWidth, playedWidth,maxPoints};
 }
 
 // Only unambiguous two-team integer summaries become a two-column scoreboard.

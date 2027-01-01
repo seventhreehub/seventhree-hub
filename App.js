@@ -1,3 +1,4 @@
+import {Insignia} from './src/Insignia';
 import {NewsFeed,NewsComposer} from './src/NewsFeed';
 import {categories as NEWS_CATEGORIES} from './src/newsDisplay.mjs';
 import {Masthead,Banner,Credits} from './src/Trackside';
@@ -155,9 +156,9 @@ function MarketplacePreview({uri}){
   const [failed,setFailed]=useState(null);
   if(uri&&failed!==uri)return <Image accessible={false} source={{uri}} resizeMethod="resize"
     style={[styles.marketplaceCardImage,{aspectRatio:1.42,borderRadius:0}]} onError={()=>setFailed(uri)}/>;
-  return <View accessible={false} style={{minHeight:108,backgroundColor:BRAND.surfaceElevated,borderRadius:16,
+  return <View accessible={false} style={{minHeight:80,backgroundColor:BRAND.surfaceElevated,borderRadius:16,
     marginBottom:10,alignItems:'center',justifyContent:'center',padding:10}}>
-    <HubIcon name="market" color={BRAND.muted} size={30}/>
+    <HubIcon name="market" color={BRAND.muted} size={32}/>
     <Text style={styles.cardSub}>{uri?'Preview unavailable':'No listing photos'}</Text>
   </View>;
 }
@@ -4197,7 +4198,7 @@ function MainApp({ sharedContent,access }) {
         </Banner>
 
         {!clubPanel && panels.filter(panel=>panel[3]).map(([name,description,count])=><TouchableOpacity key={name}
-          accessibilityRole="button" style={styles.card} onPress={()=>{
+          accessibilityRole="button" style={{borderBottomWidth:1,borderColor:BRAND.border,paddingVertical:14}} onPress={()=>{
             if (name==='Club discussions') {navigateToSection('forums');void openChannel(clubDiscussion);}
             else if (name==='Club management') openManageClubPanel(viewingClub);
             else if (name==='Membership requests') {openManageClubPanel(viewingClub);setClubTask('Membership requests');}
@@ -4428,7 +4429,7 @@ function MainApp({ sharedContent,access }) {
     const chooseTask=task=>{setClubTask(task);setClubEventSearch('');setEditingFixtureDetails(null);mainScroll.current?.scrollTo({y:0,animated:false});};
     if(!tasks.some(([name])=>name===clubTask)) return <View>
       <TouchableOpacity accessibilityRole="button" style={styles.backBtn} onPress={()=>setManagingClub(null)}><Text style={styles.backBtnText}>← Back to club</Text></TouchableOpacity>
-      <Text accessibilityRole="header" style={styles.sectionTitle}>Manage {managingClub.name}</Text>
+      <Masthead kicker="Administration">Manage {managingClub.name}</Masthead>
       {tasks.map(([name,hint])=><TouchableOpacity accessibilityRole="button" key={name} style={styles.card} onPress={()=>chooseTask(name)}>
         <Text style={styles.cardTitle}>{name} →</Text><Text style={styles.cardSub}>{hint}</Text>
       </TouchableOpacity>)}
@@ -4713,7 +4714,9 @@ function MainApp({ sharedContent,access }) {
           ) : (
           <View style={styles.card}>
             <Text accessibilityRole="header" style={[styles.sectionTitle,{marginBottom:5}]}>{authMode==='signup'?'Join the Hub':'Welcome back'}</Text>
-            <Text style={[styles.cardSub,{marginBottom:15}]}>{authMode==='signup'?'Create a free account and connect with your clubs.':'Sign in to follow fixtures, manage your clubs and join the community.'}</Text>
+            <Text style={[styles.cardSub,{marginBottom:15}]}>{process.env.EXPO_PUBLIC_PHASE3_TEST==='1'
+              ? 'Test environment · Use a test account. Live SevenThree Stats accounts are separate here.'
+              : 'Already on SevenThree Stats? Sign in with your SevenThree account to see your approved rider profile in My Hub.'}</Text>
             <View style={styles.toggleRow}>
               <TouchableOpacity
                 accessibilityRole="button" accessibilityState={{selected:authMode==='login'}}
@@ -5128,8 +5131,8 @@ function MainApp({ sharedContent,access }) {
                 </View>
               )}
 
-              <View style={styles.rowBetween}>
                 <Masthead kicker="Fixtures & results">Match Centre</Masthead>
+              <View style={{alignItems:'flex-end'}}>
                 {canCreateAnyFixture && (
                   <TouchableOpacity
                     style={styles.smallOrangeBtn}
@@ -5493,9 +5496,9 @@ function MainApp({ sharedContent,access }) {
           </TouchableOpacity>}
           {activeSection === 'standings' && (!toolId || managedLeagues.some(l=>l.name===selectedStandingsLeague)) && (
             <View>
-              <View style={styles.rowBetween}>
                 <Masthead kicker="League tables">Standings</Masthead>
-                <TouchableOpacity disabled={savingStandings} onPress={() => {
+              <View style={{alignItems:'flex-end'}}>
+                <TouchableOpacity accessibilityRole="button" style={{minHeight:46,justifyContent:"center"}} disabled={savingStandings} onPress={() => {
                   fetchLeagueStandings();
                   setAutomaticRefresh(value => value + 1);
                 }}>
@@ -5632,7 +5635,7 @@ function MainApp({ sharedContent,access }) {
                           <TouchableOpacity style={styles.smallOrangeBtn} disabled={savingStandings} onPress={()=>beginStandingEdit(row)}>
                             <Text style={styles.smallOrangeBtnText}>Edit</Text>
                           </TouchableOpacity>
-                          <TouchableOpacity disabled={savingStandings} onPress={() => deleteStandingRow(row.id)}>
+                          <TouchableOpacity accessibilityRole="button" style={{minHeight:46,justifyContent:"center"}} disabled={savingStandings} onPress={() => deleteStandingRow(row.id)}>
                             <Text style={{ color: BRAND.red, fontSize: 12, fontWeight: '700', marginLeft: 6 }}>
                               Remove
                             </Text>
@@ -5778,7 +5781,7 @@ function MainApp({ sharedContent,access }) {
               <TouchableOpacity style={styles.backBtn} onPress={() => setSelectedCountry(null)}>
                 <Text style={styles.backBtnText}>← Back to Countries</Text>
               </TouchableOpacity>
-              <Text style={styles.sectionTitle}>{selectedCountry}</Text>
+              <Masthead kicker="Explore">{selectedCountry}</Masthead>
               {selectedCountry === 'United Kingdom' ? (
                 UK_REGIONS.map((region) => {
                   const count = clubsForDirectory(clubs, selectedCountry, region).length;
@@ -5810,7 +5813,7 @@ function MainApp({ sharedContent,access }) {
               <TouchableOpacity style={styles.backBtn} onPress={() => setSelectedClubRegion(null)}>
                 <Text style={styles.backBtnText}>← Back to {selectedCountry} Regions</Text>
               </TouchableOpacity>
-              <Text style={styles.sectionTitle}>{selectedClubRegion}</Text>
+              <Masthead kicker="Explore">{selectedClubRegion}</Masthead>
               {renderDirectoryClubCards(clubsForDirectory(clubs, selectedCountry, selectedClubRegion))}
             </View>
           )}
@@ -5829,8 +5832,8 @@ function MainApp({ sharedContent,access }) {
             <JuniorSpace photos={access.photos} market report={setReportTarget}/>:<Text style={styles.cardSub}>Marketplace is available to eligible signed-in members.</Text>)}
           {activeSection === 'marketplace' && adult && !selectedListing && (
             <View>
-              <View style={styles.rowBetween}>
                 <Masthead kicker="Buy & sell">Marketplace</Masthead>
+              <View style={{alignItems:'flex-end'}}>
                 <TouchableOpacity
                   style={styles.smallOrangeBtn}
                   onPress={() => {
@@ -6197,10 +6200,12 @@ function MainApp({ sharedContent,access }) {
                       </Text>
                       {locked && <Text style={styles.lockedTag}>PENDING / LOCKED</Text>}
                     </View>
-                    <Text style={styles.cardTitle}>{ch.title}</Text>
-                    <Text style={styles.cardSub}>
-                      {locked ? 'Awaiting Club approval' : 'Tap to view feed & posts →'}
-                    </Text>
+                    <View style={{flexDirection:'row',gap:12,alignItems:'center'}}>
+                      <View style={{flex:1}}><Text style={styles.cardTitle}>{ch.title}</Text>
+                        {locked&&<Text style={styles.cardSub}>Awaiting club approval</Text>}
+                      </View>
+                      <HubIcon name={locked?'admin':'arrow'} color={BRAND.accent}/>
+                    </View>
                   </TouchableOpacity>
                 );
               })}
@@ -6220,7 +6225,7 @@ function MainApp({ sharedContent,access }) {
                 <Text style={styles.backBtnText}>← Back to Channels</Text>
               </TouchableOpacity>
               <View style={styles.rowBetween}>
-                <Text style={styles.sectionTitle}>{selectedChannel.title}</Text>
+                <Masthead kicker="Community">{selectedChannel.title}</Masthead>
                 <TouchableOpacity
                   style={styles.smallOrangeBtn}
                   onPress={() =>
@@ -6654,7 +6659,7 @@ function MainApp({ sharedContent,access }) {
               <TouchableOpacity style={styles.backBtn} onPress={() => setSettingsSubPage('menu')}>
                 <Text style={styles.backBtnText}>← Back to Settings</Text>
               </TouchableOpacity>
-              <Text style={styles.sectionTitle}>Profile & Club Memberships</Text>
+              <Masthead kicker="Account">Profile &amp; clubs</Masthead>
               {access.photos&&activeUserId&&<Media purpose="profile" subject={activeUserId} upload/>}
               {isGuest ? (
                 <View style={styles.card}>
@@ -6780,7 +6785,7 @@ function MainApp({ sharedContent,access }) {
               <TouchableOpacity style={styles.backBtn} onPress={() => setSettingsSubPage('menu')}>
                 <Text style={styles.backBtnText}>← Back to Settings</Text>
               </TouchableOpacity>
-              <Text style={styles.sectionTitle}>Notification Settings</Text>
+              <Masthead kicker="Account">Notifications</Masthead>
               {!isGuest && (
                 <View style={styles.card}>
                   <View style={[styles.settingSwitchRow, { borderTopWidth: 0, paddingTop: 4, marginTop: 4 }]}>
@@ -6913,7 +6918,7 @@ function MainApp({ sharedContent,access }) {
 
           {activeSection==='moderation'&&canModerate&&!isGuest&&(<View><Text style={styles.sectionTitle}>Moderation</Text><CaseReview reports={adminReports} refresh={fetchAdminReports} platform={hasGrant('moderate_content')}/></View>)}
           {activeSection==='delegated_admin' && !isGuest && <View>
-            <Text accessibilityRole="header" style={styles.sectionTitle}>My admin tools</Text>
+            <Masthead kicker="Administration">My admin tools</Masthead>
             <ClubAdminButton onPress={fetchAdminGrants}>Refresh permissions</ClubAdminButton>
             {!ownGrants.length && <Text style={styles.cardSub}>You currently have no active delegated permissions.</Text>}
             {tool && <TouchableOpacity accessibilityRole="button" style={styles.backBtn} onPress={returnToTools}>
@@ -6975,7 +6980,7 @@ function MainApp({ sharedContent,access }) {
           {/* SECTION 8: GLOBAL ADMIN (WITH AUDIT LOG & SUGGESTIONS) */}
           {activeSection === 'admin' && isGlobalAdmin && !isGuest && !selectedAdminUser && (
             <View>
-              <Text accessibilityRole="header" style={styles.sectionTitle}>{adminPage || 'Global Admin'}</Text>
+              <Masthead kicker="Administration">{adminPage || 'Global Admin'}</Masthead>
               {adminPage && <TouchableOpacity accessibilityRole="button" style={styles.backBtn} onPress={()=>showAdminPage(null)}>
                 <Text style={styles.backBtnText}>← Global Admin</Text>
               </TouchableOpacity>}
@@ -7349,9 +7354,11 @@ function MainApp({ sharedContent,access }) {
               </View>
 
               <View style={styles.drawerUserBox}>
-                <Text style={styles.drawerUserName}>
+                <View style={{flexDirection:'row',gap:12,alignItems:'center'}}>
+                <Insignia kind={isGuest?'flag':'clubs'} size={44}/>
+                <Text style={[styles.drawerUserName,{flex:1}]}>
                   {isGuest ? 'Guest Browsing' : userProfile?.full_name || 'Member'}
-                </Text>
+                </Text></View>
                 <View style={[styles.badgeContainer, { marginTop: 6 }]}>
                   {visibleGlobalRoles.map((role) => (
                     <View key={role} style={styles.roleBadge}>

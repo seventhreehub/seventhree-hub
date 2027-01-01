@@ -1,3 +1,4 @@
+import {LinkedStats} from './StatsCard';
 import {Masthead} from '../Trackside';
 import React, { useEffect, useMemo, useState, useRef } from 'react';
 import { Alert, Keyboard, Share, Image, Text, TextInput, TouchableOpacity, View } from 'react-native';
@@ -816,9 +817,7 @@ export default function MyHub({
           >
             <Text style={s.backBtnText}>← Back to My Hub</Text>
           </TouchableOpacity>
-          <Text accessibilityRole="header" style={s.sectionTitle}>
-            {page}
-          </Text>
+          <Masthead kicker="My season">{page}</Masthead>
         </>
       ) : (
         <>
@@ -891,6 +890,7 @@ export default function MyHub({
               </>
             )}
           </View>
+          {!!owner&&<LinkedStats client={supabase} owner={owner} refresh={refresh}/>}
           {!!owner && !rider && (
             <>
               {followedClubs.length > 0 && (
@@ -908,6 +908,7 @@ export default function MyHub({
           )}
         </>
       )}
+      {!!owner&&page==='My Statistics'&&<LinkedStats client={supabase} owner={owner} refresh={refresh}/>}
       {privatePanel}
       {page === 'My Fixtures' && (
         <View style={s.card}>

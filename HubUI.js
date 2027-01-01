@@ -1,3 +1,6 @@
+import {LinearGradient} from 'expo-linear-gradient';
+import {Insignia} from './src/Insignia';
+import {NewsArt} from './src/NewsArt';
 import {NewsItem} from './src/NewsFeed';
 import Svg,{Path} from 'react-native-svg';
 import {Cover,Score} from './src/Trackside';
@@ -89,27 +92,29 @@ export function ClubBadge({name,logoUrl,size=52,alternate=false}){
   </View>;
 }
 function RaceBoard({names,logos,display,presentation,stacked,reduced}){
-  const {BRAND:b}=useTheme();
   if(names.length!==2)return null;
   const value=presentation.scores?presentation.scores.join(' – '):presentation.live?'Live':presentation.summary?'v':display.time||'TBC';
   const team=i=><View style={{flex:stacked?undefined:1,flexDirection:stacked?'row':'column',alignItems:'center',gap:8}}>
     <ClubBadge name={names[i]} logoUrl={logos[i]} size={stacked?34:48} alternate={i===1}/>
-    <Text style={{color:b.white,fontWeight:'800',textAlign:'center',flexShrink:1}}>{names[i]}</Text>
+    <Text style={{color:'#fff',fontWeight:'800',textAlign:'center',flexShrink:1}}>{names[i]}</Text>
   </View>;
-  return <View style={{gap:10,paddingVertical:15,borderTopWidth:1,borderBottomWidth:1,borderColor:b.border,
+  return <LinearGradient colors={['#263c59','#101a2b','#302640']} start={{x:0,y:0}} end={{x:1,y:1}}
+    style={{gap:6,paddingHorizontal:8,paddingVertical:18,borderRadius:14,
     alignItems:stacked?'stretch':'center',flexDirection:stacked?'column':'row'}}>
     {team(0)}
-    <Score reduced={reduced} value={value} style={{textAlign:'center',color:presentation.live?b.green:b.white,
+    <Score reduced={reduced} value={value} style={{textAlign:'center',color:presentation.live?'#78fbc1':'#fff',
       fontSize:value.length>8?20:28,maxWidth:stacked?'100%':'45%'}}/>
     {team(1)}
-  </View>;
+  </LinearGradient>;
 }
 export function ClubRow({name,count,description}){
   const {BRAND:b,styles:s}=useTheme();
   const icons={'Club information':'pin',Announcements:'news','Training sessions':'calendar',Fixtures:'trophy',
     Availability:'alert',Members:'clubs',Photos:'news','Club discussions':'chat','Club management':'settings','Membership requests':'person'};
   return <View style={{flexDirection:'row',alignItems:'center',gap:12}}>
-    <HubIcon name={icons[name]||'clubs'} color={b.accent}/>
+    <View style={{width:44,height:44,borderRadius:14,backgroundColor:count?b.redSoft:b.orangeSoft,alignItems:'center',justifyContent:'center'}}>
+      <HubIcon name={icons[name]||'clubs'} color={count?b.red:b.accent}/>
+    </View>
     <View style={{flex:1}}>
       <Text style={s.membershipClub}>{name}{count>0&&<Text style={{color:b.red}}> · {count} pending</Text>}</Text>
       <Text style={s.cardSub}>{description}</Text>
@@ -161,7 +166,7 @@ export function HomeDashboard({viewerZone,guest,name,match,matchNames,matchLogos
     <View style={{flexDirection:'row',flexWrap:'wrap',rowGap:14}}>
       {SHORTCUTS.filter(item=>!item.wide).map(item=><Pressable accessibilityRole="button" key={item.key} onPress={()=>openSection(item.key)}
         style={({pressed})=>({width:stacked?'50%':'25%',alignItems:'center',gap:6,opacity:pressed?0.65:1})}>
-        <View style={[s.shortIcon,{width:46,height:46,borderRadius:23}]}><HubIcon name={item.icon} color={BRAND.accent} size={23}/></View>
+        <Insignia kind={item.key==='featured'?'photo':item.icon} size={51}/>
         <Text style={{fontSize:12,textAlign:'center',fontWeight:'700',color:BRAND.white}}>{item.label}</Text>
       </Pressable>)}
     </View>
@@ -227,12 +232,15 @@ function dashboardStyles(BRAND){return StyleSheet.create({
 });}
 
 export function AuthBrand(){
-  const {BRAND,mode}=useTheme();const {extra}=HUB_STYLES[mode];
-  return <View style={extra.auth}>
-    <View style={extra.authGlow} pointerEvents="none"/>
-    <View style={extra.authBadge}><Image source={require('./assets/icon.png')} style={{width:84,height:84,borderRadius:23}} resizeMode="contain" accessibilityLabel="SevenThree Hub logo" accessibilityIgnoresInvertColors/></View>
-    <Text accessibilityRole="header" style={extra.authTitle}>SevenThree <Text style={{color:BRAND.accent}}>HUB</Text></Text>
-    <Text style={extra.authSub}>Your home for Cycle Speedway.</Text>
+  return <View style={{backgroundColor:'#0e1b31',overflow:'hidden',borderRadius:20,marginBottom:18}}>
+    <NewsArt category="Events"/>
+    <View style={{flexDirection:'row',alignItems:'center',padding:16,gap:12}}>
+      <Image source={require('./assets/icon.png')} style={{width:50,height:50,borderRadius:14}} resizeMode="contain" accessible={false}/>
+      <View style={{flex:1}}>
+        <Text accessibilityRole="header" style={{color:'#fff',fontSize:25,fontWeight:'900',fontStyle:'italic'}}>SevenThree <Text style={{color:'#ff986a'}}>HUB</Text></Text>
+        <Text style={{color:'#cad7e9',fontSize:14}}>Your home for cycle speedway</Text>
+      </View>
+    </View>
   </View>;
 }
 export function MonthHeader({label,count,expanded,onPress,reduceMotion,hapticsEnabled}){

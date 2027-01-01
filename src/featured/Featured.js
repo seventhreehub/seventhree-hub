@@ -180,7 +180,7 @@ export function Featured({ canManage, onManage, onEdit, onRelated, scrollTop, re
       {page && !posts.length && <Text style={styles.cardSub}>There are no features to read right now.</Text>}
       {posts.map((post,i) => (
         <View key={post.id}><TouchableOpacity activeOpacity={0.85} accessibilityRole="button" accessibilityLabel={['Open '+post.title,post.attribution,post.description].filter(Boolean).join(', ')}
-          style={[styles.card,i===0&&styles.featureCard,{marginBottom:0,gap:12,padding:i===0?14:16}]} onPress={() => { setSelection(post.id); setError(false); scrollTop(); }}>
+          style={i===0?{gap:10,paddingBottom:20,borderBottomWidth:1,borderColor:BRAND.border}:[styles.card,{gap:10,marginBottom:0}]} onPress={() => { setSelection(post.id); setError(false); scrollTop(); }}>
           <Cover post={post} urls={urls} headline={i===0} />
 
           <Text accessibilityRole="header" style={[styles.cardTitle,i===0 && {fontSize:27,lineHeight:32,letterSpacing:-0.65}]}>{post.title}</Text>
